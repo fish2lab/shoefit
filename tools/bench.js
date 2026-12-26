@@ -7,6 +7,6 @@ for (const [w, h, dpr] of [[1440, 900, 1], [1440, 900, 2]]) {
   for (const scene of SCENES) for (const [shoe, foot] of scene === 'fit' ? [['maryjane', 'thin']] : ['maryjane', 'loafer'].flatMap((s) => ['thin', 'thick', 'bare'].map((f) => [s, f]))) console.log(JSON.stringify(await page.evaluate(async (o) => {
     const d = shoefit, gl = d.renderer.getContext(), px = new Uint8Array(4), q = (a, p) => +a.sort((x, y) => x - y)[Math.floor(a.length * p)].toFixed(1), t = [];
     d.goto({ ...o, phase: 0, cam: o.scene === 'fit' ? 'grid' : 'hero' }); for (let i = 0; i < 90; i++) { const s = performance.now(); d.step(1 / 84, 1 / 60); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); if (i >= 10) t.push(performance.now() - s); }
-    return { ...o, buffer: [gl.drawingBufferWidth, gl.drawingBufferHeight].join('x'), fullFPS: +(1000 * t.length / t.reduce((a, b) => a + b, 0)).toFixed(1), fullMedianMS: q(t, .5), fullP95MS: q(t, .95), simMS: +d.stat.sim.toFixed(1) };
+    return { ...o, buffer: [gl.drawingBufferWidth, gl.drawingBufferHeight].join('x'), fullFPS: +(1000 * t.length / t.reduce((a, b) => a + b, 0)).toFixed(1), fullMedianMS: q(t, .5), fullP95MS: q(t, .95), longestMS: q(t, .999), over33: t.filter((v) => v > 1000 / 30).length, simMS: +d.stat.sim.toFixed(1) };
   }, scene === 'fit' ? { scene } : { scene, shoe, foot })));
 }
