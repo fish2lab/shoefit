@@ -8,7 +8,7 @@ import { makePanel } from './ui/panel.js';
 
 const q = new URLSearchParams(location.search), get = (k, d) => q.get(k) || d;
 /** everything the controls and the capture scripts can set */
-const S = { scene: get('scene', 'walk'), foot: get('foot', 'thin'), shoe: get('shoe', 'maryjane'), pair: get('pair', 'one'), cam: get('cam', ''), phase: +get('phase', 0.96), speed: 1, playing: !q.has('phase'), slip: 1, slack: 0, open: false, blur: true, heat: 'gap', focus: 0 };
+const S = { scene: get('scene', 'walk'), foot: get('foot', 'thin'), shoe: get('shoe', 'maryjane'), pair: get('pair', 'one'), cam: get('cam', ''), phase: +get('phase', 0.96), speed: 1, playing: !q.has('phase'), fit: get('fit', 'force'), mu: 0.30, slip: 1, slack: 0, open: false, blur: true, heat: 'gap', focus: 0 };
 if (q.has('shot')) document.body.classList.add('shot');
 
 const stage = new Stage(document.querySelector('#view'), q.has('shot')), rig = new Rig(stage.camera, stage.renderer.domElement), stat = { cpu: 0, sim: 0 };

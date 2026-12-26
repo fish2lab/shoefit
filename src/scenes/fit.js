@@ -24,11 +24,11 @@ export default {
     const cards = new FitCards(PAIRS, (focus) => set({ focus, cam: S.cam === 'grid' ? 'side' : S.cam })); let tick = 0;
     const act = {
       legs,
-      build() { legs.forEach((l, i) => { l.build(PAIRS[i].foot, PAIRS[i].shoe, look); probes[i].settle(S.slip); }); act.changed(); },
+      build() { legs.forEach((l, i) => { l.build(PAIRS[i].foot, PAIRS[i].shoe, look); probes[i].settle(S); }); act.changed(); },
       changed() { show(S.heat); cards.legend(S.heat); tick = 0; },
       aim(name, out) { out.set(...cams[name].at); if (name !== 'grid') { const a = legs[S.focus].anchor; out.x += a.x; out.z += a.z; } return out; },
       advance(dt) { S.phase += dt * S.speed / PERIOD; },
-      update(dt) { const p = wrap(S.phase); legs.forEach((l, i) => { l.update(p, dt, S.slip, 0); probes[i].trace(p); }); },
+      update(dt) { const p = wrap(S.phase); legs.forEach((l, i) => { l.update(p, dt, S); probes[i].trace(p); }); },
       draw() {
         const grid = S.cam === 'grid'; legs.forEach((l, i) => { l.group.visible = grid || i === S.focus; }); cards.place(legs.map((l) => v.set(l.anchor.x, 0, l.anchor.z + 0.10).project(stage.camera).toArray()), grid, S.focus);
         if (S.manual || tick++ % 6 === 0) cards.update(probes, S.heat, wrap(S.phase));

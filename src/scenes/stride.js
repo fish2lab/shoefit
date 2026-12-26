@@ -14,7 +14,7 @@ const wrap = (p) => ((p % 1) + 1) % 1;
 /** Two legs half a cycle apart on a moving belt, and a camera that follows the near one. Any walking scene is this plus its own surroundings. */
 export class Stride {
   constructor({ stage, head, S }, { look, cams = STRIDE_CAMS } = {}) { this.stage = stage; this.S = S; this.look = look; this.cams = cams; this.legs = [new Leg(head, 1), new Leg(head, -1)]; for (const l of this.legs) stage.scene.add(l.group); }
-  build() { const { S, legs } = this; legs[0].build(S.foot, S.shoe, this.look); legs[1].build(S.foot, S.pair === 'one' ? 'none' : S.shoe, this.look); this.clasp(); legs.forEach((l, i) => l.pose(wrap(S.phase + i * 0.5), 1)); }
+  build() { const { S, legs } = this; legs[0].build(S.foot, S.shoe, this.look); legs[1].build(S.foot, S.pair === 'one' ? 'none' : S.shoe, this.look); this.clasp(); legs.forEach((l, i) => l.pose(wrap(S.phase + i * 0.5))); }
   clasp() { for (const l of this.legs) if (l.strap) { l.strap.closed = !this.S.open; if (!this.S.open) l.strap.reset(); } }
   aim(name, out) {
     const l = this.legs[0]; out.set(...this.cams[name].at); if (name === 'hero') { out.z += l.zc * 0.90; out.x += 0.036; return out; }
@@ -23,6 +23,6 @@ export class Stride {
   advance(dt) { this.S.phase += dt * this.S.speed / PERIOD; }
   /** belt travel, m: anything lying on the floor sits at z - belt */
   get belt() { return this.S.phase * STRIDE; }
-  update(dt) { const { S, legs } = this; legs.forEach((l, i) => l.update(wrap(S.phase + i * 0.5), dt, S.slip, S.slack)); legs[0].U.uCut.value = this.cams[S.cam].cut ? 1 : 0; }
+  update(dt) { const { S, legs } = this; legs.forEach((l, i) => l.update(wrap(S.phase + i * 0.5), dt, S)); legs[0].U.uCut.value = this.cams[S.cam].cut ? 1 : 0; }
   dispose() { for (const l of this.legs) { l.dispose(); l.group.removeFromParent(); } }
 }

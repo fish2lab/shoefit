@@ -7,7 +7,7 @@ export const MAP = { w: 74, h: 34 };                 // plantar map: z across, x
 export class FitProbe {
   constructor(leg) { this.leg = leg; this.sum = new Float32Array(MAP.w * MAP.h); this.wt = new Float32Array(MAP.w * MAP.h); this.gap = new Float32Array(BINS).fill(NaN); }
   /** settle at mid-stance: the pose the standing numbers are taken in */
-  settle(slip) { for (let k = 0; k < 10; k++) this.leg.update(STAND, 1 / 60, slip, 0); this.gap.fill(NaN); this.stand = this.measure(); }
+  settle(o) { for (let k = 0; k < 10; k++) this.leg.update(STAND, 1 / 60, o); this.gap.fill(NaN); this.stand = this.measure(); }
   /** call once per solved frame: fills the heel trace, refreshes the standing numbers whenever the gait passes mid-stance */
   trace(p) { const k = Math.round(p * BINS) % BINS; this.gap[k] = this.leg.heelGap(); if (Math.abs(p - STAND) < 0.5 / BINS) this.stand = this.measure(); }
   /** {toe: free length ahead of the longest toe, arch: mean clearance under the arch, held: share of the arch within 1 mm, ball: deepest squeeze beside the ball} standing, and peak: highest heel lift of the cycle */

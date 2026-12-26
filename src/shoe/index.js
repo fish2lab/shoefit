@@ -1,10 +1,11 @@
 import { BufferGeometry, BufferAttribute } from 'three';
 import { bendWeight } from '../foot/layer.js';
 
-/** Shoe types. Geometry, cavity field and topline are baked per name (tools/bake.py); this is how each one moves. slip, bend: degrees. */
+/** Shoe types. Geometry, cavity field and topline are baked per name (tools/bake.py); this is how each one moves.
+ *  bend: toe-break limit, deg    slip: heel lift of the preset curve, deg    mass: kg behind the toe break    stiff: sole bending, N m / rad (both estimates) */
 export const SHOES = {
-  maryjane: { name: '玛丽珍', slip: 5.4, bend: 13, pitch: 1, crease: 0.0001, strap: true, detail: 'buckle' },
-  loafer: { name: '乐福鞋', slip: 5.6, bend: 24, pitch: 1.12, crease: 0.0011, aim: -0.016, detail: 'top' },
+  maryjane: { name: '玛丽珍', slip: 5.4, mass: 0.19, stiff: 2.2, bend: 13, pitch: 1, crease: 0.0001, strap: true, detail: 'buckle' },
+  loafer: { name: '乐福鞋', slip: 5.6, mass: 0.15, stiff: 3.0, bend: 24, pitch: 1.12, crease: 0.0011, aim: -0.016, detail: 'top' },
   none: { name: '脱鞋', slip: 0, bend: 34, pitch: 1.25, crease: 0.0001, aim: -0.030 },
 };
 
