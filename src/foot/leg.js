@@ -47,7 +47,7 @@ export class Leg {
     if (on) {
       const mats = look.shoe(shoe, U); for (const k of info.parts) if (mats[k]) this.parts[k] = add(partGeometry(m[`${shoe}.${k}`], this.M.z), mats[k], k === 'sole' || k === 'heel' ? 0 : k === 'lining' ? -1 : 1);
       this.lobes = lobesOf(info); this.lobes.forEach((l, i) => U.uLobe.value[i].set(l.x, l.y, l.z, l.r2));
-      const model = new HeelSlip(`${shoe}-${foot}`, this.geo, K, (p, s) => this.probe(p, s)); this.slip = 0; this.surface(0.15, 0, {}); this.surfaceFinish(); if (K.strap) this.buildStrap(add, mats); this.slipModel = model;
+      const model = new HeelSlip(`${shoe}-${foot}`, this.geo, K, (p, s) => this.probe(p, s)); this.slip = 0; this.surface(0.15, 0, {}); this.surfaceFinish(); if (K.strap) this.buildStrap(add, mats); this.slipModel = model; this.lastP = 0.15;      // the pose everything was fitted in: the first update walks the strap from here to wherever the gait is
     }
     // the visible leg ends above the knee; an invisible caster keeps its shadow from ending there too
     this.capPivot.clear(); if (look.calf) { const cap = new Mesh(new CylinderGeometry(0.075, 0.066, 0.9, 24).translate(0, 1.03, 0.004), new MeshBasicMaterial({ colorWrite: false, depthWrite: false })); cap.position.x = this.K.x; cap.castShadow = true; cap.frustumCulled = false; cap.userData.noAO = true; this.capPivot.add(cap); }

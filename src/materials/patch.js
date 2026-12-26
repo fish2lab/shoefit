@@ -1,4 +1,4 @@
-import { MeshPhysicalMaterial, MeshDepthMaterial, RGBADepthPacking, ShaderChunk, Color, Vector2, Vector4, DoubleSide } from 'three';
+import { MeshPhysicalMaterial, MeshDepthMaterial, RGBADepthPacking, ShaderChunk, ShaderMaterial, Color, Vector2, Vector4, DoubleSide } from 'three';
 
 /** uniforms shared by everything that lives in one shoe's rest space */
 export const footUniforms = () => ({ uCut: { value: 0 }, uBeta: { value: 0 }, uHinge: { value: new Vector2() }, uLobe: { value: [new Vector4(), new Vector4(), new Vector4()] }, uLobeA: { value: [0, 0, 0] }, uCrease: { value: 0 } });
@@ -81,6 +81,14 @@ export function depthMaterial(U, shoe = 0) {
   };
   m.customProgramCacheKey = () => 'depth' + shoe;
   return m;
+}
+
+/** underside of a sole for fx/water.js: red = height above the floor in mm, green = tread, blue = how wet it is */
+export function soleHeightMaterial(U, wet) {
+  return new ShaderMaterial({ side: DoubleSide, uniforms: { ...U, uShoe: { value: 0 }, uWet: wet }, vertexShader: VERT_PARS + 'varying vec3 vQ; varying float vY; void main(){ vec4 w = modelMatrix*vec4(toBend(position, normal), 1.); vQ = position; vY = w.y; gl_Position = projectionMatrix*viewMatrix*w; }',
+    fragmentShader: /* glsl */`varying vec3 vQ; varying float vY; uniform float uWet;
+      void main(){ float bar = smoothstep(.18, .34, abs(fract(vQ.z/.0085 + 6.*vQ.x*vQ.x/.0085) - .5)), rib = smoothstep(.10, .24, abs(fract(vQ.x/.021) - .5));     // lugs across the sole, one channel along it
+        gl_FragColor = vec4(vY*1000., bar*rib, uWet, 1.); }` });
 }
 
 export const P = (o) => new MeshPhysicalMaterial(o), rgb = (r, g, b) => new Color().setRGB(r, g, b);

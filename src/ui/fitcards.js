@@ -18,7 +18,7 @@ export class FitCards {
     root.appendChild(el('p', '', '前三项取站立中期，跟离垫取整周期峰值，曲线是它随步态的变化。鞋腔网格 3 mm；压入是深度，没有标定成压强。')); document.body.append(root);
   }
   legend(kind) { const h = HEAT[kind], n = h.max / h.line, ticks = Array.from({ length: 5 }, (_, i) => h.max * i / 4), bar = Array.from({ length: 12 }, (_, i) => `rgb(${rampAt(kind, i / 11)})`).join(','); this.key.innerHTML = `<b>${h.name}</b><span>${h.note}，mm</span><i style="background:linear-gradient(90deg,${bar})"></i><div>${ticks.map((t, i) => `<em>${+t.toFixed(2)}${i === 4 ? '+' : ''}</em>`).join('')}</div>`; this.key.title = `等值线每 ${h.max / n} mm`; }
-  place(pts, grid, focus) { pts.forEach(([x, y], i) => { const t = this.tagEls[i]; t.style.transform = `translate(${((x + 1) / 2 * innerWidth).toFixed(1)}px,${((1 - y) / 2 * innerHeight).toFixed(1)}px) translate(-50%,14px)`; t.hidden = !grid; this.cards[i].c.classList.toggle('on', !grid && i === focus); }); }
+  place(pts, grid, focus) { pts.forEach(([x, y], i) => { const t = this.tagEls[i]; t.style.transform = `translate(${((x + 1) / 2 * innerWidth).toFixed(1)}px,${((1 - y) / 2 * innerHeight).toFixed(1)}px) translate(-50%,26px)`; t.hidden = !grid; this.cards[i].c.classList.toggle('on', !grid && i === focus); }); }
   update(probes, kind, phase) {
     const h = HEAT[kind]; probes.forEach((q, i) => {
       const { dd, sole, small, img, trace: g } = this.cards[i], r = q.read(), mm = (v) => (v * 1000).toFixed(1) + ' mm'; for (const k in dd) dd[k].textContent = mm(r[k]);
