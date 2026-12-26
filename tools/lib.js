@@ -5,7 +5,7 @@ const save = (f, u) => writeFileSync(f, Buffer.from(u.split(',')[1], 'base64'));
 /** Opens the demo at a fixed size and installs grab(overlay): the WebGL canvas, optionally with the HTML read-outs drawn on top. A hidden page may never composite, so nothing here waits for the browser to paint. */
 async function openShoefit(page, query = '', { w = 1280, h = 720, dpr = 1.5 } = {}) {
   await page.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: dpr, mobile: false });
-  await page.goto(`http://localhost:${PORT}/?shot=1${query}`); await page.waitForFunction(() => window.shoefit || window.__err, undefined, { timeout: 30000 }); const err = await page.evaluate(() => window.__err); if (err) throw Error(err);
+  await page.goto(`http://localhost:${PORT}/?shot=1${query}`); await page.waitForFunction(() => window.shoefit || window.__err, undefined, { timeout: 12000 }).catch(() => {}); const err = await page.evaluate(() => window.__err || (window.shoefit ? '' : 'page did not start: ' + performance.getEntriesByType('resource').filter((r) => r.responseStatus >= 400 || !r.responseEnd).map((r) => r.name))); if (err) throw Error(err);
   await page.evaluate(async ([w, h]) => {
     const view = document.querySelector('#view'), c = document.createElement('canvas'), g = c.getContext('2d'); c.width = w; c.height = h; const css = await (await fetch('/src/ui/style.css?direct', { headers: { accept: 'text/css' } })).text();
     const flat = (e) => { const q = e.cloneNode(true), a = [...e.querySelectorAll('canvas')]; q.querySelectorAll('canvas').forEach((t, i) => { const m = document.createElement('img'); m.src = a[i].toDataURL(); m.className = t.className; t.replaceWith(m); }); return new XMLSerializer().serializeToString(q); };

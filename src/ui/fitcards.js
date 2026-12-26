@@ -15,7 +15,7 @@ export class FitCards {
       this.tagEls.push(document.body.appendChild(el('div', 'tag', name))); const small = document.createElement('canvas'); small.width = MAP.w; small.height = MAP.h;
       return { c, sole: c.querySelector('.sole').getContext('2d'), trace: c.querySelector('.trace').getContext('2d'), dd: Object.fromEntries([...c.querySelectorAll('dd')].map((d) => [d.dataset.k, d])), small, img: new ImageData(MAP.w, MAP.h) };
     });
-    root.appendChild(el('p', '', '前三项取站立中期，跟离垫取整周期峰值，曲线是它随步态的变化。鞋腔网格 3 mm；压入是深度，没有标定成压强。')); document.body.append(root);
+    root.appendChild(el('p', '', '前三项取站立中期。跟离垫取整周期峰值，随步速变化，曲线是一个步态周期。鞋腔网格 3 mm；压入是深度，没有标定成压强。')); document.body.append(root);
   }
   legend(kind) { const h = HEAT[kind], n = h.max / h.line, ticks = Array.from({ length: 5 }, (_, i) => h.max * i / 4), bar = Array.from({ length: 12 }, (_, i) => `rgb(${rampAt(kind, i / 11)})`).join(','); this.key.innerHTML = `<b>${h.name}</b><span>${h.note}，mm</span><i style="background:linear-gradient(90deg,${bar})"></i><div>${ticks.map((t, i) => `<em>${+t.toFixed(2)}${i === 4 ? '+' : ''}</em>`).join('')}</div>`; this.key.title = `等值线每 ${h.max / n} mm`; }
   place(pts, grid, focus) { pts.forEach(([x, y], i) => { const t = this.tagEls[i]; t.style.transform = `translate(${((x + 1) / 2 * innerWidth).toFixed(1)}px,${((1 - y) / 2 * innerHeight).toFixed(1)}px) translate(-50%,26px)`; t.hidden = !grid; this.cards[i].c.classList.toggle('on', !grid && i === focus); }); }

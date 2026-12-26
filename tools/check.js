@@ -1,5 +1,5 @@
 // ego-browser nodejs < tools/check.js   (Vite on :5188)
-// For every combination: one full cycle, deepest point of the outer layer outside the shoe cavity, and does the strap survive scrubbing.
+// Every scene runs a cycle and frees what it allocated. Then, for every combination: one full cycle, deepest point of the outer layer outside the shoe cavity, and does the strap survive scrubbing.
 const URL = `http://localhost:${globalThis.ARGS?.port || 5188}/?shot=1`, NAME = globalThis.ARGS?.space || 'shoefit', task = (await listTaskSpaces()).some((s) => s.name === NAME) ? await useTaskSpace(NAME) : await createTaskSpace(NAME), page = task.page('p1');
 await page.goto(URL); await page.waitForFunction(() => window.shoefit, undefined, { timeout: 30000 });
 let bad = 0; const page2 = await task.newPage(); await page2.goto(URL); await page2.waitForFunction(() => window.shoefit, undefined, { timeout: 30000 });
@@ -22,5 +22,13 @@ const run = async (page, shoe) => { for (const fit of ['force', 'curve']) for (c
   }, { shoe, foot, fit });
   if (r.throughMM > 1.8 || r.driftDeg > 0.5 || r.seatedMM > 0.5 || r.heelGapMM < 1 || (r.strapTopMM ?? 999) < 90) bad++; console.log(JSON.stringify(r));     // the upper is 1.8 mm thick
 } };
-await Promise.all([run(page, 'maryjane'), run(page2, 'loafer')]); await page2.close();
+const scenes = async (page) => { for (const r of await page.evaluate(() => {
+  const d = shoefit, gl = d.renderer.getContext(), mem = d.renderer.info.memory, used = {}, out = [];
+  for (let lap = 0; lap < 3; lap++) for (const { id } of d.SCENES) {
+    d.goto({ scene: id, foot: 'thin', shoe: 'loafer', phase: 0, warm: 2 }); for (let i = 0; i < 84; i++) d.step(1 / 84, 1 / 60, i % 12 === 0); const finite = d.legs.every((l) => l.outer.p.every(Number.isFinite)), now = [mem.geometries, mem.textures];
+    if (lap === 1) used[id] = now; if (lap === 2) out.push({ scene: id, finite, glError: gl.getError(), leaked: now.map((v, i) => v - used[id][i]) });
+  }
+  return out; })) { if (!r.finite || r.glError || r.leaked.some((v) => v > 0)) bad++; console.log(JSON.stringify(r)); } };
+const page3 = await task.newPage(); await page3.goto(URL); await page3.waitForFunction(() => window.shoefit, undefined, { timeout: 30000 });
+await Promise.all([run(page, 'maryjane'), run(page2, 'loafer'), scenes(page3)]); await page3.close(); await page2.close();
 console.log(bad ? `FAILED: ${bad}` : 'ok');
