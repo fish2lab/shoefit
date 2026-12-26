@@ -2,11 +2,11 @@
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>shoefit · 脚 / 袜 / 鞋贴合行走</title>
 <link rel="stylesheet" href="/src/style.css"></head>
 <body><canvas id="view"></canvas>
-<aside id="panel">
-  <div class="row" data-group="foot"><button data-v="thick">厚白袜</button><button data-v="thin">薄白丝</button><button data-v="bare">裸足</button></div>
+<button id="toggle" aria-controls="panel" aria-expanded="true">隐藏控制台</button><aside id="panel">
+  <div class="row" data-group="foot"><button data-v="thick">厚白袜</button><button data-v="thin">薄白袜</button><button data-v="bare">裸足</button></div>
   <div class="row" data-group="shoe"><button data-v="maryjane">玛丽珍</button><button data-v="loafer">乐福鞋</button><button data-v="none">脱鞋</button></div>
-  <div class="row" data-group="cam"><button data-v="hero">近景</button><button data-v="heel">脚跟</button><button data-v="buckle">搭扣</button><button data-v="top">鞋口</button></div>
-  <label>步速<input id="speed" type="range" min="0" max="1.5" step="0.01" value="0.67"></label>
+  <div class="row" data-group="cam"><button data-v="hero">近景</button><button data-v="heel">剖视</button><button data-v="buckle">搭扣</button><button data-v="top">鞋口</button></div>
+  <label>步速<input id="speed" type="range" min="0" max="1.5" step="0.01" value="0.83"></label>
   <label>步态相位<input id="phase" type="range" min="0" max="1" step="0.001"></label>
   <label>脚跟抬起<input id="slip" type="range" min="0" max="2" step="0.01" value="1"></label>
   <label>带子松紧<input id="slack" type="range" min="-0.03" max="0.05" step="0.001" value="0"></label>

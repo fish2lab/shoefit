@@ -6,7 +6,7 @@ import { GAIT, STANCE, PERIOD } from './gait_data.js';
  * few millimetres the heel moves inside it.
  */
 const { smoothstep, clamp } = MathUtils, D = Math.PI / 180;
-const SX = 0.72;                                   // shorter, slower step than the 1.8 m subject
+const SX = 0.86;                                   // shorter, slower step than the recorded trial
 const wrap = (p) => p - Math.floor(p);
 function at(T, p) { const n = T.length, u = wrap(p) * n, i = Math.floor(u), t = u - i, a = T[(i + n - 1) % n], b = T[i % n], c = T[(i + 1) % n], d = T[(i + 2) % n]; return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a))); }
 const V = (at(GAIT.x, 0.15) - at(GAIT.x, 0.35)) / 0.2 * SX;
@@ -22,10 +22,10 @@ export function footPitch(p, geo) { const a = at(GAIT.pitch, p); return a > 0 ? 
  * shoe hangs from the foot with a small gap left, as in the Sakura Rabbit clip, and closes at the next heel strike.
  */
 export function heelSlip(p, max) {
-  return max * smoothstep(p, 0.27, 0.42) * (1 - 0.6 * smoothstep(p, 0.50, 0.72)) * (1 - smoothstep(p, 0.80, 0.98));
+  return max * smoothstep(p, 0.285, 0.425) * (1 - 0.68 * smoothstep(p, 0.465, 0.645)) * (1 - smoothstep(p, 0.85, 0.992));
 }
 /** the shoe stays planted while the heel peels off, then follows the foot */
-export function shoePitch(p, geo) { const a = footPitch(p, geo); return p < STANCE && a > 0 ? a * smoothstep(p, 0.40, 0.52) : a; }
+export function shoePitch(p, geo) { const a = footPitch(p, geo); return p < STANCE && a > 0 ? a * smoothstep(p, 0.412, 0.535) : a; }
 
 export function shoeBend(p, max, geo) {
   const up = Math.max(0, shoePitch(p, geo));
@@ -58,7 +58,7 @@ export function rootPose(p, geo, out) {
   }
   return { m: out.makeRotationX(s.r).setPosition(0, clear - s.low, z), beta: s.b, clear };
 }
-export const lateral = (p) => 0.060 + 0.62 * at(GAIT.z, p);
+export const lateral = (p) => 0.055 + 0.48 * at(GAIT.z, p);
 /** world lean of shank and thigh, radians, + = upper end forward; scaled with the step */
 export const shankLean = (p) => D * 0.86 * at(GAIT.shank, p);
 export const thighLean = (p) => D * 0.86 * at(GAIT.thigh, p);

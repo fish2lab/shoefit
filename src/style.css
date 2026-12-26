@@ -10,3 +10,7 @@ dl{display:grid;grid-template-columns:1fr auto;gap:2px 8px;margin:0;color:#a3a9b
 .shot #panel{display:none}
 @media(max-width:640px){#panel{left:8px;right:8px;bottom:8px;width:auto}dl{display:none}}
 #section{display:block;width:100%;margin-top:8px}#panel small{opacity:.6;font-size:11px}
+#toggle{position:fixed;right:16px;top:14px;background:#16181dcc;padding:7px 14px;border:1px solid #ffffff21;border-radius:20px}
+#panel{max-height:calc(100vh - 76px);overflow:auto;backdrop-filter:blur(18px)}
+.shot #toggle,.immersive #panel{display:none}
+@media(max-width:960px){body:not(.immersive):not(.shot) #panel{max-height:38vh}}

@@ -7,17 +7,54 @@ const have = (await listTaskSpaces()).find((s) => s.name === 'shoefit demo'), ta
 const size = (w, h, d) => page.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: d, mobile: false });
 const save = (f, u) => writeFileSync(f, Buffer.from(u.split(',')[1], 'base64'));
 await size(1280, 720, 1.5); await page.goto(URL_); await page.waitForFunction(() => window.shoefit, undefined, { timeout: 15000 });
-await page.evaluate(() => { window.grab = (inset, q) => { const v = document.querySelector('#view'); if (!inset) return v.toDataURL('image/jpeg', q); const c = document.createElement('canvas'); c.width = v.width; c.height = v.height; const g = c.getContext('2d'), k = v.width / 1280, s = document.createElement('canvas'); s.width = 880; s.height = 300; shoefit.drawSection(s);
-  g.drawImage(v, 0, 0); g.fillStyle = '#0b0d11cc'; g.fillRect(844 * k, 16 * k, 420 * k, 176 * k); g.drawImage(s, 854 * k, 24 * k, 400 * k, 136 * k); g.fillStyle = '#cfd4de'; g.font = `${13 * k}px sans-serif`; g.fillText(`鞋内剖面  灰=鞋垫 浅=脚底  脚跟离垫 ${shoefit.read().gap.toFixed(1)} mm`, 858 * k, 180 * k); return c.toDataURL('image/jpeg', q); }; });
-const combos = ['maryjane', 'loafer'].flatMap((shoe) => ['thick', 'thin', 'bare'].map((foot) => ({ foot, shoe }))), detail = (c) => (c.shoe === 'maryjane' ? 'buckle' : 'top');
-for (const c of combos) for (const [tag, o] of [['walk', { phase: 0.44, cam: 'hero' }], ['heel', { phase: 0.46, cam: 'heel' }], ['detail', { phase: 0.58, cam: detail(c) }]])
-  save(`${ROOT}/docs/shots/${c.shoe}-${c.foot}-${tag}.jpg`, await page.evaluate((a) => { shoefit.goto(a); return grab(a.cam === 'heel', 0.93); }, { ...c, ...o }));
-// one full cycle in the default view: heel strike, foot flat, mid-stance, heel lift, push-off, toe-off, swing, reach
-for (const [i, phase] of [0, 0.08, 0.25, 0.44, 0.55, 0.62, 0.74, 0.92].entries()) save(`${FR}/g${i}.jpg`, await page.evaluate((a) => { shoefit.goto(a); return grab(false, 0.93); }, { foot: 'thin', shoe: 'maryjane', cam: 'hero', phase }));
-await size(1280, 720, 1); await page.evaluate(() => window.dispatchEvent(new Event('resize')));
-let n = 0;
-for (const c of combos) for (const cam of ['hero', detail(c), 'heel']) for (let k = 0; k < (cam === 'hero' ? 3 : 2); k++) {
-  const f = await page.evaluate(({ c, cam, k }) => { if (!k) shoefit.goto({ ...c, cam, phase: cam === 'hero' ? 0.9 : 0.1, warm: 60 }); const out = []; for (let i = 0; i < 30; i++) { shoefit.step(0.0112, 1 / 60, false); shoefit.step(0.0112, 1 / 60); out.push(grab(cam === 'heel', 0.9)); } return out; }, { c, cam, k });
-  for (const u of f) save(`${FR}/${String(n++).padStart(5, '0')}.jpg`, u);
+await page.evaluate(() => {
+  const v = document.querySelector('#view'), canvas = document.createElement('canvas');
+  canvas.width = 1280; canvas.height = 720;
+  const g = canvas.getContext('2d');
+  window.grab = (label) => {
+    if (!label) return v.toDataURL('image/jpeg',.95);
+    const {gap,buckle,lobes} = shoefit.read(), cam = shoefit.S.cam;
+    const metric = cam === 'heel' ? ['离垫',gap] : cam === 'buckle' ? ['扣位移',buckle] : cam === 'top' ? ['鞋面形变',lobes[0]] : null;
+    g.drawImage(v,0,0,1280,720);
+    g.font = '500 19px sans-serif';
+    const caption = label + (metric ? '    /    '+metric[0]+'  '+metric[1].toFixed(1)+' mm' : '');
+    g.fillStyle = '#0e101aaf';
+    g.beginPath(); g.roundRect(30,28,g.measureText(caption).width+38,46,23); g.fill();
+    g.fillStyle = '#fff'; g.fillText(caption,49,58);
+    return canvas.toDataURL('image/jpeg',.94);
+  };
+});
+const combos = ['maryjane','loafer'].flatMap(shoe => ['thin','thick','bare'].map(foot=>({shoe,foot})));
+const detail = c => c.shoe === 'maryjane' ? 'buckle' : 'top';
+const results = [];
+for (const c of combos) for (const [tag,cam,phase] of [
+  ['walk','hero',.96],['heel','heel',.43],['detail',detail(c),.43],
+  ['seated','heel',.18],['relaxed',detail(c),.18],
+]) {
+  const [img,metrics] = await page.evaluate(o=>[ (shoefit.goto(o),grab()),shoefit.read() ],{...c,cam,phase});
+  save(`${ROOT}/docs/shots/${c.shoe}-${c.foot}-${tag}.jpg`,img);
+  const {gap,buckle,lobes,tension,press} = metrics;
+  results.push({...c,cam,phase,gap,buckle,lobes,tension,press});
 }
-console.log('frames', n);
+writeFileSync(ROOT+'/docs/metrics.json',JSON.stringify(results,null,2)+'\n');
+for (const [i,phase] of [0,.08,.25,.43,.55,.62,.74,.92].entries())
+  save(`${FR}/g${i}.jpg`,await page.evaluate(phase=>{shoefit.goto({foot:'thin',shoe:'maryjane',cam:'hero',phase});return grab()},phase));
+let n = 0;
+for (const c of combos) for (const cam of ['hero',detail(c),'heel']) {
+  const label = (c.shoe==='maryjane'?'玛丽珍':'乐福鞋')+'   ·   '+({thin:'薄白袜',thick:'厚白袜',bare:'裸足'})[c.foot];
+  for (let k=0;k<(cam==='hero'?4:3);k++) {
+    const frames = await page.evaluate(({c,cam,k,label})=>{
+      const wide = cam==='hero';
+      if (!k) shoefit.goto({...c,cam,phase:wide?.90:.12,warm:48});
+      const out = [];
+      const dp = wide ? 1/72 : .48/108;
+      for(let i=0;i<18;i++) {
+        shoefit.step(dp,1/60,false); shoefit.step(dp,1/60);
+        out.push(grab(label));
+      }
+      return out;
+    },{c,cam,k,label});
+    for(const u of frames) save(`${FR}/${String(n++).padStart(5,'0')}.jpg`,u);
+  }
+}
+console.log('frames',n);

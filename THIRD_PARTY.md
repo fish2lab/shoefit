@@ -1,36 +1,24 @@
-# 第三方代码与素材
+# 第三方代码、数据与素材
 
-| 用途 | 来源 | 许可 |
+## 运行时代码
+
+| 来源 | 许可 | 实际用途 |
 |---|---|---|
-| 渲染、Reflector、HDRLoader、OrbitControls、后处理 | [three.js](https://github.com/mrdoob/three.js) r188 | MIT |
-| 环境光遮蔽 | [n8ao](https://github.com/N8python/n8ao) 2.1.2 | CC0-1.0 |
-| 踝带求解循环（预测、柔度距离约束、速度回写）| [Ten Minute Physics #14 cloth](https://github.com/matthias-research/pages/blob/master/tenMinutePhysics/14-cloth.html)，© 2022 Matthias Müller | MIT（全文见下）|
-| 脚与小腿基础网格 | [Blender Human Base Meshes](https://www.blender.org/download/demo-files/) v1.4.1，`GEO-body_female_realistic`，只取膝上以下 | CC0 |
-| 环境贴图 | [Poly Haven studio_small_09](https://polyhaven.com/a/studio_small_09) 1k | CC0 |
-| 步态数据（只含周期平均曲线）| [opensim-org/opensim-models](https://github.com/opensim-org/opensim-models/tree/master/Pipelines/Gait2354_Simbody) `subject01_walk1` 的 .trc / _grf.mot / _ik.mot | 仓库没有许可文件；公开发布前需确认 |
-| 开发服务器 | [Vite](https://vite.dev) | MIT |
-| 离线烘焙 | bpy（GPL，仅作工具，不随产物分发）、NumPy、SciPy、scikit-image | BSD |
+| [mrdoob/three.js r188](https://github.com/mrdoob/three.js/tree/r188) | [MIT](src/vendor/LICENSE.three) | WebGLRenderer、Reflector、OrbitControls、HDR、后处理。[官方 WebGPU cloth](https://github.com/mrdoob/three.js/blob/r188/examples/webgpu_compute_cloth.html) 的横纵和两条对角连接移入 clothGrid，沿用 0.99 阻尼基值 |
+| [bandinopla/three-simplecloth](https://github.com/bandinopla/three-simplecloth/blob/f829b8d8f633d2d180aeb564c0c2aa1540deb190/src/SimpleCloth.ts) 0.0.6 | [MIT](src/vendor/LICENSE.simplecloth) | 移植 addSpring 去重、computeSpringForces 和顶点有符号力累加。厚袜沿用 stiffness 0.2、dampening 0.96 |
+| [Matthias Müller / Ten Minute Physics #14](https://github.com/matthias-research/pages/blob/master/tenMinutePhysics/14-cloth.html) | [MIT](src/vendor/LICENSE.physics) | 向量数组操作和 solveStretching 内循环，用于带子的柔度距离约束 |
+| [N8python/n8ao](https://github.com/N8python/n8ao) 2.1.2 | CC0-1.0 | 屏幕空间遮蔽 |
 
-## 评估过但没用
+移植代码见 [cloth.js](src/vendor/cloth.js)。三个示例中，前两个原本使用 WebGPU，现用 CPU 类型化数组，让弹簧和鞋腔接触共享同一帧的坐标。刚性扣、可打开连接、脚面接触、针织层法向位移限制和鞋腔仍是项目实现。没有运行上游 WebGPU 内核。
 
-- **three-simplecloth**（MIT，读了 0.0.6 源码）：显式弹簧力模型，碰撞体只有球，且依赖 WebGPURenderer 的 compute。球拼不出毫米级的鞋腔和 0.2–3mm 的袜层间隙。
-- **three.js 自带 cloth 示例**：three-simplecloth 就是由它改来的，限制相同。
-- **three.js SubsurfaceScatteringShader**：r188 已移除，改为给 MeshPhysicalMaterial 打一个逐通道 wrap 补丁。
-- **PositionBasedDynamics / CptNemo0/ClothSimulation / XRTailor**：C++/CUDA，进不了浏览器；这里真正需要解布料的只有一条 40×3 的窄带，不值得为它编 WASM。这三个只按任务描述和仓库信息判断，没有实际跑过。
+## 素材
 
-## 只作参考，没有拷贝代码或素材
+- Claudiane Fukuchi, Reginaldo Fukuchi, Marcos Duarte. [A public data set of overground and treadmill walking kinematics and kinetics of healthy individuals, v5](https://doi.org/10.6084/m9.figshare.5722711.v5)，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)，[DataCite 许可记录](https://api.datacite.org/dois/10.6084/m9.figshare.5722711.v5)。取 [WBDSascii.zip](https://ndownloader.figshare.com/files/10058986) 的 WBDS40walkT05mkr.txt 和 WBDS40walkT05grf.txt。截取左右脚周期、对齐、平均并低通滤波，结果在 src/gait_data.js。运行时调整步长、步频、足部俯仰和摆动高度。
+- [Blender Human Base Meshes v1.4.1](https://www.blender.org/download/demo-files/)，CC0。GEO-body_female_realistic 膝上以下部分，生成皮肤、袜壳和两款鞋楦。鞋的外壳、内衬、鞋底和扣件由项目生成，没有引入外部成鞋模型。
+- [Poly Haven studio_small_09](https://polyhaven.com/a/studio_small_09)，CC0。1k HDR 环境光。
+- 开发工具 Vite（MIT）、bpy（GPL，仅离线烘焙）、NumPy、SciPy、scikit-image（BSD 系列）。
 
-- [Sakura Rabbit 原帖视频](https://x.com/Sakura_Rabbiter/status/2136005830495608841)：量了机位、取景、步频、鞋的俯角和鞋后口开缝的时机。
-- [Biomechanisms 20:77 (2010)](https://www.jstage.jst.go.jp/article/biomechanisms/20/0/20_77/_article/-char/en)：浅口鞋脱跟发生在鞋跟离地之前（只读了摘要）。
-- [three-procedural-locomotion](https://github.com/PabloMesquida/three-procedural-locomotion)（MIT）：默认足跟着地角 20°、离地角 55°，用来核对动捕曲线的量级。
-- Mixkit 走路素材 [32616](https://mixkit.co/free-stock-video/feet-of-a-couple-of-people-walking-in-a-park-32616/)、[24729](https://mixkit.co/free-stock-video/woman-walking-between-building-columns-24729/)：侧面看平底鞋和高跟鞋的滚动顺序。
+## 视觉对照
 
-## Ten Minute Physics 许可
-
-Copyright 2022 Matthias Müller - Ten Minute Physics
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+- [Sakura Rabbit 原视频](https://x.com/Sakura_Rabbiter/status/2136005830495608841) 的用户提供截图用于估计取景、投影和高光。没有提取 Unity 资产。
+- [官方布料截图](https://github.com/mrdoob/three.js/blob/r188/examples/screenshots/webgpu_compute_cloth.jpg)、[three-simplecloth 封面](https://github.com/bandinopla/three-simplecloth/blob/f829b8d8f633d2d180aeb564c0c2aa1540deb190/cover.jpg)、[three-procedural-locomotion 步态图](https://github.com/PabloMesquida/three-procedural-locomotion/blob/main/media/walk.png) 只看图，未随仓库分发。

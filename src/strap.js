@@ -1,3 +1,4 @@
+import { clothGrid, project } from './vendor/cloth.js';
 import { BufferGeometry, BufferAttribute, DynamicDrawUsage, Vector3, Matrix4 } from 'three';
 /**
  * Mary Jane strap: a narrow XPBD cloth strip + buckle rigid cluster.
@@ -5,7 +6,7 @@ import { BufferGeometry, BufferAttribute, DynamicDrawUsage, Vector3, Matrix4 } f
  * Matthias Müller, "Ten Minute Physics" 14-cloth, MIT (see THIRD_PARTY.md). Everything else (rigid
  * buckle cluster, openable link, contact against the deforming foot) is specific to this demo.
  */
-const ROWS = 40, COLS = 3, WIDTH = 0.0105, HALF = 0.0009;
+const ROWS = 40, COLS = 3, WIDTH = 0.0125, HALF = 0.0009;
 const V = () => new Vector3();
 
 export class Strap {
@@ -45,14 +46,17 @@ export class Strap {
     const con = []; const add = (a, b, c, k) => con.push({ a, b, l: d(a, b), c, k });
     const inB = (r) => r >= iB - 1 && r <= iB + 1;
     for (let i = 0; i < ROWS; i++) for (let j = 0; j < COLS; j++) {
-      const kind = i + 1 === iB - 1 ? 'link' : i >= iB + 1 ? 'tab' : inB(i) && inB(i + 1) ? 'rigid' : 'strap';
-      const comp = kind === 'tab' ? 4e-3 : 0;                            // the buckle tab is the elastic gore
-      if (i < ROWS - 1) add(id(i, j), id(i + 1, j), comp, kind);
-      if (j < COLS - 1) add(id(i, j), id(i, j + 1), 0, inB(i) ? 'rigid' : 'w');
-      if (i < ROWS - 1 && j < COLS - 1) { add(id(i, j), id(i + 1, j + 1), comp || 2e-6, kind); add(id(i, j + 1), id(i + 1, j), comp || 2e-6, kind); }
+      // longitudinal bends spanning the break must release with the clasp
       if (i < ROWS - 2) add(id(i, j), id(i + 2, j), 4e-4, i + 2 === iB - 1 || i + 1 === iB - 1 ? 'link' : 'bend');
     }
     for (let j = 0; j < COLS; j++) for (let k = 0; k < COLS; k++) add(id(iB - 1, j), id(iB + 1, k), 0, 'rigid');
+    clothGrid(ROWS, COLS, (a,b) => {
+      const i = Math.floor(b / COLS), j = Math.floor(a / COLS);
+      const kind = i === j ? (inB(i) ? 'rigid' : 'w')
+        : j === iB - 1 ? 'link' : i >= iB + 1 ? 'tab' : inB(i) && inB(j) ? 'rigid' : 'strap';
+      const diagonal = i !== j && a % COLS !== b % COLS;
+      add(a,b,kind === 'tab' ? 0.006 : diagonal ? 2e-6 : 0,kind);
+    });
     this.con = con; this.rest = this.bucklePoint(V()); this.indent = 0;
     // render strip
     this.main = new Ribbon((iB - 1) * 3 + 2); this.tab = new Ribbon((ROWS - 1 - iB) * 3 + 1); this.tail = new Ribbon(20);
@@ -90,11 +94,9 @@ export class Strap {
       for (let i = 0; i < n; i++) { if (!wt[i]) continue; const k = i * 3; v[k] += grav.x * h; v[k + 1] += grav.y * h; v[k + 2] += grav.z * h; for (let c = 0; c < 3; c++) { prev[k + c] = x[k + c]; x[k + c] += v[k + c] * h; } }
       for (let it = 0; it < 4; it++) {
         for (let q = 0; q < con.length; q++) {
-          const c = con[it & 1 ? con.length - 1 - q : q]; if (!this.closed && c.k === 'link') continue; const w = wt[c.a] + wt[c.b]; if (!w) continue;
-          const a = c.a * 3, b = c.b * 3; let dx = x[a] - x[b], dy = x[a + 1] - x[b + 1], dz = x[a + 2] - x[b + 2]; const len = Math.sqrt(dx * dx + dy * dy + dz * dz); if (len < 1e-9) continue;
-          const C = len - c.l * (c.k === 'strap' || c.k === 'link' ? scale : 1); if (c.k === 'bend' && C > 0) continue;
-          const l = -C / (w + c.c / h / h * 1e-3) / len; dx *= l; dy *= l; dz *= l;
-          x[a] += dx * wt[c.a]; x[a + 1] += dy * wt[c.a]; x[a + 2] += dz * wt[c.a]; x[b] -= dx * wt[c.b]; x[b + 1] -= dy * wt[c.b]; x[b + 2] -= dz * wt[c.b];
+          const c = con[it & 1 ? con.length - 1 - q : q]; if (!this.closed && c.k === 'link') continue;
+          const rest = c.l * (c.k === 'strap' || c.k === 'link' ? scale : 1);
+          const C = project(x, wt, c.a, c.b, rest, c.c * 1e-3 / (h*h), c.k === 'bend');
           if (s === SUB - 1 && it === 3 && c.k === 'tab') { ten += Math.max(0, C / c.l); tc++; }
         }
         for (const pl of [ps, pf]) for (let i = 0; i < n; i++) {
@@ -103,7 +105,7 @@ export class Strap {
           const tx = x[k] - prev[k], ty = x[k + 1] - prev[k + 1], tz = x[k + 2] - prev[k + 2], tn = tx * nx + ty * ny + tz * nz, mu = 0.012; x[k] -= mu * (tx - tn * nx); x[k + 1] -= mu * (ty - tn * ny); x[k + 2] -= mu * (tz - tn * nz);
         }
       }
-      const damp = Math.exp(-14 * h); for (let i = 0; i < n; i++) if (wt[i]) for (let c = 0; c < 3; c++) { const k = i * 3 + c; v[k] = (x[k] - prev[k]) / h * damp; }
+      const damp = Math.pow(0.99, 600 * h); for (let i = 0; i < n; i++) if (wt[i]) for (let c = 0; c < 3; c++) { const k = i * 3 + c; v[k] = (x[k] - prev[k]) / h * damp; }
     }
     this.strain = tc ? ten / tc : 0; const target = this.closed ? Math.min(1, Math.max(0, this.strain - 0.03) / 0.20) : 0; this.tension += (target - this.tension) * Math.min(1, dt * 18);
   }
