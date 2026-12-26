@@ -40,12 +40,43 @@ export class Layer {
     const B = this.bind; this.o0 = new Float32Array(this.n); this.sole = new Float32Array(this.n);
     for (let i = 0; i < this.n; i++) { this.o0[i] = off(i); const y = B[i * 3 + 1], z = B[i * 3 + 2]; if (y < 0.024) this.sole[i] = (1 - y / 0.024) * (0.0008 * Math.exp(-(((z - 0.034) / 0.020) ** 2)) - 0.0050 * Math.exp(-(((z - 0.098) / 0.030) ** 2))); }
   }
-  /** pull the toes in wherever they would show through `outer`, a knit baked over the same foot: it cuts the corners at the tips and underneath */
-  tuck(outer, gap = 0.0006) {
-    const at = (L, i) => [0, 1, 2].map((k) => L.bind[i * 3 + k] + L.bn[i * 3 + k] * L.o0[i]), toes = (L) => [...Array(L.n).keys()].filter((i) => L.used[i] && L.bind[i * 3 + 2] > 0.14 && L.bind[i * 3 + 1] < 0.05), tip = (i) => this.bind[i * 3 + 2] > 0.205 || this.bind[i * 3 + 1] < 0.010, near = toes(outer).map((j) => [...at(outer, j), outer.bn[j * 3], outer.bn[j * 3 + 1], outer.bn[j * 3 + 2]]);
-    for (const i of toes(this).filter(tip)) for (let pass = 0; pass < 2; pass++) {
-      const [x, y, z] = at(this, i); let bd = 1e9, q; for (const o of near) { const d = (o[0] - x) ** 2 + (o[1] - y) ** 2 + (o[2] - z) ** 2; if (d < bd) { bd = d; q = o; } }
-      const over = (x - q[0]) * q[3] + (y - q[1]) * q[4] + (z - q[2]) * q[5] + gap, c = this.bn[i * 3] * q[3] + this.bn[i * 3 + 1] * q[4] + this.bn[i * 3 + 2] * q[5]; if (over > 0) this.o0[i] -= Math.min(0.004, over / Math.max(0.5, c)); else break;
+  /** Ground response for the unshod foot. Precompute the compliant
+   * regions once, in bind space, shared by the sock and underlying skin. */
+  bindFloor() {
+    const field = this.floor = new Float32Array(this.n * 3);
+    for (let i = 0; i < field.length; i += 3) {
+      const x = this.bind[i], y = this.bind[i+1], z = this.bind[i+2];
+      const low = 1 - ss(.012, .043, y);
+      const toes = ss(.153, .203, z), ball = ss(.10, .15, z);
+      field[i] = low * ball * (x + .002) * (.018 + .039 * toes);
+      field[i+1] = low * Math.exp(-(((z-.094)/.032)**2)) * (1 - .7*ss(-.015,.023,x));
+      field[i+2] = low * (1 - ss(.038,.074,z)) * (x + .004) * .042;
+    }
+  }
+  /**
+   * Project the loaded pads onto the floor in the same pitched frame
+   * as the shader. At the toe break, the pitch varies per vertex.
+   */
+  plant(leg, weight, heel) {
+    const { p, bind, floor, s, press, used } = this, mz = leg.M.z;
+    const front = leg.rootM.elements, rear = leg.world.elements;
+    const pitch = Math.atan2(-front[9],front[5]);
+    const pivotY = front[13] + front[9]*mz;
+    for (let i = 0; i < this.n; i++) {
+      const a = i*3;
+      if (!used[i] || bind[a+1] > .043) continue;
+      const b = s[i], angle = pitch + leg.beta*b;
+      const c = b === 0 ? front[5] : b === 1 ? rear[5] : Math.cos(angle);
+      const r = b === 0 ? front[9] : b === 1 ? rear[9] : -Math.sin(angle);
+      const h = pivotY + c*p[a+1] + r*(p[a+2]-mz);
+      const near = 1 - ss(.003,.024,h);
+      const pressIn = weight * near;
+      p[a] += floor[a]*pressIn + floor[a+2]*heel;
+      const arch = floor[a+1]*(.0018-.0033*weight);
+      const dy = arch - .00115*pressIn*(1-b);
+      const depth = Math.max(0, -h-c*dy);
+      p[a+1] += dy + depth/c;
+      press[i] = depth;
     }
   }
   /**

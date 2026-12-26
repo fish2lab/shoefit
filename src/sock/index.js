@@ -23,9 +23,9 @@ export const SOCKS = {
   },
 };
 
-/** bind-pose offset of the skin under a sock: a veiled foot sits just inside the knit, and the cuff bites in. In a toe box the toes are pushed
- *  together and need room to stay under the knit; without a shoe they fill it */
+/** bind-pose offset of the skin under a sock: a veiled foot sits just inside the knit, and the cuff bites in. In a toe box the toes
+ *  are pushed together and need room to stay under the knit; without a shoe they fill it */
 export const skinOffset = (sock, bind, shod = true) => (i) => {
-  const y = bind[i * 3 + 1], q = sock.squeeze; let o = sock.veil ? -0.00062 - (shod ? 0.0019 : 0.0002) * ss(0.156, 0.180, bind[i * 3 + 2]) * (y < 0.08) : 0;
+  const y = bind[i * 3 + 1], q = sock.squeeze; let o = sock.veil ? -0.00062 - (shod ? 0.0012 : 0.0002) * ss(0.156, 0.180, bind[i * 3 + 2]) * (y < 0.08) : 0;
   if (q) { o -= q[2] * Math.exp(-(((y - q[0]) / q[1]) ** 2)); o += q[4] * Math.exp(-(((y - q[3]) / 0.008) ** 2)); } return o;
 };

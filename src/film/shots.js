@@ -44,7 +44,7 @@ export const SHOTS = [
   { id: 'dress', beats: 3, world: ['scan', { ...wear('none', 'bare'), over: 'thin' }], phase: 14.06, rate: () => 0.33, wipe: (t, T) => lerp(0.34, -0.30, t / 1.75), cues: [[0.15, 'sweep', 1.2]], type: only('thin', 1.0), light: (t, T) => ({ ...DAY, turn: lerp(-0.2, 0.5, t / T), key: 1.3 }),
     cam: (t, T, w) => mix({ at: [X, 0.080, track(w, 0.110, 1)], az: -14, el: 10, d: 0.78, ap: 5 }, { at: [X, 0.068, track(w, 0.128, 1)], az: 16, el: 14, d: 0.60, ap: 4.5 }, drift(t / T, 0.3)) },
   { id: 'knit', beats: 3, world: ['walk', wear('none', 'thin')], phase: 16.16, rate: () => 0.16, type: only('thin'), light: (t, T) => ({ ...DAY, env: 0.42, turn: lerp(1.6, -0.3, t / T), key: 0.85, rim: 3.0, fill: 0.55 }),
-    cam: (t, T, w) => mix({ at: [X, 0.060, track(w, 0.118, 1)], az: 40, el: 30, d: 0.115, ap: 1.5 }, { at: [X, 0.078, track(w, 0.070, 1)], az: 4, el: 15, d: 0.34, ap: 3 }, smoother(t / T * 0.9 + 0.05)) },
+    cam: (t, T, w) => mix({ at: [X, 0.060, track(w, 0.118, 1)], az: 40, el: 30, d: 0.080, ap: 1.0 }, { at: [X, 0.078, track(w, 0.070, 1)], az: 4, el: 15, d: 0.34, ap: 3 }, smoother(t / T * 0.9 + 0.05)) },
 
   // ---- second statement: a change of clothes on the step
   { id: 'swap1', beats: 2, world: ['walk', wear('loafer', 'thick')], cam: RING(0, { d: 0.98, y: 0.090, ap: 7 }), type: worn('loafer', 'thick') },

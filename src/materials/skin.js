@@ -1,17 +1,84 @@
 import { patch, P, rgb } from './patch.js';
 
+// Rest-space millimetres stay attached to the skin through the toe break
+// and compression. Perfusion and mottling adapted from Humanoit foot-skin.js
+// (MIT). Charts fitted to this mesh, independent of the editor's native UVs.
 const SKIN = {
+  pars: /* glsl */`
+  float bell(float t){ return exp(-t*t); }
+  // Nail centre (x,z), half width and projected half length. The little toes
+  // slope down towards the floor so their free edges also wrap onto the tip.
+  vec4 bed(float x){
+    if (x < -11.) return vec4(-23.6, 211.0, 7.3, 5.75);
+    if (x <   5.) return vec4(-1.95, 211.9, 4.0, 2.70);
+    if (x <  18.) return vec4(9.95, 205.3, 3.6, 2.38);
+    if (x <  29.) return vec4(21.4, 196.9, 3.20, 2.02);
+    return vec4(36.1, 186.45, 2.70, 1.88);
+  }`,
   color: /* glsl */`
-  { vec3 r = vRest; float n = vn(r*55.)*.6 + vn(r*170.)*.4;
-    float warm = smoothstep(.195,.235,r.z)*.75 + exp(-dot(r-vec3(0.,.02,-.004),r-vec3(0.,.02,-.004))/.0011)*.8 + exp(-pow((r.y-.082)/.02,2.))*smoothstep(.022,.040,abs(r.x+.008))*.55 + smoothstep(.40,.46,r.y)*.35 + exp(-pow((r.y-.004)/.010,2.))*.6;
-    vec3 c = diffuseColor.rgb * mix(.88, 1.07, n);
-    c = mix(c, c*vec3(1.0,.74,.70), clamp(warm*(.7+.6*n),0.,1.)*.62);
-    float pr = clamp(vPress/.0030, 0., 1.);
-    c = mix(c, c*vec3(1.0,.74,.70), smoothstep(.02,.5,pr)*.45); c = mix(c, c*vec3(1.08,1.06,1.0), smoothstep(.55,1.,pr)*.6);
-    float vein = smoothstep(.56,.5,abs(vn(vec3(r.x*70.,r.y*26.,r.z*26.)+vn(r*60.)*1.4)-.5)+.5)*smoothstep(.05,.08,r.y)*(1.-smoothstep(.12,.17,r.y)); c = mix(c, c*vec3(.90,.97,1.02), vein*.22);
-    diffuseColor.rgb = c; }`,
-  rough: 'roughnessFactor *= mix(.88, 1.12, vn(vRest*420.));',
-  normal: 'normal = bumpN(-vViewPosition, normal, vn(vRest*900.)*.00005 + vn(vRest*2200.)*.000018);',
+  vec3 mm = vRest*1000.;
+  float px = length(fwidth(mm))*.55;
+  float fine = 1.-smoothstep(.23,.80,px);
+  float bloom = vn(mm*.054)-.5, fleck = vn(mm*.305)-.5;
+  float pores = (vn(mm*1.9)-.5)*fine;
+  float nail = 0., relief = 0., pulse = 0.;
+  float sole = 1.-smoothstep(4.,18.,mm.y);
+  if (mm.y < 160.) {
+    float ray = mm.z + .32*mm.x + .005*mm.x*mm.x;
+    float digit = smoothstep(156.,190.,ray);
+    float cap = smoothstep(187.,212.,ray + max(0.,15.-mm.y)*.76);
+    float heel = bell((mm.z-11.)/24.)*bell((mm.y-22.)/20.);
+    float bone = bell((mm.y - (mm.x<0.?75.:64.))/14.)*bell((mm.z-48.)/16.);
+    float warm = .44*digit + .47*heel + .21*bone + .33*sole;
+    float cloud = clamp(3.3*bloom-1.1*fleck,-1.,1.);
+    float perfusion = clamp(.82+.28*warm+.09*cloud,.38,1.16);
+    float band = cap*(.69+.40*(1.-smoothstep(6.,24.,mm.y)));
+    vec3 blood = vec3(.079,-.094,-.119)*digit+vec3(.068,-.142,-.135)*band;
+    pulse = smoothstep(0.,.003,vPress);
+    diffuseColor.rgb *= exp((.78-.44*pulse)*perfusion*blood + warm*vec3(.04,-.14,-.105)
+                          + cloud*vec3(.025,-.021,-.016));
+    diffuseColor.rgb *= mix(vec3(1.),vec3(1.06,1.03,.98),pulse);
+    // Low contrast subcutaneous colour follows the extensor fan.
+    float vein = mm.x+6.+.26*(mm.z-105.)+3.*sin(.093*mm.z)+2.*bloom;
+    float dorsal = smoothstep(25.,48.,mm.y)*bell((mm.z-109.)/29.);
+    diffuseColor.rgb *= 1.+vec3(-.085,-.014,.022)*bell(vein/2.4)*dorsal;
+    relief += .10*bell(vein/1.28)*dorsal;
+    if (ray > 159.) {
+      vec4 b = bed(mm.x);
+      vec2 d = mm.xz-b.xy;
+      float scale = b.z/4.35;
+      d.x -= d.y*.075;
+      float top = smoothstep(1.6, 5., mm.y/scale);
+      vec2 uv = d/b.zw;
+      uv.y += .092*uv.x*uv.x + .023*fleck;
+      uv.x *= 1.+.09*uv.y;
+      vec2 t = abs(uv);
+      float edge = pow(dot(t*t,t),1./3.);
+      float aa = clamp(px/b.w,.045,.34);
+      nail = (1.-smoothstep(1.-aa,1.+aa,edge))*top;
+      float rim = bell((edge-1.04)/.096)*top;
+      float tip = smoothstep(.78-aa,.88+aa,uv.y+.05*fleck);
+      float moon = 1.-smoothstep(.91,1.03,length(vec2(uv.x*1.55,(uv.y+1.29)*1.80)));
+      vec3 plate = mix(vec3(.65,.309,.274),vec3(.84,.627,.49),max(tip,.38*moon));
+      diffuseColor.rgb = mix(diffuseColor.rgb*(1.-.22*rim),plate,nail);
+      // Two curved creases at the dorsal interphalangeal joint.
+      float joint = d.y/scale + 11.3 + .067*(d.x/scale)*(d.x/scale) + .37*bloom;
+      float folds = (bell(joint/.54)+.55*bell((joint+1.65)/.46))*bell(d.x/b.z)*top;
+      diffuseColor.rgb *= 1.-.102*folds;
+      relief += (.095*nail-.068*rim-.10*folds)*(1.-smoothstep(.4,1.3,px));
+    }
+  }
+  diffuseColor.rgb *= 1.+.077*bloom+.065*fleck+.07*pores;`,
+  rough: /* glsl */`
+  roughnessFactor = mix(.47 + .09*sole + .095*fleck + .065*pores - .04*pulse,
+                        .34 + .055*fleck, nail);`,
+  normal: /* glsl */`
+  normal = bumpN(-vViewPosition,normal,.001*(relief+(1.-nail)*(.043*pores+.036*fleck)));`,
+  phys: 'material.specularColorBlended *= 1. + .40*nail;',
 };
 
-export const makeSkin = (U, veiled, back = 0) => patch(P({ color: veiled ? rgb(0.72, 0.430, 0.365) : rgb(0.70, 0.435, 0.355), roughness: 0.50, specularIntensity: 0.5, sheen: 0.25, sheenRoughness: 0.5, sheenColor: rgb(0.9, 0.6, 0.5) }), U, { dyn: true, sss: veiled ? [0.30, 0.17, 0.13] : [0.40, 0.16, 0.10], frag: SKIN, back, key: back ? 'skin-back' : 'skin' });
+export const makeSkin = (U, veiled, back = 0) => patch(P({
+  color: veiled ? rgb(.72, .421, .35) : rgb(.69, .402, .315),
+  roughness: .47, specularIntensity: .58, sheen: .13,
+  sheenRoughness: .60, sheenColor: rgb(.88, .55, .41),
+}), U, { dyn: true, sss: veiled ? [.30, .17, .13] : [.42, .18, .10], frag: SKIN, back, key: back ? 'skin-back' : 'skin' });

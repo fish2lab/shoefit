@@ -7,7 +7,7 @@
 | [mrdoob/three.js r188](https://github.com/mrdoob/three.js/tree/r188) | [MIT](src/vendor/LICENSE.three) | WebGLRenderer、Reflector、OrbitControls、后处理。[PCSS 软阴影示例](https://github.com/mrdoob/three.js/blob/r170/examples/webgl_shadowmap_pcss.html)移植为 src/vendor/pcss.js。[官方 WebGPU cloth](https://github.com/mrdoob/three.js/blob/r188/examples/webgpu_compute_cloth.html) 的横纵和两条对角连接移入 clothGrid，沿用 0.99 阻尼基值 |
 | [bandinopla/three-simplecloth](https://github.com/bandinopla/three-simplecloth/blob/f829b8d8f633d2d180aeb564c0c2aa1540deb190/src/SimpleCloth.ts) 0.0.6 | [MIT](src/vendor/LICENSE.simplecloth) | 移植 addSpring 去重、computeSpringForces 和顶点有符号力累加。厚袜沿用 stiffness 0.2、dampening 0.96 |
 | [Matthias Müller / Ten Minute Physics #14](https://github.com/matthias-research/pages/blob/master/tenMinutePhysics/14-cloth.html) | [MIT](src/vendor/LICENSE.physics) | 向量数组操作和 solveStretching 内循环，用于带子的柔度距离约束 |
-| [azakhary/humanoit](https://github.com/azakhary/humanoit) @36021fa | [MIT](src/vendor/LICENSE.humanoit) | 皮革：night/moto-leather.js 的 hideGrain 噪声与系数（高度场同时驱动斜率、颜色、粗糙度）和清漆下的宽蜡光。颗粒频率按特写提高约 3 倍。ankle-strain.js 只借思路，未抄代码：褶皱只跟踝前压缩走 |
+| [azakhary/humanoit](https://github.com/azakhary/humanoit) @36021fa | [MIT](src/vendor/LICENSE.humanoit) | 皮革：night/moto-leather.js 的 hideGrain 噪声与系数（高度场同时驱动斜率、颜色、粗糙度）和清漆下的宽蜡光。颗粒频率按特写提高约 3 倍。皮肤改写了 [foot-skin.js](https://github.com/azakhary/humanoit/blob/36021fa/src/extremities/foot-skin.js) 的末端充血、微色斑和灌注公式，换成 HBM 左足静止坐标和本地噪声。踝前褶皱借鉴 ankle-strain.js |
 | [Yasei-no-otoko/vesper-cloth-lab](https://github.com/Yasei-no-otoko/vesper-cloth-lab) @60e04c5 | [MIT](src/vendor/LICENSE.vesper) | textiles.wgsl 的纱线衰减式 exp2(-4.1·footprint²)，用于袜子横纹防摩尔纹 |
 | [evanw/webgl-water](https://github.com/evanw/webgl-water) @73eda8b | [MIT](src/vendor/LICENSE.webgl-water) | src/vendor/water.js：高度更新、余弦水滴，以及「加回旧体积、减去新体积」推水的做法。改动：波速可调，干处反射波，速度加扩散以压掉网格尺度的驻波，物体改用鞋底高度图 |
 | [N8python/n8ao](https://github.com/N8python/n8ao) 2.1.2 | CC0-1.0 | 屏幕空间遮蔽 |
@@ -19,7 +19,15 @@
 - Ian Mason, Sebastian Starke, Taku Komura. [100STYLE](https://www.ianxmason.com/100style/)，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。取 Neutral_FW，经 [rxr1/100style-glb](https://huggingface.co/datasets/rxr1/100style-glb) 的 GLB 转换版读取。改动：截取周期、取中位数、滤波、相位对齐到参考片，结果在 src/foot/gait_data.js。
 - [Blender Human Base Meshes v1.4.1](https://www.blender.org/download/demo-files/)，CC0。GEO-body_female_realistic 膝上以下部分，生成皮肤、袜壳和两款鞋楦。鞋的外壳、内衬、鞋底和扣件由项目生成，没有引入外部成鞋模型。
 - [Poly Haven](https://polyhaven.com) 贴图与模型，CC0：cotton_jersey、jersey_melange、crepe_satin、fabric_leather_01、fabric_leather_02、croissant。
+- 演示片配乐：Modest Mussorgsky《图画展览会》「漫步」（1874，公有领域），本项目自行编配。钢琴采样 [Salamander Grand Piano V3](https://sfzinstruments.github.io/pianos/salamander)，Alexander Holm，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)，改动：变调、截短、混音；采样本身不在仓库里。
+- 演示片字体：[Cormorant Garamond](src/film/fonts/)、[IBM Plex Mono](src/film/fonts/)，SIL OFL 1.1，许可全文在同一目录。Cormorant 是改过的版本（等高数字）。
 - 开发工具 Vite（MIT）、bpy（GPL，仅离线烘焙）、NumPy、SciPy、scikit-image（BSD 系列）。
+
+## 34 码的测量与视觉参考
+
+- Jurca、Žabkar、Džeroski，[Analysis of 1.2 million foot scans from North America, Europe and Asia](https://www.nature.com/articles/s41598-019-55432-z)，2019。按图 1 取截面，按图 3D–F 估计 220 mm 女足平均尺寸范围。只引用统计结果。
+- 对照足弓侧面、趾序和甲床的实拍照片见 [UXGO](https://www.uxgo.de/Ratgeber/UEbungen/Plattfuss-UEbungen/)、[SmartFeet](https://smartfeet.fr/es-es/blogs/todo-lo-que-debe-saber-sobre-los-pies/el-pie-egipcio)、[Lejan](https://lejanbrand.com/blogs/lejan-blogs/tipos-de-pie-y-como-identificar-el-tuyo-en-tres-minutos)。鞋头、沿条、高光和缝线对照 [Francesco Donni 玛丽珍](https://www.lamoda.ru/p/mp002xw1k5az/shoes-francescodonni-tufli/) 和 [G.H.BASS Weejuns](https://www.ghbass-eu.com/products/weejuns-penny-loafers-wine-leather)。照片仅供观察，未打包进项目。
+- [Humanoit 许可范围](https://github.com/azakhary/humanoit/blob/36021fa/LICENSES.md) 将原创代码、特定可再分发贴图和受单独条款约束的模型数据分开。只复用了上表中的 MIT 代码。未引入 Petite、Footsie 拟合数据、原生 UV、Stocking 资源或任何上游角色贴图。
 
 ## 视觉对照
 
