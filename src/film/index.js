@@ -2,12 +2,13 @@ import { CanvasTexture, SRGBColorSpace, Vector3 } from 'three';
 import { loadAssets } from '../core/assets.js';
 import { Stage } from '../core/stage.js';
 import { loadTextures, HEAT } from '../materials/index.js';
-import { CYCLE, FPS, SHOTS, alive } from './shots.js';
+import { CYCLE, FPS, alive } from './board.js';
 import { place } from './motion.js';
 import { FilmCamera } from './camera.js';
 import { WORLDS, polish, buckleAt } from './worlds.js';
 import { Type } from './type.js';
 
+const reel = new URLSearchParams(location.search).get('reel'), { SHOTS } = await (reel === 'closeup' ? import('./closeup.js') : import('./shots.js'));      // which storyboard
 const stage = new Stage(document.querySelector('#view'), true); const [head] = await Promise.all([loadAssets(), stage.load(), loadTextures()]);
 stage.resize(); const cam = new FilmCamera(stage), { key, rim, fill } = stage.lights, [W, H] = cam.size, type = new Type(document.querySelector('#type'), W, H);
 key.shadow.mapSize.set(4096, 4096); const box = { left: -0.62, right: 0.62, top: 0.8, bottom: -0.45 };
@@ -22,13 +23,15 @@ export class Film {
   constructor() { this.shots = SHOTS; this.size = [W, H]; }
   /** build a shot's world and walk it up to the cut in */
   open(id) {
-    this.world?.dispose(); const s = this.shot = SHOTS.find((x) => x.id === id), [name, o] = s.world, w = this.world = WORLDS[name]({ stage, head }, { ...o, phase: s.phase - s.warm / CYCLE }); polish(stage.floor, W, H);
+    this.world?.dispose(); const s = this.shot = SHOTS.find((x) => x.id === id), [name, o] = s.world, w = this.world = WORLDS[name]({ stage, head }, { ...o, phase: s.phase - s.warm / CYCLE }); polish(stage.floor, W, H); if (w.act?.mirror) w.act.mirror.plane.target.setSize(W, H);
     Object.assign(key.shadow.camera, name === 'march' ? { left: -2.6, right: 2.6, top: 2.6, bottom: -2.6 } : box); key.shadow.camera.updateProjectionMatrix();
-    const n = Math.round(s.warm * 60); for (let i = 0; i < n; i++) w.go(1 / 60 / CYCLE, 1 / 60); this.belt0 = w.near ? w.S.phase : 0; this.t = 0; this.f = 0; this.see(0); return s.frames;
+    const n = Math.round(s.warm * 60); for (let i = 0; i < n; i++) w.go(1 / 60 / CYCLE, 1 / 60); this.belt0 = this.belt; this.t = 0; this.f = 0; this.see(0); return s.frames;
   }
+  /** metres of floor that have gone by: none where people stand or sit */
+  get belt() { const { world: w } = this; return w.act?.belt ?? w.S.phase * 0.94; }
   advance(t) { const { world: w, shot: s } = this, dt = t - this.t; if (dt <= 0) return; const r = s.rate(this.t + dt / 2); this.t = t; if (r > 1e-4) w.go(dt * r / CYCLE, dt * r); }
   see(t) {
-    const { world: w, shot: s } = this; if (s.spread) w.open((k) => s.spread(k, t), s.lift(t)); w.shoe = w.near.group.position.z; w.belt = (w.S.phase - this.belt0) * 0.94; w.buckle = buckleAt(w.near, v).toArray();
+    const { world: w, shot: s } = this; if (s.spread) w.open((k) => s.spread(k, t), s.lift(t)); w.shoe = w.near.group.position.z; w.belt = this.belt - this.belt0; w.buckle = buckleAt(w.near, v).toArray();
     const c = s.cam(t, s.T, w), view = place2(c), d = Math.hypot(...view.p.map((x, i) => x - view.at[i])), b = alive(s.id, s.start * 0.7 + t, d); view.p = view.p.map((x, i) => x + b[i]); view.at = view.at.map((x, i) => x + b[(i + 1) % 3] * 0.6); this.backdrop(view); return view;
   }
   /** seamless paper: always square to the lens and 2 m behind the shoe, so no orbit ever finds its edge */

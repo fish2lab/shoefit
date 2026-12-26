@@ -1,5 +1,6 @@
-import { Reflector } from 'three/addons/objects/Reflector.js';
-import { ShaderChunk, PlaneGeometry, MeshLambertMaterial, Color, Matrix4, DepthTexture, FloatType } from 'three';
+import { ShaderChunk, PlaneGeometry, MeshLambertMaterial, Color } from 'three';
+import { planar, planarGLSL } from './planar.js';
+export { NO_REFLECT } from './planar.js';
 /** dry finish: one even polish */
 const POLISHED = { key: 'polished', shade: /* glsl */`
         { vec2 b = vR.xy/vR.w; vec3 eye = normalize(vW - cameraPosition), rr = vec3(eye.x, -eye.y, eye.z); float D = length(vW - cameraPosition), j = hh(gl_FragCoord.xy)*6.2831, foc = uFoc;
@@ -16,23 +17,16 @@ const POLISHED = { key: 'polished', shade: /* glsl */`
  * how far the reflected point sits above the floor (sharp at the contact, soft up the leg) and fills empty rays with a soft box.
  * A finish is {key, shade: GLSL that sets outgoingLight, pars?, uniforms?}.
  */
-export const NO_REFLECT = 1;                        // layer for things the floor should not mirror
 export function makeFloor(finish = POLISHED) {
-  const refl = new Reflector(new PlaneGeometry(14, 14), { textureWidth: 1280, textureHeight: 720, clipBias: 0.0004, multisample: 0 }), rt = refl.getRenderTarget();
-  rt.depthTexture = new DepthTexture(1280, 720, FloatType);
-  const u = refl.material.uniforms, uInv = { value: new Matrix4() }, uVP = { value: new Matrix4() }, uGlow = { value: 1 }; refl.rotation.x = -Math.PI / 2; refl.receiveShadow = true;
-  const render = refl.onBeforeRender;
-  refl.onBeforeRender = function (r, s, c) { const rc = refl.getReflectionCamera(c); rc.layers.mask = c.layers.mask; rc.layers.disable(NO_REFLECT); render.call(refl, r, s, c); uInv.value.copy(rc.projectionMatrix).invert().premultiply(rc.matrixWorld); uVP.value.multiplyMatrices(rc.projectionMatrix, rc.matrixWorldInverse); };
+  const { mesh: refl, uniforms } = planar(new PlaneGeometry(14, 14)), uGlow = { value: 1 }; refl.rotation.x = -Math.PI / 2; refl.receiveShadow = true;
   const m = new MeshLambertMaterial({ color: new Color().setRGB(0.0118, 0.0136, 0.0168) });
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { tRefl: { value: rt.texture }, tReflD: { value: rt.depthTexture }, uTM: u.textureMatrix, uInv, uVP, uGlow }, finish.uniforms);
+    Object.assign(s.uniforms, uniforms, { uGlow }, finish.uniforms);
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uTM; varying vec4 vR; varying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvR = uTM*vec4(position,1.); vW = (modelMatrix*vec4(position,1.)).xyz;');
     s.fragmentShader = s.fragmentShader.replace('#include <shadowmap_pars_fragment>', /* glsl */`#include <shadowmap_pars_fragment>
-      uniform sampler2D tRefl; uniform sampler2D tReflD; uniform mat4 uInv, uVP; uniform float uGlow, uFoc; varying vec4 vR; varying vec3 vW;
-      float hh(vec2 p){ return fract(52.9829189*fract(dot(p, vec2(.06711056,.00583715)))); }
+      uniform float uGlow, uFoc; varying vec4 vR; varying vec3 vW; ${planarGLSL}
       vec3 softbox(vec3 r){ float az = atan(r.z, -r.x)*(1. - smoothstep(.55, .92, r.y)); float e = pow(smoothstep(.17,.37,r.y), 1.25); return vec3(.78,.86,1.)*uGlow*e*(.05 + .24*exp(-pow((az - .05)/.34, 2.)) ); }
       ${ShaderChunk.shadowmask_pars_fragment}
-      float hitAt(vec2 b, float d){ vec4 w = uInv*vec4(vec3(b, d)*2.-1., 1.); return length(w.xyz/w.w - vW); }
       ${finish.pars || ''}`)
       .replace('#include <opaque_fragment>', finish.shade + `
         #include <opaque_fragment>`);

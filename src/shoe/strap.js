@@ -11,7 +11,7 @@ const V = () => new Vector3();
 
 export class Strap {
   constructor(last, skin, bones) {
-    this.last = last; this.closed = true; this.tension = 0; this.slack = 0;
+    this.last = last; this.closed = true; this.tension = 0; this.slack = 0; this.vmax = 0.6;
     this.layout(skin, bones); this.build();
   }
   layout(skinLayer) {
@@ -109,6 +109,9 @@ export class Strap {
       // a flat strap barely bends edgewise: it stays near the plane its two stitched ends define instead of creeping down the instep
       if (!this.closed) { for (let k = 1; k < n * 3; k += 3) if (x[k] < 0.002) x[k] = 0.002; }      // a loose strap ends up on the floor
       else for (let i = COLS * 2; i < n - COLS; i++) if (wt[i]) { const k = i * 3, d = 0.02 * ((x[k] - this.x00[k]) * A.x + (x[k + 1] - this.x00[k + 1]) * A.y + (x[k + 2] - this.x00[k + 2]) * A.z); x[k] -= A.x * d; x[k + 1] -= A.y * d; x[k + 2] -= A.z * d; }
+      // nor does it kink sideways: a strip is about (width / thickness)^2 = 40 times stiffer edgewise than flat. Without this it can catch beside the ankle bone and stay there
+      if (this.closed) { const off = this.off || (this.off = new Float32Array(ROWS)); for (let r = 0; r < ROWS; r++) { const k = (r * COLS + 1) * 3; off[r] = (x[k] - this.x00[k]) * A.x + (x[k + 1] - this.x00[k + 1]) * A.y + (x[k + 2] - this.x00[k + 2]) * A.z; }
+        for (let r = 2; r < ROWS - 1; r++) { const a = Math.max(0, r - 3), b = Math.min(ROWS - 1, r + 3), d = 0.5 * (off[a] + (off[b] - off[a]) * (r - a) / (b - a) - off[r]); for (let j = 0; j < COLS; j++) { const k = (r * COLS + j) * 3; if (!wt[r * COLS + j]) continue; x[k] += A.x * d; x[k + 1] += A.y * d; x[k + 2] += A.z * d; } } }
       // leather is far stiffer in torsion than a chain of points: each row lies flat on the surface under it
       for (let r = 2; r < ROWS - 1; r++) {
         const a = r * COLS * 3, b = a + 6, m = (r * COLS + 1) * 4; let nx = 0, ny = 0, nz = 0;
@@ -116,7 +119,7 @@ export class Strap {
         const l = Math.hypot(nx, ny, nz); if (l < 0.5) continue; const w = ((x[b] - x[a]) * nx + (x[b + 1] - x[a + 1]) * ny + (x[b + 2] - x[a + 2]) * nz) / (l * l) * 0.35;
         x[a] += nx * w; x[a + 1] += ny * w; x[a + 2] += nz * w; x[b] -= nx * w; x[b + 1] -= ny * w; x[b + 2] -= nz * w;
       }
-      const damp = Math.pow(0.99, 600 * h); for (let i = 0; i < n; i++) if (wt[i]) for (let c = 0; c < 3; c++) { const k = i * 3 + c; v[k] = (x[k] - prev[k]) / h * damp; }
+      const damp = Math.pow(0.99, 600 * h); for (let i = 0; i < n; i++) if (wt[i]) { const k = i * 3; for (let c = 0; c < 3; c++) v[k + c] = (x[k + c] - prev[k + c]) / h * damp; const q = this.vmax / Math.max(this.vmax, Math.hypot(v[k], v[k + 1], v[k + 2])); v[k] *= q; v[k + 1] *= q; v[k + 2] *= q; }      // being pushed out of the foot must not throw it: the shorter the step, the larger that speed would be
     }
     let len = 0; for (let i = 0; i < ROWS - 1; i++) { const k = (i * COLS + 1) * 3; len += Math.hypot(x[k] - x[k + 9], x[k + 1] - x[k + 10], x[k + 2] - x[k + 11]); }
     this.strain = len / this.L - scale; const target = this.closed ? Math.min(1, Math.max(0, this.strain - 0.02) / 0.10) : 0; this.tension += (target - this.tension) * Math.min(1, dt * 18);

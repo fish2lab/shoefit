@@ -4,6 +4,9 @@ import { Leg } from '../foot/leg.js';
 import { heatLook } from '../materials/index.js';
 import walk from '../scenes/walk.js';
 import wet from '../scenes/wet.js';
+import tile from '../scenes/tile.js';
+import seat from '../scenes/seat.js';
+import mirror from '../scenes/mirror.js';
 import { seedNoise } from './camera.js';
 
 // What a shot is filmed in. Each world is {legs, near, S, go(dphase, dt), layers?, dispose()}; the walking ones are the page's own scenes.
@@ -50,7 +53,7 @@ function march({ stage, head }, o) {
   const sync = () => { for (const { c, from, to, x, z } of copies) { for (let k = 1; k < from.length; k++) { const q = from[k], r = to[k]; r.visible = q.visible; if (q.matrixAutoUpdate) { r.position.copy(q.position); r.quaternion.copy(q.quaternion); } else { r.matrix.copy(q.matrix); r.matrixWorldNeedsUpdate = true; } } c.position.copy(from[0].position); c.position.x += x; c.position.z += z; c.updateMatrixWorld(true); } };
   return { S, legs, near: legs[0], go(dp, dt) { S.phase += dp; for (const l of legs) l.update(wrap(S.phase + l.lead), dt, S); sync(); }, dispose() { for (const { c } of copies) c.removeFromParent(); for (const l of legs) { l.dispose(); l.group.removeFromParent(); } floor.dispose(); } };
 }
-export const WORLDS = { walk: scene(walk), wet: scene(wet), still, scan, march };
+export const WORLDS = { walk: scene(walk), wet: scene(wet), tile: scene(tile), seat: scene(seat), mirror: scene(mirror), still, scan, march };
 
 /** film quality mirror and noise for whatever floor the world brought */
 export function polish(floor, w, h) { const m = floor.mesh.material, base = m.onBeforeCompile; floor.mesh.getRenderTarget().setSize(w, h); m.onBeforeCompile = (s, r) => { base(s, r); s.fragmentShader = seedNoise(s.fragmentShader); }; }

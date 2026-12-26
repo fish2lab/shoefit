@@ -1,4 +1,4 @@
-import { MathUtils } from 'three';
+import { MathUtils, Matrix4 } from 'three';
 import { GAIT, STANCE, SHOE_UP, SHOE_DOWN } from './gait_data.js';
 /**
  * Walking kinematics. Foot pitch, swing path, sole clearance, step width, shank and thigh lean and ground reaction are averaged
@@ -55,6 +55,12 @@ export function rootPose(p, geo, out) {
     const c = Math.max(0, at(GAIT.clear, p)); clear = (c < 0.012 ? c : 0.012 + 0.45 * (c - 0.012)) * smoothstep(t, 0, 0.10) * (1 - smoothstep(t, 0.88, 1));
   }
   return { m: out.makeRotationX(s.r).setPosition(0, clear - s.low, z), beta: s.b, clear };
+}
+/** The same step taken on the spot: how far the foot has got through its swing (0..1) and what the roll over the planted foot adds, m. A step of any length is anchor + slide + through * length. */
+const spots = new WeakMap(), M = new Matrix4();
+export function onSpot(p, geo, zc) {
+  const f = (q, z) => z + V * (q - 0.25), z = (q) => rootPose(q, geo, M).m.elements[14]; let s = spots.get(geo); if (!s) spots.set(geo, s = { mid: z(0.25), off: f(STANCE, z(STANCE)), on: f(1, z(0)) });
+  const u = p <= STANCE ? 0 : clamp((f(p, zc) - s.off) / (s.on - s.off), 0, 1); return { through: u, slide: f(p, zc) - s.mid - u * V };
 }
 export const lateral = (p) => 0.050 + 0.40 * at(GAIT.z, p);
 /** world lean of shank and thigh, radians, + = upper end forward */

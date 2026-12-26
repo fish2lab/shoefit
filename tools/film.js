@@ -1,9 +1,9 @@
-// Film frames. (echo 'globalThis.ARGS={out:"/abs/dir",port,w,h,dpr,n:16,shots:["edge"],pick:[0.1,0.5,0.9],pages:2}'; cat tools/film.js) | ego-browser nodejs
+// Film frames. (echo 'globalThis.ARGS={out:"/abs/dir",port,w,h,dpr,n:16,reel:"closeup",shots:["edge"],pick:[0.1,0.5,0.9],pages:2}'; cat tools/film.js) | ego-browser nodejs
 // pick: only these moments of each shot, for a storyboard; the frames in between are walked through with one exposure at no cost. Without it every frame, named by its place in the film.
 // Killing the ego-browser command does not stop this: it runs on inside ego. To stop it, touch <out>/STOP. One run per task space: two would share the pages.
 const { writeFileSync, mkdirSync, existsSync } = await import('node:fs'); const A = globalThis.ARGS, SPACE = A.space || 'shoefit-film', t0 = Date.now(); mkdirSync(A.out, { recursive: true });
 const task = (await listTaskSpaces()).some((s) => s.name === SPACE) ? await useTaskSpace(SPACE) : await createTaskSpace(SPACE), pages = await Promise.all(Array.from({ length: A.pages || 1 }, (_, i) => (i ? task.newPage() : task.page('p1')))); const log = [];
-const start = async (page) => { await page.cdp('Emulation.setDeviceMetricsOverride', { width: A.w || 960, height: A.h || 540, deviceScaleFactor: A.dpr || 1, mobile: false }); await page.goto(`http://localhost:${A.port || 5188}/film.html`); await page.waitForFunction(() => window.film, undefined, { timeout: 20000 }); };
+const start = async (page) => { await page.cdp('Emulation.setDeviceMetricsOverride', { width: A.w || 960, height: A.h || 540, deviceScaleFactor: A.dpr || 1, mobile: false }); await page.goto(`http://localhost:${A.port || 5188}/film.html${A.reel ? '?reel=' + A.reel : ''}`); await page.waitForFunction(() => window.film, undefined, { timeout: 20000 }); };
 await Promise.all(pages.map(start)); const all = await pages[0].evaluate(() => film.shots.map((s) => ({ id: s.id, start: s.start, frames: s.frames }))), todo = all.filter((s) => !A.shots || A.shots.includes(s.id)).sort((a, b) => b.frames - a.frames);
 await Promise.all(pages.map(async (page) => {
   const stop = () => existsSync(`${A.out}/STOP`);

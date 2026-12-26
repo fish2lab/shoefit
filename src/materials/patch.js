@@ -92,12 +92,12 @@ export const treadGLSL = /* glsl */`
     return bar*rib;
   }`;
 
-/** underside of a sole for fx/water.js: red = height above the floor in mm, green = tread, blue = how wet it is */
-export function soleHeightMaterial(U, wet) {
+/** underside of a sole, or of a foot without a shoe, for fx/underside.js: red = height above the floor in mm, green = tread, blue = how wet it is */
+export function soleHeightMaterial(U, wet, skin = false) {
   return new ShaderMaterial({ side: DoubleSide, uniforms: { ...U, uShoe: { value: 0 }, uWet: wet }, vertexShader: VERT_PARS + 'varying vec3 vQ; varying float vY; void main(){ vec4 w = modelMatrix*vec4(toBend(position, normal), 1.); vQ = position; vY = w.y; gl_Position = projectionMatrix*viewMatrix*w; }',
     fragmentShader: /* glsl */`varying vec3 vQ; varying float vY; uniform float uWet;
       ${treadGLSL}
-      void main(){ gl_FragColor = vec4(vY*1000., tread(vQ), uWet, 1.); }` });
+      void main(){ gl_FragColor = vec4(vY*1000., ${skin ? '1.' : 'tread(vQ)'}, uWet, 1.); }` });
 }
 
 export const P = (o) => new MeshPhysicalMaterial(o), rgb = (r, g, b) => new Color().setRGB(r, g, b);

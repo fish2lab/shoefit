@@ -22,13 +22,13 @@ const run = async (page, shoe) => { for (const fit of ['force', 'curve']) for (c
   }, { shoe, foot, fit });
   if (r.throughMM > 1.8 || r.driftDeg > 0.5 || r.seatedMM > 0.5 || (fit === 'force' && r.snapMM > 2) || r.heelGapMM < 1 || (r.strapTopMM ?? 999) < 90) bad++; console.log(JSON.stringify(r));     // the upper is 1.8 mm thick
 } };
-const scenes = async (page) => { for (const r of await page.evaluate(() => {
-  const d = shoefit, gl = d.renderer.getContext(), mem = d.renderer.info.memory, used = {}, out = [];
-  for (let lap = 0; lap < 3; lap++) for (const { id } of d.SCENES) {
-    d.goto({ scene: id, foot: 'thin', shoe: 'loafer', phase: 0, warm: 2 }); for (let i = 0; i < 84; i++) d.step(1 / 84, 1 / 60, i % 12 === 0); const finite = d.legs.every((l) => l.outer.p.every(Number.isFinite)), now = [mem.geometries, mem.textures];
-    if (lap === 1) used[id] = now; if (lap === 2) out.push({ scene: id, finite, glError: gl.getError(), leaked: now.map((v, i) => v - used[id][i]) });
-  }
-  return out; })) { if (!r.finite || r.glError || r.leaked.some((v) => v > 0)) bad++; console.log(JSON.stringify(r)); } };
+// one call per scene and lap: a call may take 15 s at most
+const scenes = async (page) => {
+  const ids = await page.evaluate(() => shoefit.SCENES.map((s) => s.id)), used = {};
+  for (let lap = 0; lap < 3; lap++) for (const id of ids) {
+    const r = await page.evaluate((id) => { const d = shoefit, gl = d.renderer.getContext(), mem = d.renderer.info.memory; d.goto({ scene: id, foot: 'thin', shoe: 'loafer', phase: 0, warm: 2 }); for (let i = 0; i < 84; i++) d.step(1 / 84, 1 / 60, i % 12 === 0); return { scene: id, finite: d.legs.every((l) => l.outer.p.every(Number.isFinite)), glError: gl.getError(), now: [mem.geometries, mem.textures] }; }, id);
+    if (lap === 1) used[id] = r.now; if (lap === 2) { r.leaked = r.now.map((v, i) => v - used[id][i]); delete r.now; if (!r.finite || r.glError || r.leaked.some((v) => v > 0)) bad++; console.log(JSON.stringify(r)); }
+  } };
 const page3 = await task.newPage(); await page3.goto(URL); await page3.waitForFunction(() => window.shoefit, undefined, { timeout: 30000 });
 await Promise.all([run(page, 'maryjane'), run(page2, 'loafer'), scenes(page3)]); await page3.close(); await page2.close();
 console.log(bad ? `FAILED: ${bad}` : 'ok');

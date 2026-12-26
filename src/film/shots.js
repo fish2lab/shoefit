@@ -1,23 +1,19 @@
-import { breath, drift, glide, leave, lerp, mix, pose, ramp, settle, smoother, spring, through } from './motion.js';
+import { DAY, X, board, onFloor, track, BEAT } from './board.js';
+import { drift, glide, leave, lerp, mix, pose, ramp, settle, smoother, spring, through } from './motion.js';
 
-// The storyboard. One beat is one step: a cycle is 1.40 s with two heel strikes, so 0.70 s, 85.7 bpm, 21 frames at 30 fps. Every cut is on a step.
-export const FPS = 30, BEAT = 0.7, CYCLE = 1.4;
+// The storyboard of the promo. Every cut is on a step.
 /**
  * {id, beats, world: [name, options], phase: gait phase at the cut in (default: in step with the film), rate(t): speed of the walk, warm: seconds walked before,
  *  cam(t, T, w): an orbit pose or {p, at} (motion.js); `at` is in world space, w.shoe = z of the near shoe, w.belt = metres walked since the cut in,
  *  light(t, T): see LIGHT in index.js, spread(part, t), wipe(t): z of the scan plane past the near shoe, type: captions, cues: sounds that are not steps}
  */
-const track = (w, z = 0.12, k = 0.9) => w.shoe * k + z, X = 0.05;
-/** where a camera standing on the floor is, for a walker who has gone `belt` metres since it was put down */
-const onFloor = (w, z) => z - w.belt;
 const NAME = { maryjane: '玛丽珍', loafer: '乐福鞋', thin: '薄白丝', thick: '厚白袜', bare: '裸足' };
 const wear = (shoe, foot) => ({ shoe, foot }), worn = (shoe, foot) => [{ text: `${NAME[shoe]}　${NAME[foot]}`, x: 0.055, y: 0.915, size: 0.0265, in: -1 }], only = (foot, at = -1) => [{ text: NAME[foot], x: 0.055, y: 0.915, size: 0.0265, in: at }];
 
 /** the orbit that runs through every change of clothes: the camera never stops, only the shoe does */
 const RING = (b, o) => (t, T, w) => { const s = b + t / BEAT; return pose({ az: -46 + s * 10.2, el: 9 + 5 * Math.sin(s * 0.55), ...o, d: o.d * Math.exp(-0.05 * t), at: [X + (o.x || 0), o.y, track(w, o.z ?? 0.12)] }); };
-const DAY = { env: 0.62, turn: 0, key: 1.5, rim: 1.9, fill: 2.2, glow: 1 };
 
-export const SHOTS = [
+export const { shots: SHOTS, beats: BEATS, frames: FRAMES } = board([
   // ---- the lamp comes on
   { id: 'edge', beats: 4, world: ['still', wear('maryjane')], light: (t, T) => ({ ...DAY, fade: ramp(t, 0.15, 1.3), env: lerp(0.10, 0.62, ramp(t, 0.4, T)), turn: lerp(2.5, 0.25, drift(t / T, 0.2)), key: 0.25, rim: lerp(2.6, 1.6, t / T), fill: lerp(0.0, 0.5, ramp(t, 1, T)), glow: 0.5 }),
     cam: (t, T) => mix({ at: [0.030, 0.020, 0.118], az: 52, el: 4, d: 0.34, ap: 5 }, { at: [0.030, 0.034, -0.045], az: 14, el: 9, d: 0.40, ap: 5 }, drift(t / T, 0.25)) },
@@ -71,12 +67,5 @@ export const SHOTS = [
   // ---- it walks out of the light; the prints stay
   { id: 'leave', beats: 9, world: ['wet', wear('maryjane', 'thin')], phase: 4.0, warm: 3.4, rate: (t) => (t < 2.38 ? 1 : 0), light: (t, T) => ({ ...DAY, fade: 1 - 0.80 * ramp(t, 2.3, 4.6), key: lerp(1.5, 0.5, ramp(t, 1.6, 4)), vignette: lerp(0.5, 0.9, ramp(t, 2, 4)) }),
     cam: (t, T, w) => { const u = settle(t / T, 1.8); return { p: [lerp(0.66, 0.74, u), lerp(0.26, 0.52, u), onFloor(w, lerp(-0.10, 0.04, u))], at: [0.0, lerp(0.05, 0.0, u), onFloor(w, lerp(0.56, 0.51, u))], fov: 24, ap: 5 }; }, end: true, type: 'end' },
-].map((s) => ({ rate: () => 1, light: () => DAY, warm: 1.4, ...s }));
-
-let at = 0;
-for (const s of SHOTS) { s.start = at; s.frames = Math.round(s.beats * BEAT * FPS); s.T = s.beats * BEAT; s.phase ??= at / 2; at += s.beats; }
-export const BEATS = at, FRAMES = Math.round(at * BEAT * FPS);
-/** hand-held breath, scaled with distance; none in the ceiling shot */
-export const alive = (id, film, d) => (id === 'march' ? [0, 0, 0] : breath(film, 0.0011 * d));
-/** gait phase t seconds into a shot */
-export function phaseAt(s, t) { const n = Math.max(1, Math.ceil(t * 240)); let p = 0; for (let i = 0; i < n; i++) p += s.rate((i + 0.5) / n * t); return s.phase + p * t / n / CYCLE; }
+]);
+export { BEAT, FPS, CYCLE, alive, phaseAt } from './board.js';

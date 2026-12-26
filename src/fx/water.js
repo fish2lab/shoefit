@@ -1,6 +1,6 @@
-import { DataTexture, DataUtils, HalfFloatType, LinearFilter, Mesh, OrthographicCamera, RGBAFormat, RedFormat, RepeatWrapping, Scene, ShaderMaterial, Vector2, Vector3, Vector4, WebGLRenderTarget, Color } from 'three';
+import { DataTexture, DataUtils, HalfFloatType, LinearFilter, RGBAFormat, RedFormat, RepeatWrapping, ShaderMaterial, Vector2, Vector3, Vector4, WebGLRenderTarget, Color } from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { soleHeightMaterial } from '../materials/index.js';
+import { Underside, underGLSL } from './underside.js';
 import { waterStep } from '../vendor/water.js';
 
 /**
@@ -13,10 +13,8 @@ import { waterStep } from '../vendor/water.js';
 const N = [768, 512], FINE = 2, STEP = 1 / 120, SPEED = 0.26, DROPS = 24;    // SPEED m/s: slowest ripples on shallow water travel near 0.23
 const target = (w, h) => { const t = new WebGLRenderTarget(w, h, { type: HalfFloatType, format: RGBAFormat, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false }); t.texture.wrapS = RepeatWrapping; return t; };
 const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
-const FRAME = /* glsl */`varying vec2 vUv; uniform sampler2D tPond, tSole; uniform float uBelt; uniform vec3 uSize; uniform vec4 uDrop[${DROPS}]; uniform int uDrops;
-  float depthAt(vec2 q){ return texture2D(tPond, q).r; }
-  float along(vec2 q){ return mod(q.x*uSize.x - uBelt + .5*uSize.x, uSize.x) - .5*uSize.x; }                 // metres ahead of the walker
-  vec4 soleAt(vec2 q){ return texture2D(tSole, vec2(along(q)/uSize.x + .5, 1. - q.y)); }`;
+const FRAME = /* glsl */`varying vec2 vUv; uniform sampler2D tPond; ${underGLSL} uniform vec4 uDrop[${DROPS}]; uniform int uDrops;
+  float depthAt(vec2 q){ return texture2D(tPond, q).r; }`;
 
 export class Water {
   /** depth(z, x) in mm, z periodic in `length`; `center` is the x of the middle of the strip */
@@ -26,10 +24,8 @@ export class Water {
     const d = new Uint16Array(N[0] * N[1]); for (let j = 0; j < N[1]; j++) for (let i = 0; i < N[0]; i++) d[j * N[0] + i] = DataUtils.toHalfFloat(depth((i + 0.5) / N[0] * length, ((j + 0.5) / N[1] - 0.5) * this.width + center));
     const pond = this.pond = new DataTexture(d, ...N, RedFormat, HalfFloatType); pond.wrapS = RepeatWrapping; pond.minFilter = pond.magFilter = LinearFilter; pond.needsUpdate = true;
     this.state = [target(...N), target(...N)]; this.film = [target(N[0] * FINE, N[1] * FINE), target(N[0] * FINE, N[1] * FINE)];
-    this.sole = new WebGLRenderTarget(N[0] * FINE, N[1] * FINE, { type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter });
-    // looking straight up through the floor: z to the right, -x up
-    const W = this.width / 2, L = length / 2, cam = this.cam = new OrthographicCamera(-L, L, W, -W, 0.5, 1.6); cam.position.set(center, -1, 0); cam.up.set(-1, 0, 0); cam.lookAt(center, 0, 0); cam.updateMatrixWorld(); this.under = new Scene(); this.soles = [];
-    this.u = { tPond: { value: pond }, tSole: { value: this.sole.texture }, uBelt: { value: 0 }, uSize: { value: new Vector3(length, this.width, center) }, uDrop: { value: Array.from({ length: DROPS }, () => new Vector4()) }, uDrops: { value: 0 }, tState: { value: null }, tFilm: { value: null } };
+    this.under = new Underside(renderer, { length, width: this.width, center, size: [N[0] * FINE, N[1] * FINE] });
+    this.u = { tPond: { value: pond }, tSole: { value: this.under.target.texture }, uBelt: { value: 0 }, uSize: { value: new Vector3(length, this.width, center) }, uDrop: { value: Array.from({ length: DROPS }, () => new Vector4()) }, uDrops: { value: 0 }, tState: { value: null }, tFilm: { value: null } };
     const pass = (body, own) => new FullScreenQuad(new ShaderMaterial({ uniforms: { ...this.u, ...own }, vertexShader: VERT, fragmentShader: FRAME + body, depthTest: false, depthWrite: false }));
     this.wave = pass(/* glsl */`uniform sampler2D tState; uniform vec2 uCell; uniform float uK, uFirst, uFine; ${waterStep}
       float taken(vec2 q){ float d = depthAt(q); return clamp(d - soleAt(q).r, 0., d); }
@@ -54,21 +50,18 @@ export class Water {
   }
   clear(t) { const { renderer: r } = this, was = r.getRenderTarget(), c = r.getClearColor(new Color()), a = r.getClearAlpha(); r.setRenderTarget(t); r.setClearColor(0, 0); r.clear(); r.setRenderTarget(was); r.setClearColor(c, a); }
   /** legs whose soles touch this water; call after every Leg.build. wet: {value: 0..1} per leg */
-  wade(legs, wets) {
-    this.under.clear(); this.soles = legs.flatMap((l, i) => ['sole', 'heel'].filter((k) => l.parts[k]).map((k) => { const src = l.parts[k], o = new Mesh(src.geometry, soleHeightMaterial(l.U, wets[i])); o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false; o.frustumCulled = false; this.under.add(o); return { src, o }; }));
-  }
+  wade(legs, wets) { this.under.wade(legs, wets); }
   /** still depth under a world point, mm */
   at(z, x, belt) { return this.depth((((z + belt) % this.length) + this.length) % this.length, x); }
   /** a drop of radius r (m) landing at world (x, z) with some strength (mm of dent) */
   drop(x, z, belt, r, strength) { if (this.drops.length < DROPS) this.drops.push([(((z + belt) / this.length) % 1 + 1) % 1, (x - this.center) / this.width + 0.5, r, strength]); }
   update(dt, belt, keep = 5) {
-    const { renderer: r, u, state, film } = this, was = r.getRenderTarget(), c = r.getClearColor(new Color()), a = r.getClearAlpha(), shadows = r.shadowMap.autoUpdate; u.uBelt.value = ((belt % this.length) + this.length) % this.length;
-    for (const { src, o } of this.soles) { src.updateWorldMatrix(true, false); o.matrixWorld.copy(src.matrixWorld); }
-    r.shadowMap.autoUpdate = false; r.setRenderTarget(this.sole); r.setClearColor(new Color(1000, 0, 0), 1); r.clear(); const ac = r.autoClear; r.autoClear = false; r.render(this.under, this.cam); r.autoClear = ac; r.setClearColor(c, a); r.shadowMap.autoUpdate = shadows;
+    const { renderer: r, u, state, film } = this, was = r.getRenderTarget(); u.uBelt.value = ((belt % this.length) + this.length) % this.length;
+    this.under.render();
     const { step } = this;
     this.time = Math.min(this.time + dt, 4 * STEP); const wet = this.time >= step; u.uDrops.value = wet ? this.drops.length : 0; if (wet) { this.drops.forEach((q, i) => u.uDrop.value[i].set(...q)); this.drops.length = 0; }
     let first = 1; while (this.time >= step) { this.time -= step; this.wave.material.uniforms.uFirst.value = first; first = 0; u.tState.value = state[0].texture; r.setRenderTarget(state[1]); this.wave.render(r); state.reverse(); }
     this.print.material.uniforms.uKeep.value = Math.exp(-dt / keep); u.tFilm.value = film[0].texture; r.setRenderTarget(film[1]); this.print.render(r); film.reverse(); u.tFilm.value = film[0].texture; this.uniforms.tWave.value = state[0].texture; r.setRenderTarget(was);
   }
-  dispose() { this.pond.dispose(); this.sole.dispose(); for (const t of [...this.state, ...this.film]) t.dispose(); for (const q of [this.wave, this.print]) { q.material.dispose(); q.dispose(); } for (const { o } of this.soles) o.material.dispose(); }
+  dispose() { this.pond.dispose(); this.under.dispose(); for (const t of [...this.state, ...this.film]) t.dispose(); for (const q of [this.wave, this.print]) { q.material.dispose(); q.dispose(); } }
 }

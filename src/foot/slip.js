@@ -72,6 +72,12 @@ export class HeelSlip {
     }
     this.p = wrap(p); this.last = this.balance(p, rate, o); return this.s;
   }
+  /** a shoe hanging in the air: `open` is the moment its own weight and inertia put on the rear part, N m */
+  hang(dt, open, o) {
+    const n = Math.max(1, Math.ceil(dt * 240)), h = dt / n, p = START, e = 0.002, grip = (s) => o.mu * (MATERIAL.tissue * this.table(this.t.G, p, s) + this.pull(s, o) * BACK * this.back);
+    for (let k = 0; k < n && h > 0; k++) { const close = this.hold(p, this.s, o), net = open - close, stiff = Math.max(0, (this.hold(p, this.s + e, o) - close) / e), drive = Math.sign(net) * Math.max(0, Math.abs(net) - grip(this.s)); this.s = Math.min(SMAX, Math.max(0, this.s + drive / (MATERIAL.damping / h + stiff))); }
+    this.last = { open, close: this.hold(p, this.s, o), body: 0, grip: grip(this.s) }; this.key = ''; return this.s;
+  }
   /** follow the walk; after a scrub or a changed setting replay the step from the loaded heel, where the state is known to be closed */
   at(p, dt, o) {
     const d = wrap(p - this.p), key = [o.mu, o.scale, o.strap].join(); if (d > 0.045 && d < 0.9999 || key !== this.key) { this.key = key; this.s = 0; this.p = START; return this.advance(p, 0, o); }
