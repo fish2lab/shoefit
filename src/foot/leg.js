@@ -42,6 +42,7 @@ export class Leg {
       this.sock.bakeOffsets(S.offset({ cols: q.cols, cuff: q.cuff, t: S.t, y: (i) => bind[i * 3 + 1], along: (i) => knit[i * 2 + 1] })); this.ankleCloth = S.cloth?.(this.sock, q.cols) || null;
     }
     this.outer = this.sock || this.skin; this.under = this.sock ? this.skin : null;
+    if (!on) { this.outer.bindFloor(); this.under?.bindFloor(); }
     // ---- shoe
     this.strap = null; this.lobes = null; this.parts = {};
     if (on) {
@@ -95,6 +96,11 @@ export class Leg {
     const base = { last, load: ld, spread: 0.0014, dent: 0.0002 };
     this.outer.update(b, { ...base, lobes, relax: this.relax, clear: 0.0003, wrinkle: this.Sock.wrinkle * Math.min(1, dorsi * 2.4) });
     this.ankleCloth?.(dt); this.under?.update(b, { ...base, lobes: lobes?.map((l) => ({ ...l })), relax: this.relax, clear: 0.0007 });
+    if (!last) {
+      const weight = Math.max(0, load(p)), heel = heelLoad(p);
+      this.outer.plant(this, weight, heel);
+      this.under?.plant(this, weight, heel);
+    }
   }
   surfaceFinish() { this.outer.finish(); this.under?.finish(); }
   update(p, dt, o) {
