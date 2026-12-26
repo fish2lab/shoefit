@@ -53,7 +53,7 @@ const THIN = {
     float tau = uDenier*(body - .14*smoothstep(.0,.0025,vPress))*mix(1., mix(.57,1.36,kgap),kfade);
     diffuseColor.a = 1.-exp(-tau/pow(nv,.78));
     float fiber = smoothstep(.72,.99,h13(vec3(floor(ku),floor(kr),3.)));
-    outgoingLight += vec3(.44,.45,.49)*fiber*pow(1.-nv,1.5)*kfade*mix(1., .5*pow(clamp(kh/1.15,0.,1.),4.), 1.-smoothstep(.04,.22,max(kfw*232.,fwidth(kr)))); }`,
+    outgoingLight += vec3(.44,.45,.49)*smoothstep(.03,.34,dot(outgoingLight,vec3(.3333)))*fiber*pow(1.-nv,1.5)*kfade*mix(1., .5*pow(clamp(kh/1.15,0.,1.),4.), 1.-smoothstep(.04,.22,max(kfw*232.,fwidth(kr)))); }`,
 };
 
 export const makeThick = (U, cuff) => patch(P({ color: rgb(0.80, 0.79, 0.785), roughness: 0.95, specularIntensity: 0.25, sheen: 0.6, sheenRoughness: 0.65, sheenColor: rgb(0.45, 0.45, 0.48) }), U, { dyn: true, knit: true, sss: [0.20, 0.18, 0.17], frag: THICK, key: 'thick', uniforms: { uCuff: { value: cuff }, uDenier: { value: 0 }, tNor: T.jersey_melange_nor_gl, tDet: T.jersey_melange_diff, tRgh: T.cotton_jersey_rough } });
