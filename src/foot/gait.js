@@ -52,7 +52,8 @@ export function rootPose(p, geo, out) {
     const swing = (q, u) => SX * at(GAIT.x, q) - u.heelMarker, t = (p - STANCE) / (1 - STANCE);
     const a = solve(STANCE, geo), e = solve(0, geo), da = stanceZ(STANCE, a, geo) - swing(STANCE, a), de = stanceZ(0, e, geo) - swing(1, e);
     z = swing(p, s) + da + (de - da) * t;
-    const c = Math.max(0, at(GAIT.clear, p)); clear = (c < 0.012 ? c : 0.012 + 0.45 * (c - 0.012)) * smoothstep(t, 0, 0.10) * (1 - smoothstep(t, 0.88, 1));
+    // the captured marker is still 23 mm up at touchdown, so the last of it is let down over a tenth of a second and more, not dropped
+    const c = Math.max(0, at(GAIT.clear, p)); clear = (c < 0.012 ? c : 0.012 + 0.45 * (c - 0.012)) * smoothstep(t, 0, 0.10) * (1 - smoothstep(t, 0.70, 1));
   }
   return { m: out.makeRotationX(s.r).setPosition(0, clear - s.low, z), beta: s.b, clear };
 }
