@@ -1,0 +1,85 @@
+import { BufferGeometry, BufferAttribute, DynamicDrawUsage } from 'three';
+const ss = (a, b, x) => { const t = x <= a ? 0 : x >= b ? 1 : (x - a) / (b - a); return t * t * (3 - 2 * t); };
+const POSE = { h: 0.0025 };
+
+/** Bend parameter shared by foot, sock, shoe and strap: 0 on the forefoot, 1 behind the ball. */
+export const bendWeight = (z, mz) => 1 - ss(mz - 0.034, mz + 0.022, z);
+
+/** A deformable skin or sock surface: CPU skinning + pressure against the last, evaluated in shoe rest space. */
+export class Layer {
+  constructor(mesh, head, filter) {
+    let { pos, idx, w, nrm, knit } = mesh; const n = pos.length / 3;
+    if (filter) { const t = []; for (let i = 0; i < idx.length; i += 3) if (filter(pos, idx[i] * 3) && filter(pos, idx[i + 1] * 3) && filter(pos, idx[i + 2] * 3)) t.push(idx[i], idx[i + 1], idx[i + 2]); idx = Uint32Array.from(t); }
+    this.n = n; this.bind = pos; this.bn = nrm; this.w = w; this.idx = idx; this.knit = knit; this.head = head;
+    this.used = new Uint8Array(n); for (const i of idx) this.used[i] = 1;
+    this.p = new Float32Array(n * 3); this.nr = new Float32Array(n * 3); this.press = new Float32Array(n); this.s = new Float32Array(n);
+    const g = this.geometry = new BufferGeometry(); const dyn = (a, k) => new BufferAttribute(a, k).setUsage(DynamicDrawUsage);
+    g.setAttribute('position', dyn(this.p, 3)); g.setAttribute('normal', dyn(this.nr, 3)); g.setAttribute('aPress', dyn(this.press, 1));
+    g.setAttribute('aS', new BufferAttribute(this.s, 1)); g.setAttribute('aRest', new BufferAttribute(pos, 3));
+    if (knit) { const c = new Float32Array(n * 3); for (let i = 0; i < n; i++) { c[i * 3] = Math.cos(knit[i * 2]); c[i * 3 + 1] = Math.sin(knit[i * 2]); c[i * 3 + 2] = knit[i * 2 + 1]; } g.setAttribute('aKnit', new BufferAttribute(c, 3)); }
+    g.setIndex(new BufferAttribute(idx, 1));
+    // per-vertex static wrinkle field for socks: front of the ankle and behind the achilles
+    if (knit) {
+      this.wr = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const x = pos[i * 3] - head.ankle[0], y = pos[i * 3 + 1], z = pos[i * 3 + 2] - head.ankle[2];
+        const front = Math.exp(-(((y - 0.098 + (z - 0.03) * 0.5) / 0.024) ** 2)) * ss(-0.005, 0.03, z);
+        const v = y - 0.35 * z + 0.004 * Math.sin(x * 90 + 1) + 0.003 * Math.sin(x * 210); this.wr[i] = front * (Math.sin(v * 620) + 0.45 * Math.sin(v * 1130 + x * 60));
+      }
+    }
+  }
+  setShoe(pose) {      // material bend coordinate
+    const { mtp } = this.head, B = this.bind, W = this.w;
+    for (let i = 0; i < this.n; i++) { const leg = W[i * 4] + W[i * 4 + 1]; const zr = mtp[2] + (B[i * 3 + 2] - mtp[2]) * pose.cos; this.s[i] = Math.max(bendWeight(zr, mtp[2]), leg); }
+    this.geometry.attributes.aS.needsUpdate = true;
+  }
+  /**
+   * bones: 4 row-major 3x4 matrices (thigh, shin, foot, toes)
+   * o: {last, off(v,i), clear, soft, heelLoad, flex, strap}
+   */
+  update(bones, o) {
+    const { n, bind: B, bn: N, w: W, p: P, press: S, used, head } = this, last = o.last, M = bones; let maxPen = 0;
+    const lobes = o.lobes; if (lobes) for (const l of lobes) { l.sum = 0; l.cnt = 0; }
+    for (let i = 0; i < n; i++) {
+      if (!used[i]) continue;
+      const a = i * 3, b = i * 4; let x = B[a], y = B[a + 1], z = B[a + 2]; let nx = N[a], ny = N[a + 1], nz = N[a + 2];
+      const t = o.off(i, this) + (this.wr && o.wrinkle ? this.wr[i] * o.wrinkle : 0); x += nx * t; y += ny * t; z += nz * t;
+      let X = 0, Y = 0, Z = 0, U = 0, V = 0, Q = 0;
+      for (let k = 0; k < 4; k++) { const wt = W[b + k]; if (wt < 1e-4) continue; const m = M[k];
+        X += wt * (m[0] * x + m[1] * y + m[2] * z + m[3]); Y += wt * (m[4] * x + m[5] * y + m[6] * z + m[7]); Z += wt * (m[8] * x + m[9] * y + m[10] * z + m[11]);
+        U += wt * (m[0] * nx + m[1] * ny + m[2] * nz); V += wt * (m[4] * nx + m[5] * ny + m[6] * nz); Q += wt * (m[8] * nx + m[9] * ny + m[10] * nz); }
+      let pr = 0;
+      if (last && Y < 0.17 && W[b + 2] + W[b + 3] > 0.01) {
+        const c = last.rim(X, Y, Z);
+        if (c < 0.016) {
+          const d = last.sample(X, Y, Z), g = last.g; let lift = 0;
+          if (lobes) for (const l of lobes) { const q = ((X - l.x) ** 2 + (Y - l.y) ** 2 + (Z - l.z) ** 2) / l.r2; if (q < 6) lift += l.a * Math.exp(-q); }
+          const edge = c / 0.0035, lim = lift - o.clear - o.dent * Math.exp(-edge * edge), pen = d - lim;
+          if (pen > 0) {
+            const inside = 1 - ss(-0.001, 0.006, c); const m = pen * inside; X -= g[0] * m; Y -= g[1] * m; Z -= g[2] * m;
+            pr = m; if (m > maxPen) maxPen = m;
+            // flesh displaced by the rim rolls up just above it
+            const roll = o.bulge * Math.min(pen, 0.004) * Math.exp(-(((c - 0.006) / 0.004) ** 2)) * (1 - inside); X += U * roll; Y += V * roll; Z += Q * roll;
+            if (lobes) for (const l of lobes) { const q = ((X - l.x) ** 2 + (Y - l.y) ** 2 + (Z - l.z) ** 2) / l.r2; if (q < 1.5 && c < 0) { l.sum += pen + lift; l.cnt++; } }
+          }
+          // heel pad / ball spread sideways under load
+          const seat = Y - last.insole(Z); if (o.load > 0 && seat < 0.03) { const e = o.load * o.spread * Math.exp(-(((seat - 0.012) / 0.008) ** 2)) * (1 - Math.abs(V)) * (d < -0.0004 ? Math.min(1, -d / 0.001) : 0); X += U * e; Y += V * e; Z += Q * e; }
+        }
+      }
+      P[a] = X; P[a + 1] = Y; P[a + 2] = Z; S[i] = pr;
+    }
+    this.maxPen = maxPen;
+  }
+  finish() {
+    const { p: P, nr: N, idx: I } = this; N.fill(0);
+    for (let t = 0; t < I.length; t += 3) {
+      const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3, ax = P[a], ay = P[a + 1], az = P[a + 2];
+      const ux = P[b] - ax, uy = P[b + 1] - ay, uz = P[b + 2] - az, vx = P[c] - ax, vy = P[c + 1] - ay, vz = P[c + 2] - az;
+      const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+      N[a] += x; N[a + 1] += y; N[a + 2] += z; N[b] += x; N[b + 1] += y; N[b + 2] += z; N[c] += x; N[c + 1] += y; N[c + 2] += z;
+    }
+    for (let i = 0; i < N.length; i += 3) { const l = 1 / (Math.sqrt(N[i] * N[i] + N[i + 1] * N[i + 1] + N[i + 2] * N[i + 2]) || 1); N[i] *= l; N[i + 1] *= l; N[i + 2] *= l; }
+    const A = this.geometry.attributes; A.position.needsUpdate = A.normal.needsUpdate = A.aPress.needsUpdate = true;
+  }
+}
+export { ss, POSE };
