@@ -54,15 +54,13 @@ export class Layer {
       let pr = 0;
       if (last && Y < 0.17 && W[b + 2] + W[b + 3] > 0.01) {
         const c = last.rim(X, Y, Z);
-        if (c < 0.016) {
+        if (c < 0.026) {
           const d = last.sample(X, Y, Z), g = last.g; let lift = 0;
           if (lobes) for (const l of lobes) { const q = ((X - l.x) ** 2 + (Y - l.y) ** 2 + (Z - l.z) ** 2) / l.r2; if (q < 6) lift += l.a * Math.exp(-q); }
           const edge = c / 0.0035, lim = lift - o.clear - o.dent * Math.exp(-edge * edge), pen = d - lim;
           if (pen > 0) {
-            const inside = 1 - ss(-0.002, 0.013, c); const m = pen * inside; X -= g[0] * m; Y -= g[1] * m; Z -= g[2] * m;
+            const inside = 1 - ss(-0.002, 0.024, c); const m = pen * inside; X -= g[0] * m; Y -= g[1] * m; Z -= g[2] * m;
             pr = m; if (m > maxPen && g[1] > -0.5) { maxPen = m; this.maxAt = [X, Y, Z]; }
-            // flesh displaced by the rim rolls up just above it
-            const roll = o.bulge * Math.min(pen, 0.004) * Math.exp(-(((c - 0.008) / 0.005) ** 2)) * (1 - inside); X += U * roll; Y += V * roll; Z += Q * roll;
             if (lobes) for (const l of lobes) { const q = ((X - l.x) ** 2 + (Y - l.y) ** 2 + (Z - l.z) ** 2) / l.r2; if (q < 1.5 && c < 0) { l.sum += pen + lift; l.cnt++; } }
           }
           // heel pad / ball spread sideways under load

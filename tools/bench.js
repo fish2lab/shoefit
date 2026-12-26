@@ -1,25 +1,12 @@
-// ego-browser nodejs < tools/bench.js (Vite :5188)
-const task = (await listTaskSpaces()).some(t=>t.name==='shoefit demo') ? await useTaskSpace('shoefit demo') : await createTaskSpace('shoefit demo');
-const page = task.page('p1');
-await page.cdp('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
-await page.goto('http://localhost:5188/');
-await page.waitForFunction(()=>window.shoefit,undefined,{timeout:15000});
-for (const shoe of ['maryjane','loafer']) for (const foot of ['thin','thick','bare']) {
-  console.log(await page.evaluate(async o=>{
-    const demo = window.shoefit;
-    demo.goto({...o,phase:0,cam:'hero'});
-    const gl = demo.renderer.getContext(), pixel = new Uint8Array(4);
-    const intervals = [], times = [];
-    let prev;
-    for (let i=0;i<102;i++){
-      const t=performance.now();
-      const start=performance.now();
-      demo.step(.01,1/60);
-      gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);
-      if(i>=12) { times.push(performance.now()-start); intervals.push(t-prev); }
-      prev=t;
-    }
-    times.sort((a,b)=>a-b);
-    return {...o,focus:document.hasFocus(),throughput:90000/intervals.reduce((a,b)=>a+b),median:times[45],p95:times[85],size:[gl.drawingBufferWidth,gl.drawingBufferHeight],error:gl.getError()};
-  },{shoe,foot}));
+// ego-browser nodejs < tools/bench.js   (Vite on :5188)
+// `full` = simulate + render + wait for the GPU (readPixels), i.e. what one frame really costs; the browser throttles requestAnimationFrame in unfocused windows, so that is not used.
+const NAME = 'shoefit', task = (await listTaskSpaces()).some((s) => s.name === NAME) ? await useTaskSpace(NAME) : await createTaskSpace(NAME), page = task.page('p1');
+for (const [w, h, dpr] of [[1440, 900, 1], [1440, 900, 2]]) {
+  await page.cdp('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: dpr, mobile: false });
+  await page.goto('http://localhost:5188/'); await page.waitForFunction(() => window.shoefit, undefined, { timeout: 30000 }); await page.cdp('Page.bringToFront');
+  for (const shoe of ['maryjane', 'loafer']) for (const foot of ['thin', 'thick', 'bare']) console.log(JSON.stringify(await page.evaluate(async (o) => {
+    const d = shoefit, gl = d.renderer.getContext(), px = new Uint8Array(4), q = (a, p) => +a.sort((x, y) => x - y)[Math.floor(a.length * p)].toFixed(1), t = [];
+    d.goto({ ...o, phase: 0, cam: 'hero' }); for (let i = 0; i < 90; i++) { const s = performance.now(); d.step(1 / 84, 1 / 60); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); if (i >= 10) t.push(performance.now() - s); }
+    return { ...o, buffer: [gl.drawingBufferWidth, gl.drawingBufferHeight].join('x'), fullMedianMS: q(t, .5), fullP95MS: q(t, .95), simMS: +d.stat.sim.toFixed(1) };
+  }, { shoe, foot })));
 }

@@ -9,6 +9,7 @@ from scipy.ndimage import gaussian_filter, map_coordinates, gaussian_filter1d
 from skimage.measure import marching_cubes, find_contours
 
 W, OUT = sys.argv[1:3]
+WORKERS = 18 // max(1, min(4, len([k for k in os.environ.get('ONLY', 'a,b,c,d').split(',') if k])))
 sstep = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
 norm = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
 
@@ -44,13 +45,18 @@ skin_v, skin_f, ROT = load_leg(2)
 hi_v, hi_f, _ = load_leg(3, ROT)
 low = skin_v[skin_v[:, 1] < .06]; z0 = low[:, 2].min()
 skin_v[:, 2] -= z0; hi_v[:, 2] -= z0
+# EU 34: 220 mm foot. Length shrinks most, width least, so the forefoot reads short and round instead of a scaled-down adult last.
+k34 = .220 / skin_v[skin_v[:, 1] < .06][:, 2].max()
+def size34(v):
+    t = sstep(.05, .16, v[:, 1]); return np.stack([v[:, 0] * (k34 * 1.055 * (1 - t) + k34 * 1.02 * t), v[:, 1] * k34 * 1.02, v[:, 2] * (k34 * (1 - t) + k34 * 1.02 * t)], 1)
+skin_v, hi_v = size34(skin_v), size34(hi_v); print('scale', k34)
 LEN = skin_v[skin_v[:, 1] < .06][:, 2].max(); # the source body stands with its heels slightly raised: level heel and ball before anything else
 def bottom(v, a, b): q = v[(v[:, 2] > a) & (v[:, 2] < b) & (v[:, 1] < .06)]; k = q[:, 1].argmin(); return q[k]
 hb, bb = bottom(skin_v, .015, .06), bottom(skin_v, .14, .175); LEVEL = np.arctan2(hb[1] - bb[1], bb[2] - hb[2]); print('level deg', np.degrees(LEVEL), hb, bb)
 print('foot length', LEN, 'toe-out deg', np.degrees(ROT[0]), 'verts', len(skin_v), len(skin_f))
-sec = skin_v[abs(skin_v[:, 1] - .078) < .004]; sec = sec[sec[:, 2] < .11]
-ANKLE = np.array([(sec[:, 0].min() + sec[:, 0].max()) / 2, .074, (sec[:, 2].min() + sec[:, 2].max()) / 2 - .004])
-sec = skin_v[abs(skin_v[:, 1] - .445) < .005]; KNEE = np.array([sec[:, 0].mean(), .445, (sec[:, 2].min() + sec[:, 2].max()) / 2])
+KY = k34 * 1.02; sec = skin_v[abs(skin_v[:, 1] - .078 * KY) < .004]; sec = sec[sec[:, 2] < .11 * KY]
+ANKLE = np.array([(sec[:, 0].min() + sec[:, 0].max()) / 2, .074 * KY, (sec[:, 2].min() + sec[:, 2].max()) / 2 - .004])
+sec = skin_v[abs(skin_v[:, 1] - .445 * KY) < .005]; KNEE = np.array([sec[:, 0].mean(), .445 * KY, (sec[:, 2].min() + sec[:, 2].max()) / 2])
 MTP = np.array([0., .012, .705 * LEN]); print('ankle', ANKLE, 'knee', KNEE, 'mtp', MTP)
 
 def weights(p):
@@ -92,7 +98,7 @@ class Grid:
         return v, f
 
 def sdf_points(G, v, n):
-    d, i = cKDTree(v).query(G.p.reshape(-1, 3), workers=5, k=1)
+    d, i = cKDTree(v).query(G.p.reshape(-1, 3), workers=WORKERS, k=1)
     pl = ((G.p.reshape(-1, 3) - v[i]) * n[i]).sum(1)
     s = np.where(pl < 0, -1., 1.) * d
     near = d < .004; s[near] = pl[near]
@@ -106,7 +112,7 @@ def closing(G, F, R):
 # ---------------------------------------------------------------- sock tube
 def bake_sock(name, R, top, cuff, smooth):
     G = Grid([-.085, -.012, -.03], [.085, YMAX - .004, LEN + .03], .0022)
-    m = hi_v[:, 1] < YMAX
+    m = hi_v[:, 1] < YMAX * KY - .004
     F = sdf_points(G, hi_v, vnormals(hi_v, hi_f))
     C = closing(G, F, R)
     lowmask = sstep(.12, .07, G.p[..., 1])            # only toes/arch need closing
@@ -160,6 +166,7 @@ def bake_sock(name, R, top, cuff, smooth):
     mid = V[:-1].reshape(NR, NU, 3); L = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(mid, axis=0), axis=2).mean(1))])
     # wale coordinate = normalised arc length round each ring, so stitches keep an even width
     seg = np.linalg.norm(np.roll(mid, -1, 1) - mid, axis=2); U = np.cumsum(np.hstack([np.zeros((NR, 1)), seg[:, :-1]]), 1) / seg.sum(1, keepdims=True) * 2 * np.pi
+    U = gaussian_filter1d(U, 14, axis=0, mode='nearest')
     uv = np.stack([U.ravel(), np.repeat(L, NU)], 1); uv = np.vstack([uv, [0, L[-1] + .001]])
     print('sock', name, len(V), len(f), 'len', L[-1])
     return dict(pos=V, idx=f, w=weights(V), nrm=vnormals(V, f), knit=uv, rows=NR, cols=NU, cuff=cuff)
@@ -216,24 +223,28 @@ def merge(ps):
     for p in ps: P.append(p['pos']); I.append(p['idx'] + o); N.append(p['nrm']); o += len(p['pos'])
     return dict(pos=np.vstack(P), idx=np.vstack(I), nrm=np.vstack(N))
 
-def bake_shoe(name, h0, drop, hz, heel_z, ease, heel_taper, throat):
+def bake_shoe(name, h0, drop, hz, heel_z, ease, heel_in, throat, spring, toe_tk, pipe, toe_len, toe_wide, toe_box, seat, saddle_z=None):
+    """heel_in = (back, front, side) taper of the heel block toward the floor; throat = (z, curvature, x, corner radius)"""
     phi = np.arcsin(drop / (MTP[2] - .035))
     w = weights(hi_v); pv, ank = pose_foot(hi_v, w, phi, h0)
     G = Grid([-.068, -.006, -.034], [.068, .165, LEN + .040], .0015); p = G.p; Y, Z = p[..., 1], p[..., 2]
     m = pv[:, 1] < .20; n = vnormals(pv, hi_f)
     src = pv.copy(); fz = MTP[2] + .015                 # toe allowance: stretch forward of the ball
-    src[:, 2] = np.where((src[:, 2] > fz) & (src[:, 1] < .08), fz + (src[:, 2] - fz) * 1.17, src[:, 2])
+    src[:, 2] = np.where((src[:, 2] > fz) & (src[:, 1] < .08), fz + (src[:, 2] - fz) * toe_len, src[:, 2])
+    toe_c = src[(src[:, 2] > fz) & (src[:, 1] < .06)][:, 0]; toe_c = (toe_c.min() + toe_c.max()) / 2; tw_ = sstep(fz, LEN, src[:, 2]) * (src[:, 1] < .08)
+    src[:, 0] = np.where(src[:, 1] < .08, src[:, 0] + (src[:, 0] - toe_c) * (toe_wide - 1) * tw_, src[:, 0])
     F = sdf_points(G, src[m], vnormals(src, hi_f)[m])
     F = closing(G, F, .030)
     t5 = src[(src[:, 2] > LEN - .045) & (src[:, 1] < .06)]; cx = (t5[:, 0].min() + t5[:, 0].max()) / 2 - .003
-    el = np.stack([(p[..., 0] - cx) / .038, (Y - h0 - .013) / .0165, (Z - LEN + .024) / .044], -1); r = np.linalg.norm(el, axis=-1)
-    E = (r - 1) * .0165 * np.clip(r, .6, 1.8); kk = .012; hh = np.clip(.5 + .5 * (E - F) / kk, 0, 1); F = E * (1 - hh) + F * hh - kk * hh * (1 - hh)
+    el = np.stack([(p[..., 0] - cx) / toe_box[0], (Y - h0 - .012) / toe_box[3], (Z - LEN + toe_box[1]) / toe_box[2]], -1); r = np.linalg.norm(el, axis=-1)
+    E = (r - 1) * toe_box[3] * np.clip(r, .6, 1.8); kk = .012; hh = np.clip(.5 + .5 * (E - F) / kk, 0, 1); F = E * (1 - hh) + F * hh - kk * hh * (1 - hh)
     fr = sstep(MTP[2] - .035, MTP[2] + .005, Z); F = gaussian_filter(F, 2.) * (1 - fr) + (gaussian_filter(F, 5.) - .0008) * fr - ease
     # insole profile
     zs = np.linspace(-.04, LEN + .05, 256); k = .012
-    slope = np.tan(phi); I1 = h0 + slope * k * np.log1p(np.exp((MTP[2] - .004 - zs) / k))
-    zf = .030; I1 = np.where(zs < zf, np.interp(zf, zs, I1) + (zf - zs) * slope * .45, I1); I1 = gaussian_filter1d(I1, 6)
-    tip = sstep(LEN - .035, LEN + .035, zs) * .007; I1 = I1 + tip          # toe spring
+    # the shank climbs behind the ball, then the heel seat levels out: (z where it starts to level, remaining share of the slope)
+    zf, flat = seat; slope = drop / (MTP[2] - .004 - zf + flat * (zf - .033)); I1 = h0 + slope * k * np.log1p(np.exp((MTP[2] - .004 - zs) / k))
+    I1 = np.where(zs < zf, np.interp(zf, zs, I1) + (zf - zs) * slope * flat, I1); I1 = gaussian_filter1d(I1, 9)
+    tip = sstep(LEN - .070, LEN + .030, zs) * spring; I1 = I1 + tip          # toe spring
     I = np.interp(Z, zs, I1)
     band = np.where((Y < I + .030), F, 1.); P2 = band.min(1); P2 = gaussian_filter(P2, 4.) - .0008
     low = np.maximum.reduce([np.repeat((P2 + .0015)[:, None], G.n[1], 1), Y - (I + .016)])
@@ -245,7 +256,7 @@ def bake_shoe(name, h0, drop, hz, heel_z, ease, heel_taper, throat):
     H = lambda z: np.interp(z, hz[0], hz[1]); H1 = gaussian_filter1d(H(zs), 5); 
     def topf(q):      # <0 = covered: below the side line, or in front of the U-shaped throat
         a = q[:, 1] - np.interp(q[:, 2], zs, H1); b = throat[0] - throat[1] * (q[:, 0] - throat[2]) ** 2 - q[:, 2]
-        h = np.clip(.5 + .5 * (b - a) / .022, 0, 1); return b * (1 - h) + a * h - .022 * h * (1 - h)
+        kt = throat[3]; h = np.clip(.5 + .5 * (b - a) / kt, 0, 1); return b * (1 - h) + a * h - kt * h * (1 - h)
     T = .0018
     vo, fo = G.iso(L, T); vi, fi = G.iso(L, 0)
     for _ in range(2):   # project for smooth patent-leather normals
@@ -256,8 +267,15 @@ def bake_shoe(name, h0, drop, hz, heel_z, ease, heel_taper, throat):
     vo, fo = compact(vo, fo); vi, fi = compact(vi, fi)
     rim = resample(loop, 360, True, 2.5); rn = G.grad(L, rim)
     LS = gaussian_filter(L, 2.6)
-    upper = part(vo, fo, G.grad(LS, vo, .0025, 3)); lining = part(vi, fi, -G.grad(LS, vi, .0025, 3))
-    binding = part(*tube(rim - rn * T * .5, rn, .0017))
+    # seam coordinates for the stitch line: arc length along the topline (starting on the medial side) and distance below it
+    rs = np.roll(rim, -int(rim[:, 0].argmin()), 0); arc = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(rs, axis=0), axis=1))])
+    si = np.clip(cKDTree(rs).query(vo)[1], 1, len(rs) - 2); best = np.full(len(vo), 9.); along = np.zeros(len(vo))
+    for o in (-1, 0):                                     # exact projection on both neighbouring segments keeps the dashes straight
+        A_, B_ = rs[si + o], rs[si + o + 1]; t = np.clip(((vo - A_) * (B_ - A_)).sum(1) / np.maximum(((B_ - A_) ** 2).sum(1), 1e-12), 0, 1); d = np.linalg.norm(vo - A_ - t[:, None] * (B_ - A_), axis=1)
+        along = np.where(d < best, arc[si + o] * (1 - t) + arc[si + o + 1] * t, along); best = np.minimum(best, d)
+    seam = np.stack([along, best], 1)
+    upper = part(vo, fo, G.grad(LS, vo, .0025, 3)); upper['seam'] = seam; lining = part(vi, fi, -G.grad(LS, vi, .0025, 3))
+    binding = part(*tube(rim - rn * T * .5, rn, pipe))
     trims = [binding]
     # stitch line just below the topline
     # ---- sole, lofted on matched medial / lateral stations
@@ -273,7 +291,7 @@ def bake_shoe(name, h0, drop, hz, heel_z, ease, heel_taper, throat):
     if xa.mean() > xb.mean(): xa, xb = xb, xa
     ring0 = np.stack([np.concatenate([xa, xb[::-1][1:-1]]), np.concatenate([st, st[::-1][1:-1]])], 1)
     ring0 = resample(np.c_[ring0, np.zeros(len(ring0))], len(ring0), True, .8)[:, :2]
-    tw = np.where(zs > MTP[2] - .02, h0, h0); tk = h0 * (1 - .35 * sstep(MTP[2] - .02, MTP[2] - .06, zs))
+    tw = np.where(zs > MTP[2] - .02, h0, h0); tk = h0 * (1 - .30 * sstep(MTP[2] - .02, MTP[2] - .06, zs)) + toe_tk * sstep(LEN - .070, LEN + .010, zs)
     Bot = I1 - tk; Bot = np.maximum(Bot, 0)
     def offs(R, d):
         t = np.roll(R, -1, 0) - np.roll(R, 1, 0); nn = norm(np.stack([t[:, 1], -t[:, 0]], 1)); c = R.mean(0)
@@ -302,21 +320,24 @@ def bake_shoe(name, h0, drop, hz, heel_z, ease, heel_taper, throat):
         if captop: ps.append(cap(rings[0], True))
         return merge(ps)
     yI = lambda z: np.interp(z, zs, I1); yB = lambda z: np.interp(z, zs, Bot)
-    e = .0009
-    sole = loft(ring0, [(-.006, lambda z: yI(z) + .0012), (-e, lambda z: yI(z) + .0012), (0, lambda z: yI(z) + .0012 - e), (0, lambda z: (yI(z) * .5 + yB(z) * .5)), (-.0004, lambda z: yB(z) + e), (-.0012, yB)])
+    e = .0009; rel = lambda d: (lambda z: yI(z) + d); low = lambda a: (lambda z: yB(z) + a)
+    # outsole edge: rolled welt lip, two grooves, plain body
+    sole = loft(ring0, [(-.0075, rel(.0012)), (-.0012, rel(.0024)), (.0002, rel(.0029)), (.0013, rel(.0025)), (.0018, rel(.0015)), (.0017, rel(.0004)), (.0008, rel(-.0004)),
+        (.0007, rel(-.0010)), (.0015, rel(-.0016)), (.0016, rel(-.0032)), (.0008, rel(-.0039)), (.0007, rel(-.0045)), (.0015, rel(-.0052)), (.0016, lambda z: np.minimum(yI(z) - .0056, yB(z) + .0020)), (.0011, low(.0006)), (-.0001, low(0))])
     # heel block = rear part of the outline
     hs = zb + (heel_z - zb) * (1 - np.cos(np.linspace(0, np.pi / 2 * 1.0, 40)))
     xa2, xb2 = np.interp(hs, st, xa), np.interp(hs, st, xb); w0 = np.linspace(-1, 1, 24)[1:-1]
     fx = (xa2[-1] + xb2[-1]) / 2 + w0 * (xb2[-1] - xa2[-1]) / 2; fz_ = heel_z - .004 * (1 - w0 ** 2)
     R = np.vstack([np.stack([xa2, hs], 1), np.stack([fx, fz_], 1), np.stack([xb2[::-1], hs[::-1]], 1)[:-1]])
-    lv = np.linspace(0, 1, 7); rr = []
-    top = lambda z: yB(z) + .0005
-    def hl(t, d=0.):
-        def g(z): return top(z) * (1 - t) + 0.0 * t
-        return (-.0006 - heel_taper * np.sin(t * np.pi / 2) + d, g)
-    levels = [hl(t) for t in lv[:-1]] + [(-.0006 - heel_taper, lambda z: np.full_like(z, e)), (-.0006 - heel_taper - e, lambda z: np.zeros_like(z))]
-    m = len(R); rings = []
-    for d, yf in levels: q = R.mean(0) + (R - R.mean(0)) * (1 + d / .030); rings.append(np.stack([q[:, 0], yf(R[:, 1]), q[:, 1]], 1))
+    top = lambda z: yB(z) + .0006; m = len(R); rings = []; xmid = (R[:, 0].max() + R[:, 0].min()) / 2; back, front, side = heel_in
+    def ring(y, t, d=0.):
+        u = np.clip((R[:, 1] - zb) / (heel_z - zb), 0, 1); c = np.array([xmid, zb + (heel_z - zb) * .5])
+        q = np.stack([xmid + (R[:, 0] - xmid) * (1 - side * t), R[:, 1] + back * t ** 1.1 * (1 - u) - front * t ** .60 * u ** 3], 1); q = c + (q - c) * (1 + d / .028)
+        rings.append(np.stack([q[:, 0], y, q[:, 1]], 1))
+    hh_ = top(R[:, 1]); lift = .0065                                      # rubber top-lift separated by a shallow groove
+    for t in np.linspace(0, 1, 9)[:-1]: ring(hh_ * (1 - t) + lift * t, t * (1 - lift / hh_.mean()))
+    tl = 1 - lift / hh_.mean(); ring(np.full(m, lift), tl); ring(np.full(m, lift - .0004), tl, -.00025); ring(np.full(m, lift - .0007), tl, -.00025); ring(np.full(m, lift - .0011), tl)
+    ring(np.full(m, .0010), 1.); ring(np.full(m, .0003), 1., -.0004); ring(np.zeros(m), 1., -.0011)
     i = np.arange(m); j = (i + 1) % m; V = np.vstack(rings)
     f = np.concatenate([np.concatenate([np.stack([a * m + i, (a + 1) * m + i, a * m + j], 1), np.stack([a * m + j, (a + 1) * m + i, (a + 1) * m + j], 1)]) for a in range(len(rings) - 1)])
     out = V - V.mean(0); out[:, 1] = 0
@@ -351,18 +372,17 @@ def bake_shoe(name, h0, drop, hz, heel_z, ease, heel_taper, throat):
                     if (b, a) in E: del E[(b, a)]
                     else: E[(a, b)] = 1
             return v, f, loops(v, list(E))
-        hw = np.interp(st, st, (xb - xa) / 2)
-        ap_z0, ap_z1 = .128, LEN - .006
+        hw = (xb - xa) / 2; ap_z0, ap_z1 = saddle_z[1] - .006, LEN - .006
         def ap(q):   # <0 inside apron
             t = np.clip((q[:, 2] - ap_z0) / (ap_z1 - ap_z0), 0, 1); wd = np.interp(q[:, 2], st, hw) * (.60 + .10 * t) * np.sqrt(np.clip(1 - t ** 5, 0, 1))
             return np.where(q[:, 2] > ap_z1, .01 + q[:, 2] - ap_z1, np.abs(lat(q)) - wd)
         up = lambda q: np.interp(q[:, 2], zs, I1) + .014 - q[:, 1]
         v, f, lp = shell([lambda q: topf(q) + .002, up, ap], T + .0002, 0)
-        P = lp[0][0]; P = P[(P[:, 2] > .137)]
-        order = np.argsort(np.arctan2(P[:, 0] - np.interp(P[:, 2].mean(), st, xm), P[:, 2] - .15)); P = resample(P[order], 220, False, 2.)
+        P = lp[0][0]; P = P[(P[:, 2] > saddle_z[1] + .002)]
+        order = np.argsort(np.arctan2(P[:, 0] - np.interp(P[:, 2].mean(), st, xm), P[:, 2] - saddle_z[1])); P = resample(P[order], 220, False, 2.)
         P -= G.grad(L, P) * (G.samp(L, P) - T - .0003)[:, None]
         trims.append(part(*tube(P, G.grad(L, P), .0015, False)))
-        sz0, sz1 = .118, .140
+        sz0, sz1 = saddle_z
         cz = lambda q: np.abs(q[:, 2] - (sz0 + sz1) / 2 - .10 * np.abs(lat(q)) ** 1 * -1) - (sz1 - sz0) / 2 * (1 + .25 * np.clip(np.abs(lat(q)) / .035, 0, 1) ** 2)
         slot = lambda q: np.minimum(1, .0022 + .0022 * np.clip(1 - np.abs(lat(q)) / .012, -1, 1) - np.maximum(np.abs(q[:, 2] - (sz0 + sz1) / 2 + .0) , (np.abs(lat(q)) - .013)))
         v, f, lp = shell([lambda q: topf(q) + .0015, cz, slot, lambda q: np.interp(q[:, 2], zs, I1) + .004 - q[:, 1]], T + .0019, .0019)
@@ -374,7 +394,7 @@ def bake_shoe(name, h0, drop, hz, heel_z, ease, heel_taper, throat):
     parts['trim'] = merge(trims)
     # coarse last SDF for the runtime contact clamp
     q = 2; S = L[::q, ::q, ::q]
-    info = dict(phi=float(phi), h0=h0, ankle=ank.tolist(), sdf=dict(lo=G.lo.tolist(), h=G.h * q, n=list(S.shape)), throat=list(throat), top=dict(z0=float(zs[0]), dz=float(zs[1] - zs[0]), y=H1.round(5).tolist()), insole=I1.round(5).tolist(), heelZ=heel_z, zt=float(zt), zb=float(zb))
+    info = dict(phi=float(phi), h0=h0, ankle=ank.tolist(), sdf=dict(lo=G.lo.tolist(), h=G.h * q, n=list(S.shape)), throat=list(throat), top=dict(z0=float(zs[0]), dz=float(zs[1] - zs[0]), y=H1.round(5).tolist()), insole=I1.round(5).tolist(), heelZ=heel_z, zt=float(zt), zb=float(zb), toeY=float(yB(zt - .004)), rimLen=float(arc[-1]))
     # strap anchors on the topline
     info['rim'] = rim.round(5).tolist()
     for k_, p_ in parts.items(): print(name, k_, len(p_['pos']), len(p_['idx']))
@@ -387,23 +407,29 @@ def put(a, t):
     a = np.ascontiguousarray(a, dtype=t); o = len(blob); blob.extend(a.tobytes()); blob.extend(b'\0' * (-len(blob) % 4)); return [o, a.size, t]
 def put_mesh(name, m):
     e = dict(pos=put(m['pos'], '<f4'), idx=put(m['idx'], '<u4'), nrm=put(m['nrm'], '<f4'))
-    for k in ('w', 'knit'):
+    for k in ('w', 'knit', 'seam'):
         if k in m: e[k] = put(m[k], '<f4')
     for k in ('rows', 'cols', 'cuff'):
         if k in m: e[k] = m[k]
     head['meshes'][name] = e
 
 put_mesh('skin', dict(pos=skin_v, idx=skin_f, nrm=vnormals(skin_v, skin_f), w=weights(skin_v)))
-shoes = dict(
-    maryjane=dict(h0=.009, drop=.037, heel_z=.064, ease=.0012, heel_taper=.0035,
-        throat=(.176, 10., -.010), hz=([-.04, .0, .03, .07, .11, .140, .16, .3], [.103, .102, .092, .074, .058, .049, .045, .045])),
-    loafer=dict(h0=.011, drop=.016, heel_z=.070, ease=.0014, heel_taper=.0010,
-        throat=(.128, 9., -.008), hz=([-.04, .0, .03, .06, .085, .10, .3], [.088, .087, .078, .066, .060, .058, .058])))
-jobs = dict(sockThick=('sock', ('thick', .013, .300, .050, 1.3)), sockThin=('sock', ('thin', .0045, .560, .030, .7)), **{k: ('shoe', a) for k, a in shoes.items()})
+shoes = dict(          # EU 34. Heel, welt, strap and throat proportions follow docs/ref/heel.mp4; the toe is rounder and shorter on request
+    maryjane=dict(h0=.0105, drop=.036, heel_z=.069, ease=.0010, heel_in=(.0030, .0060, .06), throat=(.167, 3.2, -.010, .008), spring=.009, toe_tk=.0028, pipe=.0009, seat=(.050, .30),
+        toe_len=1.04, toe_wide=1.08, toe_box=(.0370, .031, .040, .0148),
+        hz=([-.04, .0, .010, .025, .042, .060, .075, .090, .110, .135, .155, .3], [.1125, .1115, .1055, .0940, .0815, .0690, .0600, .0540, .0490, .0450, .0435, .043])),
+    loafer=dict(h0=.011, drop=.014, heel_z=.062, ease=.0014, heel_in=(.0025, .0040, .04), throat=(.108, 7., -.008, .020), spring=.007, toe_tk=.001, pipe=.0012, seat=(.030, .45), saddle_z=(.122, .144),
+        toe_len=1.06, toe_wide=1.10, toe_box=(.0380, .031, .041, .0155),
+        hz=([-.04, .0, .027, .054, .076, .090, .3], [.080, .079, .070, .058, .052, .050, .050])))
+jobs = dict(sockThick=('sock', ('thick', .011, .285, .045, 1.2)), sockThin=('sock', ('thin', .0045, .535, .030, .7)), **{k: ('shoe', a) for k, a in shoes.items()})
 def run(k):
     t, a = jobs[k]; return bake_sock(*a) if t == 'sock' else bake_shoe(k, **a)
 import multiprocessing as mp
-with mp.get_context('fork').Pool(4) as pool: res = dict(zip(jobs, pool.map(run, jobs, chunksize=1)))
+import pickle                                          # ONLY=maryjane,loafer re-bakes just those parts, the rest comes from the last run
+only = [k for k in os.environ.get('ONLY', '').split(',') if k] or list(jobs)
+with mp.get_context('fork').Pool(4) as pool:
+    for k, r in zip(only, pool.map(run, only, chunksize=1)): pickle.dump(r, open(f'{W}/{k}.pkl', 'wb'))
+res = {k: pickle.load(open(f'{W}/{k}.pkl', 'rb')) for k in jobs}
 put_mesh('sockThick', res['sockThick']); put_mesh('sockThin', res['sockThin'])
 head['shoes'] = {}
 for k, a in shoes.items():

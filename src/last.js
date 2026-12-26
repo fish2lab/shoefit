@@ -3,6 +3,7 @@ export class Last {
   constructor(info) {
     this.info = info; const s = info.sdf; [this.nx, this.ny, this.nz] = s.n; [this.lx, this.ly, this.lz] = s.lo; this.ih = 1 / s.h; this.F = s.data;
     this.g = new Float32Array(3); this.top = Float32Array.from(info.top.y); this.seat = Float32Array.from(info.insole);
+    this.frontY = info.rim.reduce((a, b) => (b[2] > a[2] ? b : a))[1];      // top of the throat edge: a shin leaning over the vamp is above the shoe, not in it
   }
   /** signed distance (negative inside); gradient goes to this.g */
   sample(x, y, z) {
@@ -21,7 +22,7 @@ export class Last {
   lut(T, z) { const u = (z - this.info.top.z0) / this.info.top.dz, i = Math.max(0, Math.min(T.length - 2, u | 0)); return T[i] + (T[i + 1] - T[i]) * Math.max(0, Math.min(1, u - i)); }
   /** <0 where the upper covers the foot; same smooth-min as bake.py */
   rim(x, y, z) {
-    const t = this.info.throat, a = y - this.lut(this.top, z), b = t[0] - t[1] * (x - t[2]) ** 2 - z, k = 0.022;
+    const t = this.info.throat, a = y - this.lut(this.top, z), b = Math.max(t[0] - t[1] * (x - t[2]) ** 2 - z, y - this.frontY), k = t[3];
     const h = Math.max(0, Math.min(1, 0.5 + 0.5 * (b - a) / k)); return b * (1 - h) + a * h - k * h * (1 - h);
   }
   insole(z) { return this.lut(this.seat, z); }

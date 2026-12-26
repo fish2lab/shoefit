@@ -178,3 +178,17 @@ physics.step(1 / 60);
 - **只读不抄**：ccincotti3/webgpu_cloth_simulator、KK-AutoFit、PantyhoseShader（都无 LICENSE）。
 - 可抄数据：100STYLE（CC-BY 4.0，需署名）、Poly Haven（CC0）、MakeHuman 素材（CC0）、BodyParts3D（CC BY-SA 2.1 JP）、Z-Anatomy（CC BY-SA 4.0）、Blender base meshes（CC0）；Sketchfab 模型 CC-BY/CC-BY-SA（需署名、要登录下载）。
 - 不要用：LAFAN1（NC-ND）、opensim-models（无许可）、CMU（条款未核实）。
+
+---
+
+## 5. 补充：用 GPT-6.3 Astra / Codex 做的鞋袜布料项目（2026-12-26）
+
+没有找到明确标注用 Opus 5.6 做的鞋袜或内衣布料项目，只查了 GitHub、X 和网页搜索，不能说不存在。
+
+| 项目 | 许可 | 看什么 | 这里怎么用 |
+|---|---|---|---|
+| [Humanoit](https://github.com/azakhary/humanoit)，作者称用 Astra-6.3 做 | MIT | `night/moto-leather.js`：同一高度场驱动斜率、染色、粗糙度，外加清漆下的宽蜡光。`night/boots.js`：带尾、扣环、短针分件建模，带边单独包边。`ankle-strain.js`：沿袜子纵向量压缩，刚性转动不起褶 | 皮革照搬并把颗粒缩小约 3 倍；搭扣按同样的分件思路重做；袜褶只跟踝前压缩走 |
+| [VESPER Cloth Lab](https://github.com/Yasei-no-otoko/vesper-cloth-lab)，用 OpenAI Codex 做 | MIT | `textiles.wgsl`：纱线按投影频率衰减、掠射绒光、粗节噪声 | 横纹衰减式照搬 |
+| [stocking-tears-web](https://github.com/FizzEat/stocking-tears-web) | 无 LICENSE | 未采用 | 只看不抄 |
+
+参考片 1080p 原片量到的细节：搭扣是六瓣外圈加圆内圈，外径约为带宽 2.2 倍，带子从圈内穿过；带尾约为带宽 60%，露出约 9 mm，圆头；踝部几乎没有褶；针织横纹间距约 1.3 mm。

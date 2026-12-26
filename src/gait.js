@@ -1,35 +1,33 @@
 import { MathUtils } from 'three';
-import { GAIT, STANCE, PERIOD } from './gait_data.js';
+import { GAIT, STANCE, SHOE_UP, SHOE_DOWN } from './gait_data.js';
 /**
  * Walking kinematics. Foot pitch, swing path, sole clearance, step width, shank and thigh lean and ground reaction are averaged
  * motion capture (gait_data.js). Only two things are modelled here: the shoe (toe-break, contact with the belt) and the
  * few millimetres the heel moves inside it.
  */
 const { smoothstep, clamp } = MathUtils, D = Math.PI / 180;
-const SX = 0.86;                                   // shorter, slower step than the recorded trial
 const wrap = (p) => p - Math.floor(p);
 function at(T, p) { const n = T.length, u = wrap(p) * n, i = Math.floor(u), t = u - i, a = T[(i + n - 1) % n], b = T[i % n], c = T[(i + 1) % n], d = T[(i + 2) % n]; return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a))); }
-const V = (at(GAIT.x, 0.15) - at(GAIT.x, 0.35)) / 0.2 * SX;
-export const STRIDE = V;                           // belt metres per cycle
-export const CADENCE = 1 / PERIOD;
+const V0 = (at(GAIT.x, 0.12) - at(GAIT.x, 0.38)) / 0.26;
+export const STRIDE = 0.94;                        // belt metres per cycle: 4 shoe lengths, as in the clip
+export const PERIOD = 1.40;                        // seconds per cycle: 84 frames at 60 fps in the clip, 1.37 s in the capture
+const V = STRIDE, SX = V / V0;
 
-/** pitch of the anatomical foot relative to standing in this shoe, degrees, + = heel up */
-export function footPitch(p, geo) { const a = at(GAIT.pitch, p); return a > 0 ? a * geo.up : a * geo.down; }
+/** pitch of the shoe, degrees, + = heel up. The capture was barefoot; a raised heel lands flatter and starts pitched, hence the two gains. */
+export function shoePitch(p, geo) { const a = at(GAIT.pitch, p); return a > 0 ? a * SHOE_UP * geo.pitch : a * SHOE_DOWN; }
 
 /**
- * Heel lift inside the shoe, degrees about the ball. In low-cut shoes the heel leaves the insole BEFORE the shoe's own heel
- * leaves the floor (Biomechanisms 20:77, 2010; largest near 50 % of the cycle). It narrows during push-off; in swing the
- * shoe hangs from the foot with a small gap left, as in the Sakura Rabbit clip, and closes at the next heel strike.
+ * Heel lift inside the shoe, degrees about the ball. Timing follows the visible lining at the collar in the reference clip:
+ * it opens at 30 % of the cycle, before the shoe's own heel leaves the floor, stays open while the shoe hangs from the foot in
+ * swing, and shuts when the heel lands and the leg pushes the foot back down.
  */
 export function heelSlip(p, max) {
-  return max * smoothstep(p, 0.285, 0.425) * (1 - 0.68 * smoothstep(p, 0.465, 0.645)) * (1 - smoothstep(p, 0.85, 0.992));
+  return max * smoothstep(p, 0.27, 0.47) * (1 - 0.22 * smoothstep(p, 0.52, 0.72)) * (1 - smoothstep(p, 0.86, 0.985));
 }
-/** the shoe stays planted while the heel peels off, then follows the foot */
-export function shoePitch(p, geo) { const a = footPitch(p, geo); return p < STANCE && a > 0 ? a * smoothstep(p, 0.412, 0.535) : a; }
 
 export function shoeBend(p, max, geo) {
   const up = Math.max(0, shoePitch(p, geo));
-  return D * max * (1 - Math.exp(-up / max)) * (1 - smoothstep(p, STANCE - 0.02, 0.76));
+  return D * max * (1 - Math.exp(-up / max)) * (1 - smoothstep(p, STANCE + 0.02, 0.80));
 }
 export const load = (p) => at(GAIT.grf, p);
 export const heelLoad = (p) => load(p) * (1 - smoothstep(p, 0.26, 0.42)) * (p < STANCE ? 1 : 0);
@@ -39,7 +37,7 @@ const rot = (y, z, r) => [y * Math.cos(r) - z * Math.sin(r), y * Math.sin(r) + z
 function solve(p, geo) {
   const b = shoeBend(p, geo.bend, geo), r = shoePitch(p, geo) * D - b;
   const heel = (y, z) => { const [a, c] = rot(y - geo.hy, z - geo.hz, b); return rot(a + geo.hy, c + geo.hz, r); };     // rear points go through the toe-break first
-  const pts = [heel(0, geo.zb + 0.006), heel(0, geo.zb + 0.050), rot(0, geo.zPivot, r), rot(0.006, geo.zt - 0.004, r)];
+  const pts = [heel(0, geo.zb + 0.006), heel(0, geo.zb + 0.050), rot(0, geo.zPivot, r), rot(geo.toeY, geo.zt - 0.004, r)];
   let k = 0; for (let i = 1; i < pts.length; i++) if (pts[i][0] < pts[k][0] - 1e-6) k = i;
   return { b, r, low: pts[k][0], heelMarker: heel(0.035, geo.zb)[1], heelEdge: pts[0][1], tread: pts[2][1] };
 }
@@ -58,8 +56,8 @@ export function rootPose(p, geo, out) {
   }
   return { m: out.makeRotationX(s.r).setPosition(0, clear - s.low, z), beta: s.b, clear };
 }
-export const lateral = (p) => 0.055 + 0.48 * at(GAIT.z, p);
-/** world lean of shank and thigh, radians, + = upper end forward; scaled with the step */
-export const shankLean = (p) => D * 0.86 * at(GAIT.shank, p);
-export const thighLean = (p) => D * 0.86 * at(GAIT.thigh, p);
+export const lateral = (p) => 0.050 + 0.40 * at(GAIT.z, p);
+/** world lean of shank and thigh, radians, + = upper end forward */
+export const shankLean = (p) => D * at(GAIT.shank, p);
+export const thighLean = (p) => D * at(GAIT.thigh, p);
 export { STANCE };

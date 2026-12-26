@@ -31,7 +31,7 @@ export function ankleCloth(layer, cols) {
         const a = 3*i;
         const f = forces[a]*n[a]+forces[a+1]*n[a+1]+forces[a+2]*n[a+2];
         const v = velocity[i]*.96 + f*mask[i] - .12*offset[i];
-        const limit = .0015*mask[i];
+        const limit = .0005*mask[i];
         const d = Math.max(-limit, Math.min(limit,offset[i]+v))-offset[i];
         offset[i] += d;
         velocity[i] = d;
