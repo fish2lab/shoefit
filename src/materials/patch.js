@@ -40,16 +40,16 @@ vec3 planarN(sampler2D t, vec3 P, vec3 N, float size, float k){
 
 const cutaway = (shoe) => (shoe ? `if(uCut>.5 && vRest.x > -.004 && vRest.z < .057 + .20*vRest.y ${shoe < 0 ? '&& vSeat < .62' : ''}) discard;\n` : '');
 
-/** opts: {shoe, dyn, knit, seam, band, frag:{pars,color,normal,rough,coat,end}, sss, uniforms, key} */
+/** opts: {shoe, dyn, knit, seam, band, vert:{pars,main}, frag:{pars,color,normal,rough,coat,phys,end}, sss, wax, uniforms, key} */
 export function patch(mat, U, o = {}) {
   const shoe = { value: o.shoe || 0 };
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U, { uShoe: shoe }, o.uniforms || {});
     const attr = (o.dyn ? 'attribute vec3 aRest; attribute float aPress;' : '') + (o.knit ? 'attribute vec3 aKnit;' : '') + (o.seam ? 'attribute vec2 aSeam;' : '');
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\n' + VERT_PARS + '\nvarying float vSeat; varying vec3 vRest; varying vec3 vNr; varying float vPress; varying vec3 vKnit; varying vec2 vSeam;' + attr)
+      .replace('#include <common>', '#include <common>\n' + VERT_PARS + '\nvarying float vSeat; varying vec3 vRest; varying vec3 vNr; varying float vPress; varying vec3 vKnit; varying vec2 vSeam;' + attr + (o.vert?.pars || ''))
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = toBendN(position, objectNormal);')
-      .replace('#include <begin_vertex>', `vec3 transformed = toBend(position, normal); vSeat = normal.y; vNr = normal; vRest = ${o.dyn ? 'aRest' : 'position'}; vPress = ${o.dyn ? 'aPress' : '0.'}; vKnit = ${o.knit ? 'aKnit' : 'vec3(0.)'}; vSeam = ${o.seam ? 'aSeam' : o.band ? 'uv' : 'vec2(0.)'};`);
+      .replace('#include <begin_vertex>', `vec3 transformed = toBend(position, normal); vSeat = normal.y; vNr = normal; vRest = ${o.dyn ? 'aRest' : 'position'}; vPress = ${o.dyn ? 'aPress' : '0.'}; vKnit = ${o.knit ? 'aKnit' : 'vec3(0.)'}; vSeam = ${o.seam ? 'aSeam' : o.band ? 'uv' : 'vec2(0.)'};` + (o.vert?.main || ''));
     const f = o.frag || {};
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FRAG_PARS + (f.pars || ''))
@@ -57,6 +57,7 @@ export function patch(mat, U, o = {}) {
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + (f.rough || ''))
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + (f.normal || ''))
       .replace('#include <clearcoat_normal_fragment_maps>', '#include <clearcoat_normal_fragment_maps>\n' + (f.coat || ''))
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n' + (f.phys || ''))
       // the image-based light knows nothing about the dark floor below
       .replace('#include <opaque_fragment>', (f.end || '') + `\n{ vec3 wn = inverseTransformDirection(normal, viewMatrix); outgoingLight *= mix(${o.dyn ? '.66' : '.45'}, 1., smoothstep(-.95, ${o.dyn ? '.30' : '.0'}, wn.y)); }\n#include <opaque_fragment>`);
     if (o.wax) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replaceAll(/RE_Direct\( directLight,[^;]*;/g, (m) => m +

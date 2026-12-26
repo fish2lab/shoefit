@@ -27,7 +27,7 @@ export function makePanel({ S, set, scene, act, stat, stage }) {
       for (const e of document.querySelectorAll('[data-in]')) e.hidden = !e.dataset.in.split(' ').some(has); for (const e of document.querySelectorAll('[data-out]')) e.hidden = e.dataset.out.split(' ').some(has); $('#blur').hidden = !!d.flat;
     }
     for (const g of document.querySelectorAll('[data-group]')) for (const b of g.children) b.classList.toggle('on', String(S[g.dataset.group]) === b.value);
-    $('#play').textContent = S.playing ? '暂停' : '播放'; $('#unbuckle').textContent = S.open ? '扣上搭扣' : '解开搭扣'; $('#unbuckle').disabled = $('#slack').disabled = !SHOES[S.shoe].strap; $('#slip').disabled = S.shoe === 'none';
+    $('#play').textContent = S.playing ? '暂停' : '播放'; $('#unbuckle').textContent = S.open ? '扣上搭扣' : '解开搭扣'; $('#unbuckle').disabled = $('#slack').disabled = !SHOES[S.shoe].strap; $('#slip').disabled = S.shoe === 'none'; $('#speed').value = S.speed;
     $('#blur').textContent = `背景虚化 ${S.blur ? 'ON' : 'OFF'}`; $('#blur').classList.toggle('on', S.blur); $('#name').textContent = has('grid') ? '' : `${SOCKS[S.foot].name} · ${SHOES[S.shoe].name}`;
   }
   /** section through the near shoe: insole vs. underside of the foot, true scale */

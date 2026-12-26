@@ -10,8 +10,12 @@ import { footUniforms, makeSkin, shoeMaterials, makeMetal, depthMaterial } from 
 
 const row = (m) => { const e = m.elements; return [e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14]]; };
 const about = (ang, p) => new Matrix4().makeTranslation(p.x, p.y, p.z).multiply(new Matrix4().makeRotationX(ang)).multiply(new Matrix4().makeTranslation(-p.x, -p.y, -p.z));
-/** default look: the real materials. A scene swaps any of these to render the same foot, sock and shoe differently. */
-export const LOOK = { skin: makeSkin, sock: (U, cuff, sock) => sock.material(U, cuff), shoe: shoeMaterials, metal: makeMetal, shadow: true };
+/**
+ * Default look: the real materials. A scene swaps any of these to render the same foot, sock and shoe differently.
+ *   under  also solve and draw the skin below a sock      calf  the leg above the shoe casts a shadow
+ *   probe  write clearance to the shoe per vertex (Layer.fit)      a shoe part whose material is missing is not drawn
+ */
+export const LOOK = { skin: makeSkin, sock: (U, cuff, sock) => sock.material(U, cuff), shoe: shoeMaterials, metal: makeMetal, under: true, calf: true, probe: false };
 
 /**
  * One leg wearing one sock and one shoe.
@@ -27,31 +31,31 @@ export class Leg {
     const info = this.info = on ? head.shoes[shoe] : null; this.phi = on ? info.phi : 0; this.h0 = on ? info.h0 - 0.001 + S.lift[0] : S.lift[1];
     this.last = on ? (this.lasts[shoe] ||= new Last(info)) : null; this.M = new Vector3(...head.mtp); this.A = new Vector3(...head.ankle); this.K = new Vector3(...head.knee);
     U.uHinge.value.set(on ? info.h0 : 0, this.M.z); this.geo = { ...(on ? { zb: info.zb, zt: info.zt, zPivot: this.M.z + 0.030, toeY: info.toeY } : { zb: 0, zt: head.len, zPivot: head.len - 0.035, toeY: 0.004 }), pitch: K.pitch, bend: K.bend, hy: U.uHinge.value.x, hz: this.M.z };
-    const add = (geom, mat, shoeSign = 0) => { const o = new Mesh(geom, mat); o.frustumCulled = false; o.castShadow = look.shadow; o.receiveShadow = true; o.customDepthMaterial = depthMaterial(U, shoeSign); this.root.add(o); return o; };
+    const add = (geom, mat, shoeSign = 0, cast = true) => { const o = new Mesh(geom, mat); o.frustumCulled = false; o.castShadow = cast; o.receiveShadow = true; o.customDepthMaterial = depthMaterial(U, shoeSign); this.root.add(o); return o; };
     // ---- skin and sock layers
-    this.skin = new Layer(m.skin, head, S.skinAbove ? (p, i) => p[i + 1] > S.skinAbove : null, { rigidCalf: true }); this.skinMesh = add(this.skin.geometry, look.skin(U, !!S.veil)); this.skin.bakeOffsets(skinOffset(S, this.skin.bind));
-    this.sock = null; this.ankleCloth = null;
+    this.skin = null; this.sock = null; this.ankleCloth = null;
+    if (look.under || !S.mesh) { this.skin = new Layer(m.skin, head, S.skinAbove ? (p, i) => p[i + 1] > S.skinAbove : null, { rigidCalf: true, probe: look.probe && !S.mesh }); add(this.skin.geometry, look.skin(U, !!S.veil), 0, look.calf); this.skin.bakeOffsets(skinOffset(S, this.skin.bind)); }
     if (S.mesh) {
-      const q = m[S.mesh]; this.sock = new Layer(q, head, null, { rigidCalf: !!S.rigidCalf }); const { bind, knit } = this.sock;
-      const mesh = add(this.sock.geometry, look.sock(U, q.cuff, S)); if (S.veil) mesh.renderOrder = 2;
+      const q = m[S.mesh]; this.sock = new Layer(q, head, null, { rigidCalf: !!S.rigidCalf, probe: look.probe }); const { bind, knit } = this.sock;
+      const mesh = add(this.sock.geometry, look.sock(U, q.cuff, S), 0, look.calf); if (S.veil) mesh.renderOrder = 2;
       this.sock.bakeOffsets(S.offset({ cols: q.cols, cuff: q.cuff, t: S.t, y: (i) => bind[i * 3 + 1], along: (i) => knit[i * 2 + 1] })); this.ankleCloth = S.cloth?.(this.sock, q.cols) || null;
     }
-    this.outer = this.sock || this.skin;
+    this.outer = this.sock || this.skin; this.under = this.sock ? this.skin : null;
     // ---- shoe
     this.strap = null; this.lobes = null; this.parts = {};
     if (on) {
-      const mats = look.shoe(shoe, U); for (const k of info.parts) this.parts[k] = add(partGeometry(m[`${shoe}.${k}`], this.M.z), mats[k], k === 'sole' || k === 'heel' ? 0 : k === 'lining' ? -1 : 1);
+      const mats = look.shoe(shoe, U); for (const k of info.parts) if (mats[k]) this.parts[k] = add(partGeometry(m[`${shoe}.${k}`], this.M.z), mats[k], k === 'sole' || k === 'heel' ? 0 : k === 'lining' ? -1 : 1);
       this.lobes = lobesOf(info); this.lobes.forEach((l, i) => U.uLobe.value[i].set(l.x, l.y, l.z, l.r2));
       this.surface(0.15, 0, 0); this.surfaceFinish(); if (K.strap) this.buildStrap(add, mats);
     }
     // the visible leg ends above the knee; an invisible caster keeps its shadow from ending there too
-    this.capPivot.clear(); if (look.shadow) { const cap = new Mesh(new CylinderGeometry(0.075, 0.066, 0.9, 24).translate(0, 1.03, 0.004), new MeshBasicMaterial({ colorWrite: false, depthWrite: false })); cap.position.x = this.K.x; cap.castShadow = true; cap.frustumCulled = false; cap.userData.noAO = true; this.capPivot.add(cap); }
+    this.capPivot.clear(); if (look.calf) { const cap = new Mesh(new CylinderGeometry(0.075, 0.066, 0.9, 24).translate(0, 1.03, 0.004), new MeshBasicMaterial({ colorWrite: false, depthWrite: false })); cap.position.x = this.K.x; cap.castShadow = true; cap.frustumCulled = false; cap.userData.noAO = true; this.capPivot.add(cap); }
   }
   buildStrap(add, mats) {
-    const { outer, look } = this, upper = this.head.meshes[`${this.shoe}.upper`], s = this.strap = new Strap(this.last, outer); s.candidates(outer, upper); s.indent = this.Sock.indent;
-    if (this.Sock.veil) { const keep = [s.cand, s.dent, s.layer, s.stat]; s.candidates(this.skin, upper); this.skinDent = s.dent; [s.cand, s.dent, s.layer, s.stat] = keep; }
+    const { outer, under, look } = this, upper = this.head.meshes[`${this.shoe}.upper`], s = this.strap = new Strap(this.last, outer); s.candidates(outer, upper); s.indent = this.Sock.indent;
+    if (this.Sock.veil && under) { const keep = [s.cand, s.dent, s.layer, s.stat]; s.candidates(under, upper); this.skinDent = s.dent; [s.cand, s.dent, s.layer, s.stat] = keep; }
     s.settle(); this.strapHole = mats.strap.userData.hole; for (const r of s.meshes) add(r.geometry, mats.strap);
-    const pivot = this.bucklePivot = new Group(), rigid = (g, mat) => { const o = new Mesh(g, mat); o.castShadow = look.shadow; o.matrixAutoUpdate = false; o.frustumCulled = false; pivot.add(o); return o; };
+    const pivot = this.bucklePivot = new Group(), rigid = (g, mat) => { const o = new Mesh(g, mat); o.castShadow = true; o.matrixAutoUpdate = false; o.frustumCulled = false; pivot.add(o); return o; };
     pivot.matrixAutoUpdate = false; this.root.add(pivot); this.buckle = rigid(buckleGeometry(), look.metal(footUniforms())); this.keeper = rigid(keeperGeometry(), mats.trim);
   }
   dispose() { for (const o of [...this.root.children, ...this.capPivot.children]) { o.removeFromParent(); o.traverse((q) => { q.geometry?.dispose(); q.material?.dispose(); q.customDepthMaterial?.dispose(); }); } }
@@ -78,20 +82,19 @@ export class Leg {
     const sink = 0.0016 * ld; const b = this.bones.map((q) => q.slice()); for (const k of [0, 1, 2]) b[k][7] -= sink;
     if (lobes && dt > 0) { lobes.forEach((l, i) => { const want = l.cnt ? Math.min(0.006, 0.83 * l.sum / l.cnt) : 0; l.a += (want - l.a) * Math.min(1, dt * 20); this.U.uLobeA.value[i] = l.a; }); }
     const base = { last, load: ld, spread: 0.0014, dent: 0.0002 };
-    if (this.sock) this.sock.update(b, { ...base, lobes, relax: this.relax, clear: 0.0003, wrinkle: this.Sock.wrinkle * Math.min(1, dorsi * 2.4) });
-    this.ankleCloth?.(dt);    this.skin.update(b, { ...base, lobes: this.sock ? lobes?.map((l) => ({ ...l })) : lobes, relax: this.relax, clear: this.sock ? 0.0007 : 0.0003 });
-    if (this.sock && lobes) this.skin.maxPen = this.sock.maxPen;
+    this.outer.update(b, { ...base, lobes, relax: this.relax, clear: 0.0003, wrinkle: this.Sock.wrinkle * Math.min(1, dorsi * 2.4) });
+    this.ankleCloth?.(dt); this.under?.update(b, { ...base, lobes: lobes?.map((l) => ({ ...l })), relax: this.relax, clear: 0.0007 });
   }
-  surfaceFinish() { this.sock?.finish(); this.skin.finish(); }
+  surfaceFinish() { this.outer.finish(); this.under?.finish(); }
   update(p, dt, slipScale, slack) {
     // a scrubbed phase teleports the foot: put the strap back in its fitted pose and walk it to the new phase instead of letting it be run over
     const jump = (q) => q - Math.round(q); if (this.strap && dt > 0 && Math.abs(jump(p - (this.lastP ?? p))) > 0.045) { this.strap.reset(); const d = jump(p - 0.15); for (let k = 0; k < 8; k++) { this.lastP = 0.15 + d * k / 8; this.update(((this.lastP % 1) + 1) % 1, 1 / 60, slipScale, slack); } }
     this.lastP = p;
     this.surface(p, slipScale, dt); if (!this.strap) this.surfaceFinish();   // with a strap, normals are rebuilt once, after its imprint
     if (this.strap) {
-      const s = this.strap; s.slack = slack; const g = new Vector3(0, -9.8, 0).transformDirection(this.world.clone().invert()).multiplyScalar(9.8), { outer } = this;
+      const s = this.strap; s.slack = slack; const g = new Vector3(0, -9.8, 0).transformDirection(this.world.clone().invert()).multiplyScalar(9.8), { outer, under } = this;
       if (dt > 0) s.step(Math.min(dt, 1 / 40), g);
-      s.dentLayer(outer, s.dent, 0, 0.0100); outer.finish(); if (this.Sock.veil) s.dentLayer(this.skin, this.skinDent, 0.0010, 0.0100); if (this.sock) this.skin.finish();
+      s.dentLayer(outer, s.dent, 0, 0.0100); outer.finish(); if (this.Sock.veil && under) s.dentLayer(under, this.skinDent, 0.0010, 0.0100); under?.finish();
       s.render(this.buckle, this.keeper); this.strapHole.value = s.hole; this.bucklePivot.matrix.copy(about(this.beta, new Vector3(0, this.U.uHinge.value.x, this.M.z))); this.bucklePivot.matrixWorldNeedsUpdate = true;
     }
   }

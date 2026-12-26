@@ -1,0 +1,33 @@
+import { HEAT, rampAt } from '../materials/index.js';
+import { MAP } from '../foot/fit.js';
+import { SOCKS } from '../sock/index.js';
+import { SHOES } from '../shoe/index.js';
+
+const el = (tag, cls, html = '') => Object.assign(document.createElement(tag), { className: cls, innerHTML: html });
+const ROWS = [['toe', '鞋头余量'], ['arch', '足弓离垫'], ['ball', '前掌侧压入'], ['peak', '行走跟离垫']], GAP_MAX = 12;
+
+/** Read-out of the fit scene: legend, one card per combination (plantar map, four numbers, heel clearance over the cycle), name tags in the view. */
+export class FitCards {
+  constructor(pairs, pick) {
+    const root = this.root = el('section', ''); root.id = 'fit'; this.key = root.appendChild(el('div', 'key')); this.tagEls = [];
+    this.cards = pairs.map((p, i) => {
+      const name = `${SHOES[p.shoe].name} · ${SOCKS[p.foot].name}`, c = root.appendChild(el('button', 'card', `<b>${name}</b><canvas class="sole" width="${MAP.w * 4}" height="${MAP.h * 4}" aria-label="脚底热图"></canvas><dl>${ROWS.map(([k, n]) => `<dt>${n}</dt><dd data-k="${k}"></dd>`).join('')}</dl><canvas class="trace" width="600" height="72" aria-label="一个步态周期内的跟离垫高度"></canvas>`)); c.onclick = () => pick(i);
+      this.tagEls.push(document.body.appendChild(el('div', 'tag', name))); const small = document.createElement('canvas'); small.width = MAP.w; small.height = MAP.h;
+      return { c, sole: c.querySelector('.sole').getContext('2d'), trace: c.querySelector('.trace').getContext('2d'), dd: Object.fromEntries([...c.querySelectorAll('dd')].map((d) => [d.dataset.k, d])), small, img: new ImageData(MAP.w, MAP.h) };
+    });
+    root.appendChild(el('p', '', '前三项取站立中期，跟离垫取整周期峰值，曲线是它随步态的变化。鞋腔网格 3 mm；压入是深度，没有标定成压强。')); document.body.append(root);
+  }
+  legend(kind) { const h = HEAT[kind], n = h.max / h.line, ticks = Array.from({ length: 5 }, (_, i) => h.max * i / 4), bar = Array.from({ length: 12 }, (_, i) => `rgb(${rampAt(kind, i / 11)})`).join(','); this.key.innerHTML = `<b>${h.name}</b><span>${h.note}，mm</span><i style="background:linear-gradient(90deg,${bar})"></i><div>${ticks.map((t, i) => `<em>${+t.toFixed(2)}${i === 4 ? '+' : ''}</em>`).join('')}</div>`; this.key.title = `等值线每 ${h.max / n} mm`; }
+  place(pts, grid, focus) { pts.forEach(([x, y], i) => { const t = this.tagEls[i]; t.style.transform = `translate(${((x + 1) / 2 * innerWidth).toFixed(1)}px,${((1 - y) / 2 * innerHeight).toFixed(1)}px) translate(-50%,14px)`; t.hidden = !grid; this.cards[i].c.classList.toggle('on', !grid && i === focus); }); }
+  update(probes, kind, phase) {
+    const h = HEAT[kind]; probes.forEach((q, i) => {
+      const { dd, sole, small, img, trace: g } = this.cards[i], r = q.read(), mm = (v) => (v * 1000).toFixed(1) + ' mm'; for (const k in dd) dd[k].textContent = mm(r[k]);
+      const { sum, wt } = q.plantar(); for (let k = 0; k < sum.length; k++) { const w = wt[k], c = w > 0 ? rampAt(kind, sum[k] / w * h.sign * 1000 / h.max) : [0, 0, 0], o = (k - k % MAP.w) + MAP.w - 1 - k % MAP.w; img.data.set([...c, Math.min(1, w * 4) * 255], o * 4); }      // toes left, as in the view
+      small.getContext('2d').putImageData(img, 0, 0); sole.imageSmoothingQuality = 'high'; sole.clearRect(0, 0, sole.canvas.width, sole.canvas.height); sole.drawImage(small, 0, 0, sole.canvas.width, sole.canvas.height);
+      const { width: W, height: H } = g.canvas, X = (k) => 6 + k / 83 * (W - 12), Y = (v) => H - 8 - Math.min(1, v * 1000 / GAP_MAX) * (H - 18); g.clearRect(0, 0, W, H); g.strokeStyle = '#ffffff22'; g.lineWidth = 2; g.beginPath(); g.moveTo(0, H - 8); g.lineTo(W, H - 8); g.stroke();
+      g.strokeStyle = '#b9c4ca'; g.lineWidth = 4; g.lineJoin = 'round'; g.beginPath(); let pen = false; q.gap.forEach((v, k) => { if (Number.isNaN(v)) return; g[pen ? 'lineTo' : 'moveTo'](X(k), Y(v)); pen = true; }); g.stroke();
+      const k = Math.round(phase * 84) % 84, v = q.gap[k]; if (!Number.isNaN(v)) { g.fillStyle = '#fff'; g.beginPath(); g.arc(X(k), Y(v), 8, 0, 7); g.fill(); }
+    });
+  }
+  dispose() { this.root.remove(); for (const t of this.tagEls) t.remove(); }
+}

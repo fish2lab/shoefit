@@ -8,7 +8,7 @@ import { makePanel } from './ui/panel.js';
 
 const q = new URLSearchParams(location.search), get = (k, d) => q.get(k) || d;
 /** everything the controls and the capture scripts can set */
-const S = { scene: get('scene', 'walk'), foot: get('foot', 'thin'), shoe: get('shoe', 'maryjane'), pair: get('pair', 'one'), cam: get('cam', ''), phase: +get('phase', 0.96), speed: 1, playing: !q.has('phase'), slip: 1, slack: 0, open: false, blur: true };
+const S = { scene: get('scene', 'walk'), foot: get('foot', 'thin'), shoe: get('shoe', 'maryjane'), pair: get('pair', 'one'), cam: get('cam', ''), phase: +get('phase', 0.96), speed: 1, playing: !q.has('phase'), slip: 1, slack: 0, open: false, blur: true, heat: 'gap', focus: 0 };
 if (q.has('shot')) document.body.classList.add('shot');
 
 const stage = new Stage(document.querySelector('#view'), q.has('shot')), rig = new Rig(stage.camera, stage.renderer.domElement), stat = { cpu: 0, sim: 0 };
@@ -16,8 +16,8 @@ const [head] = await Promise.all([loadAssets(), stage.load(), loadTextures()]);
 let def, act;                                        // scene definition and its running instance
 
 function enter(id, cam) {
-  act?.dispose(); def = SCENES.find((s) => s.id === id) || SCENES[0]; Object.assign(S, def.state, { scene: def.id }); if (def.shod && S.shoe === 'none') S.shoe = 'maryjane';
-  act = def.create({ stage, head, S }); act.build(); rig.use(def.cams, (n, o) => act.aim(n, o)); setCam(def.cams[cam] ? cam : def.cam); panel.sync();
+  act?.dispose(); def = SCENES.find((s) => s.id === id) || SCENES[0]; Object.assign(S, { speed: 1 }, def.state, { scene: def.id }); if (def.shod && S.shoe === 'none') S.shoe = 'maryjane';
+  act = def.create({ stage, head, S, set }); act.build(); rig.use(def.cams, (n, o) => act.aim(n, o)); setCam(def.cams[cam] ? cam : def.cam); panel.sync();
 }
 function setCam(n) { S.cam = n; rig.set(n); act.framed?.(n); panel.sync(); }
 /** change state the way the panel does: rebuilds only what the change needs */
@@ -25,7 +25,7 @@ function set(o) {
   const was = { ...S }; Object.assign(S, o);
   if (S.scene !== was.scene) return enter(S.scene, o.cam);
   if (['foot', 'shoe', 'pair'].some((k) => S[k] !== was[k])) act.build(); else if (S.open !== was.open) act.clasp?.();
-  if (S.cam !== was.cam) setCam(S.cam); act.changed?.(); panel.sync();
+  if (S.cam !== was.cam || S.focus !== was.focus) setCam(S.cam); act.changed?.(); panel.sync();
 }
 const panel = makePanel({ S, set, scene: () => def, act: () => act, stat, stage });
 enter(S.scene, S.cam); addEventListener('resize', () => stage.resize());
