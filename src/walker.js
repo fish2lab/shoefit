@@ -4,9 +4,9 @@ import { Last } from './last.js';
 import { Layer, bendWeight, ss } from './layer.js';
 import { Strap } from './strap.js';
 import { footUniforms, makeSkin, makeThick, makeThin, shoeMaterials, makeMetal, depthMaterial } from './materials.js';
-import { rootPose, shoeBend, heelSlip, heelLoad, load, solveKnee, hipBob } from './gait.js';
+import { rootPose, heelSlip, heelLoad, load, shankLean, thighLean, lateral } from './gait.js';
 
-const SLIP = { maryjane: 5.2, loafer: 6.4, none: 0 }, BEND = { maryjane: 27, loafer: 31, none: 36 };
+const SLIP = { maryjane: 3.4, loafer: 4.6, none: 0 }, BEND = { maryjane: 27, loafer: 31, none: 36 };
 const row = (m) => { const e = m.elements; return [e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14]]; };
 const about = (ang, p) => new Matrix4().makeTranslation(p.x, p.y, p.z).multiply(new Matrix4().makeRotationX(ang)).multiply(new Matrix4().makeTranslation(-p.x, -p.y, -p.z));
 
@@ -26,7 +26,7 @@ export class Leg {
     const { head } = this; this.foot = foot; this.shoe = shoe; this.dispose(); const U = this.U = footUniforms();
     const info = this.info = head.shoes[shoe === 'none' ? 'loafer' : shoe]; const phi = this.phi = shoe === 'none' ? 0 : info.phi, h0 = this.h0 = shoe === 'none' ? (foot === 'thick' ? 0.0024 : 0.0003) : info.h0 - 0.001 + (foot === 'thick' ? 0.0014 : 0);
     this.last = shoe === 'none' ? null : (this.lasts[shoe] ||= new Last(info)); this.M = new Vector3(...head.mtp); this.A = new Vector3(...head.ankle); this.K = new Vector3(...head.knee);
-    U.uHinge.value.set(shoe === 'none' ? 0 : info.h0, this.M.z); this.geo = shoe === 'none' ? { zb: 0, zt: head.len, zPivot: head.len - 0.035 } : { zb: info.zb, zt: info.zt, zPivot: this.M.z + 0.040 }; this.geo.k = shoe === 'maryjane' ? 0.86 : 1;   // a heeled shoe already starts pitched
+    U.uHinge.value.set(shoe === 'none' ? 0 : info.h0, this.M.z); this.geo = shoe === 'none' ? { zb: 0, zt: head.len, zPivot: head.len - 0.035 } : { zb: info.zb, zt: info.zt, zPivot: this.M.z + 0.040 }; Object.assign(this.geo, { up: shoe === 'maryjane' ? 0.72 : 0.80, down: shoe === 'maryjane' ? 0.50 : 0.72, bend: BEND[shoe], hy: this.U.uHinge.value.x, hz: this.M.z });   // a raised heel lands flatter and already starts pitched
     this.t = foot === 'thick' ? 0.0024 : foot === 'thin' ? 0.0003 : 0;
     const m = head.meshes, add = (geom, mat, shoeSign = 0, cast = true) => { const o = new Mesh(geom, mat); o.frustumCulled = false; o.castShadow = cast; o.receiveShadow = true; o.customDepthMaterial = depthMaterial(U, shoeSign); this.root.add(o); return o; };
     // ---- skin and sock layers
@@ -49,7 +49,7 @@ export class Leg {
     this.strap = null; this.lobes = null;
     if (this.last) {
       const mats = shoeMaterials(shoe, U); this.shoeMeshes = {};
-      for (const k of info.parts) { const q = m[`${shoe}.${k}`], g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(q.pos, 3)); g.setAttribute('normal', new BufferAttribute(q.nrm, 3)); g.setIndex(new BufferAttribute(q.idx, 1)); const s = new Float32Array(q.pos.length / 3); for (let i = 0; i < s.length; i++) s[i] = bendWeight(q.pos[i * 3 + 2], this.M.z); g.setAttribute('aS', new BufferAttribute(s, 1)); if (k === 'lining') g.setAttribute('aSeat', new BufferAttribute(s.map((_, i) => q.pos[i * 3 + 1] - this.last.insole(q.pos[i * 3 + 2])), 1));   /* height above the insole */ this.shoeMeshes[k] = add(g, mats[k], k === 'sole' || k === 'heel' ? 0 : k === 'lining' ? -1 : 1); }
+      for (const k of info.parts) { const q = m[`${shoe}.${k}`], g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(q.pos, 3)); g.setAttribute('normal', new BufferAttribute(q.nrm, 3)); g.setIndex(new BufferAttribute(q.idx, 1)); const s = new Float32Array(q.pos.length / 3); for (let i = 0; i < s.length; i++) s[i] = bendWeight(q.pos[i * 3 + 2], this.M.z); g.setAttribute('aS', new BufferAttribute(s, 1)); this.shoeMeshes[k] = add(g, mats[k], k === 'sole' || k === 'heel' ? 0 : k === 'lining' ? -1 : 1); }
       const rim = info.rim, top = rim.reduce((a, b) => (b[2] > a[2] ? b : a)), sideAt = (s, z) => rim.filter((p) => Math.sign(p[0] + 0.004) === s).reduce((a, b) => (Math.abs(b[2] - z) < Math.abs(a[2] - z) ? b : a));
       const L = (p, r, y) => ({ x: p[0], y: p[1] - y, z: p[2], r2: r * r, a: 0, sum: 0, cnt: 0 }); this.lobes = [L(top, 0.030, 0), L(sideAt(-1, 0.095), 0.030, 0.006), L(sideAt(1, 0.095), 0.030, 0.006)];
       this.lobes.forEach((l, i) => U.uLobe.value[i].set(l.x, l.y, l.z, l.r2));
@@ -65,25 +65,21 @@ export class Leg {
     }
     // the visible leg ends above the knee; an invisible caster keeps its shadow from ending there too
     const cap = this.cap = new Mesh(new CylinderGeometry(0.075, 0.066, 0.9, 24).translate(0, 1.03, 0.004), new MeshBasicMaterial({ colorWrite: false, depthWrite: false })); cap.position.x = this.K.x; cap.castShadow = true; cap.frustumCulled = false; cap.userData.noAO = true; this.capPivot = new Group(); this.capPivot.matrixAutoUpdate = false; this.capPivot.add(cap); this.yaw.children.filter((c) => c.isGroup && c !== this.root).forEach((c) => this.yaw.remove(c)); this.yaw.add(this.capPivot);
-    // heel probe for the read-out
-    let bi = 0, bd = 9; const B = m.skin.pos; for (let i = 0; i < B.length; i += 3) { const d = Math.hypot(B[i], (B[i + 1]) * 2, B[i + 2] - 0.030); if (d < bd) { bd = d; bi = i; } } this.heelProbe = new Vector3(B[bi], B[bi + 1], B[bi + 2]);
   }
   dispose() { for (const o of [...this.root.children]) { this.root.remove(o); o.traverse((q) => { q.geometry?.dispose(); q.material?.dispose(); q.customDepthMaterial?.dispose(); }); } }
 
   /** solve skeleton for phase p; everything below is in shoe rest space (rear frame), bend is applied on the GPU */
   pose(p, slipScale) {
-    const { M, A, K, phi, h0, shoe, head } = this; const beta = shoeBend(p, BEND[shoe], this.geo.k), slip = heelSlip(p, SLIP[shoe]) * slipScale; this.beta = beta; this.slip = slip; this.relax = Math.min(1, slip / 0.07);
-    const up = new Matrix4().makeTranslation(0, h0, 0), foot = new Matrix4().makeTranslation(0, h0, -0.035 * slip).multiply(about(phi + slip, M)); /* the lifting foot also slides back a little, away from the throat */ const hinge = new Vector3(0, this.U.uHinge.value.x, M.z), Bend = about(beta, hinge);
-    const root = rootPose(p, this.geo, BEND[shoe], new Matrix4()); const zc = root.elements[14]; root.elements[14] = 0; this.zc = zc;
+    const { M, A, K, phi, h0, shoe, head } = this; const slip = heelSlip(p, SLIP[shoe] + (this.foot === 'thick' ? 1.3 : 0) /* the pile springs back and eats part of the gap */) * slipScale * Math.PI / 180, pose = rootPose(p, this.geo, new Matrix4()), beta = pose.beta, root = pose.m; this.beta = beta; this.slip = slip; this.relax = Math.min(1, slip / 0.045);
+    const up = new Matrix4().makeTranslation(0, h0, 0), foot = new Matrix4().makeTranslation(0, h0 - 0.012 * slip, 0.040 * slip).multiply(about(phi + slip, M)); const hinge = new Vector3(0, this.U.uHinge.value.x, M.z), Bend = about(beta, hinge);
+    const zc = root.elements[14]; root.elements[14] = 0; this.zc = zc;
     const world = root.clone().multiply(Bend), ank = A.clone().applyMatrix4(foot), wa = ank.clone().applyMatrix4(world);
-    const flat = A.clone().applyMatrix4(up.clone().multiply(about(phi, M))); const l2 = Math.hypot(K.y - A.y, K.z - A.z), l1 = 0.42;
-    const hip = new Vector3(wa.x, flat.y + 0.768 + hipBob(p), flat.z - 0.022 - zc), knee = solveKnee(hip, wa, l1, l2, new Vector3());
-    const aS = Math.atan2(knee.z - wa.z, knee.y - wa.y) - Math.atan2(K.z - A.z, K.y - A.y), aT = Math.atan2(hip.z - knee.z, hip.y - knee.y);
+    const aS = shankLean(p) - Math.atan2(K.z - A.z, K.y - A.y), aT = thighLean(p);
     const mk = (pw, ang, pb) => new Matrix4().makeTranslation(pw.x, pw.y, pw.z).multiply(new Matrix4().makeRotationX(ang)).multiply(new Matrix4().makeTranslation(-pb.x, -pb.y, -pb.z));
     const inv = world.clone().invert(), shinW = mk(wa, aS, A), kW = K.clone().applyMatrix4(shinW), thighW = mk(kW, aT, K);
     this.bones = [row(inv.clone().multiply(thighW)), row(inv.clone().multiply(shinW)), row(foot), row(up)];
     this.capPivot?.matrix.copy(thighW); if (this.capPivot) this.capPivot.matrixWorldNeedsUpdate = true; this.world = world; this.rootM = root;
-    this.root.matrix.copy(root); this.root.matrixWorldNeedsUpdate = true; this.group.position.set(this.side * 0.056, 0, zc); this.yaw.rotation.y = 0.10;
+    this.root.matrix.copy(root); this.root.matrixWorldNeedsUpdate = true; this.group.position.set(this.side * lateral(p), 0, zc); this.yaw.rotation.y = 0.10;
     this.U.uBeta.value = beta; this.U.uCrease.value = this.shoe === 'loafer' ? 0.0011 * Math.min(1, beta / 0.35) : 0.0001 * Math.min(1, beta / 0.35);
     this.bones0 = up; return this;
   }
@@ -108,7 +104,10 @@ export class Leg {
       s.render(this.buckle); this.bucklePivot.matrix.copy(about(this.beta, new Vector3(0, this.U.uHinge.value.x, this.M.z))); this.bucklePivot.matrixWorldNeedsUpdate = true;
     }
   }
-  heelGap() { if (!this.last) return 0; const b = this.bones[2], q = this.heelProbe, y = b[4] * q.x + b[5] * q.y + b[6] * q.z + b[7], z = b[8] * q.x + b[9] * q.y + b[10] * q.z + b[11]; return Math.max(0, y - this.last.insole(z) - 0.0002); }
+  /** mid-line section inside the shoe: [z, underside of foot or sock, insole] in rest space, metres */
+  section() { const q = (this.sock || this.skin).geometry.attributes.position.array, lo = new Map(); for (let i = 0; i < q.length; i += 3) if (Math.abs(q[i]) < 0.009 && q[i + 1] < 0.11) { const k = Math.round(q[i + 2] / 0.005); if (!(lo.get(k) < q[i + 1])) lo.set(k, q[i + 1]); } return [...lo].sort((a, b) => a[0] - b[0]).map(([k, y]) => [k * 0.005, y, this.last.insole(k * 0.005)]); }
+  /** measured on the deformed surface under the calcaneus, not on the bones */
+  heelGap() { if (!this.last) return 0; const g = this.section().filter((q) => q[0] > 0.018 && q[0] < 0.046).map((q) => q[1] - q[2]); return Math.max(0, Math.min(...g) - 0.0003); }
   /** world position of a rest-space point on the rear shoe */
   worldPoint(v) { return v.clone().applyMatrix4(this.world).applyMatrix4(this.yaw.matrixWorld); }
 }

@@ -1,7 +1,7 @@
 import { MeshPhysicalMaterial, MeshStandardMaterial, MeshDepthMaterial, RGBADepthPacking, ShaderChunk, Color, Vector2, Vector4, DoubleSide } from 'three';
 
 /** uniforms shared by everything that lives in one shoe's rest space */
-export const footUniforms = () => ({ uBeta: { value: 0 }, uHinge: { value: new Vector2() }, uLobe: { value: [new Vector4(), new Vector4(), new Vector4()] }, uLobeA: { value: [0, 0, 0] }, uCrease: { value: 0 }, uCut: { value: 0 } });
+export const footUniforms = () => ({ uBeta: { value: 0 }, uHinge: { value: new Vector2() }, uLobe: { value: [new Vector4(), new Vector4(), new Vector4()] }, uLobeA: { value: [0, 0, 0] }, uCrease: { value: 0 } });
 
 const VERT_PARS = /* glsl */`
 attribute float aS; uniform float uBeta; uniform vec2 uHinge; uniform vec4 uLobe[3]; uniform float uLobeA[3]; uniform float uCrease; uniform float uShoe;
@@ -28,15 +28,15 @@ vec3 bumpN(vec3 P, vec3 N, float h){ vec3 sx = dFdx(P), sy = dFdy(P), r1 = cross
 function patch(mat, U, o = {}) {
   const shoe = { value: o.shoe || 0 };
   mat.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, U, { uShoe: shoe }, o.uniforms || {}); if (!s.uniforms.uCut) s.uniforms.uCut = { value: 0 };
+    Object.assign(s.uniforms, U, { uShoe: shoe }, o.uniforms || {});
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\n' + VERT_PARS + '\nvarying vec3 vRest; varying float vPress; varying vec3 vKnit;' + (o.dyn ? 'attribute vec3 aRest; attribute float aPress;' : '') + (o.knit ? 'attribute vec3 aKnit;' : '') + (o.seat ? 'attribute float aSeat;' : ''))
+      .replace('#include <common>', '#include <common>\n' + VERT_PARS + '\nvarying vec3 vRest; varying float vPress; varying vec3 vKnit;' + (o.dyn ? 'attribute vec3 aRest; attribute float aPress;' : '') + (o.knit ? 'attribute vec3 aKnit;' : ''))
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = toBendN(position, objectNormal);')
-      .replace('#include <begin_vertex>', `vec3 transformed = toBend(position, normal); vRest = ${o.dyn ? 'aRest' : 'position'}; vPress = ${o.dyn ? 'aPress' : o.seat ? 'aSeat' : '0.'}; vKnit = ${o.knit ? 'aKnit' : 'vec3(0.)'};`);
+      .replace('#include <begin_vertex>', `vec3 transformed = toBend(position, normal); vRest = ${o.dyn ? 'aRest' : 'position'}; vPress = ${o.dyn ? 'aPress' : '0.'}; vKnit = ${o.knit ? 'aKnit' : 'vec3(0.)'};`);
     const f = o.frag || {};
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRest; varying float vPress; varying vec3 vKnit; uniform float uCut;\n' + NOISE + (f.pars || ''))
-      .replace('#include <color_fragment>', '#include <color_fragment>\n' + (o.shoe ? `if (uCut > 0. && vRest.x > -.010 + 60.*max(0., vRest.z - .098)*max(0., vRest.z - .098) * 1. && vRest.z < .125 ${o.seat ? '&& vPress > .0030' : ''}) discard;\n` : '') + (f.color || ''))
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRest; varying float vPress; varying vec3 vKnit;\n' + NOISE + (f.pars || ''))
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + (f.color || ''))
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + (f.rough || ''))
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + (f.normal || ''))
       .replace('#include <opaque_fragment>', (f.end || '') + `\n{ vec3 wn = inverseTransformDirection(normal, viewMatrix); outgoingLight *= mix(${o.dyn ? '.62' : '.16'}, 1., smoothstep(-.95, ${o.dyn ? '.35' : '.05'}, wn.y)); }   // the env map knows nothing about the dark floor below\n#include <opaque_fragment>`);
@@ -73,7 +73,7 @@ const THICK = {
   pars: KNIT_PARS,
   color: /* glsl */`
   float ku = ang()*150., kr = vKnit.z/.00165, kgap; float inCuff = 1. - smoothstep(uCuff - .0015, uCuff + .0015, vKnit.z);
-  float kfade = 1. - smoothstep(.075, .19, max(fw()*150., fwidth(kr))); float kh = stitch(ku, kr, kgap);
+  float kfade = 1. - smoothstep(.055, .14, max(fw()*150., fwidth(kr))); float kh = stitch(ku, kr, kgap);
   float rib = .5 + .5*cos(ang()*6.2831853*50.); float rfade = 1. - smoothstep(.3, .9, fw()*50.); rib = mix(.5, smoothstep(.12, .75, rib), rfade);
   float welt = exp(-pow((vKnit.z - uCuff)/.0012, 2.));
   float ao = mix(.93, mix(.66, 1., kgap), kfade); ao *= mix(1., mix(.60, 1.02, rib), inCuff); ao *= 1. - .22*welt; ao *= 1. - .16*smoothstep(0., .003, vPress);
@@ -108,7 +108,7 @@ export const makeThin = (U, cuff) => patch(P({ color: new Color().setRGB(0.84, 0
 export function shoeMaterials(name, U) {
   const mj = name === 'maryjane';
   const leather = () => patch(P(mj ? { color: 0x08080a, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.11, specularIntensity: 0.7 } : { color: new Color().setRGB(0.052, 0.016, 0.010), roughness: 0.36, clearcoat: 0.65, clearcoatRoughness: 0.17 }), U, { shoe: 1, frag: LEATHER, key: 'leather' + name, uniforms: { uGrain: { value: mj ? 0.35 : 1.0 } } });
-  const lining = patch(P({ color: mj ? new Color().setRGB(0.42, 0.31, 0.22) : new Color().setRGB(0.50, 0.35, 0.21), roughness: 0.72, side: DoubleSide }), U, { shoe: -1, frag: LINING, key: 'lining', seat: true });
+  const lining = patch(P({ color: mj ? new Color().setRGB(0.42, 0.31, 0.22) : new Color().setRGB(0.50, 0.35, 0.21), roughness: 0.72, side: DoubleSide }), U, { shoe: -1, frag: LINING, key: 'lining' });
   const sole = patch(P({ color: mj ? 0x111114 : new Color().setRGB(0.030, 0.014, 0.010), roughness: 0.52, clearcoat: 0.15, clearcoatRoughness: 0.4 }), U, { frag: SOLE, key: 'sole' });
   const L = leather();
   return { upper: L, trim: L, saddle: L, lining, sole, heel: sole, strap: patch(L.clone(), U, { frag: LEATHER, key: 'strap', uniforms: { uGrain: { value: 0.4 } } }) };

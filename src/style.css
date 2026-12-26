@@ -1,6 +1,6 @@
 :root{color-scheme:dark;font:13px/1.4 "PingFang SC",system-ui,sans-serif}
 *{box-sizing:border-box}body{margin:0;overflow:hidden;background:#1b1d22;color:#d9dce2}
-canvas{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+#view{position:fixed;inset:0;width:100vw;height:100vh;display:block}
 #panel{position:fixed;right:16px;bottom:16px;width:256px;padding:12px;background:#16181dd9;border:1px solid #ffffff14;border-radius:8px;display:grid;gap:8px}
 .row{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:4px}
 button{font:inherit;color:inherit;background:#ffffff0f;border:1px solid transparent;border-radius:5px;padding:5px 4px;cursor:pointer;white-space:nowrap}
@@ -9,3 +9,4 @@ label{display:grid;grid-template-columns:64px 1fr;align-items:center;gap:8px;col
 dl{display:grid;grid-template-columns:1fr auto;gap:2px 8px;margin:0;color:#a3a9b4}dd{margin:0;color:#eef1f4;font-variant-numeric:tabular-nums}
 .shot #panel{display:none}
 @media(max-width:640px){#panel{left:8px;right:8px;bottom:8px;width:auto}dl{display:none}}
+#section{display:block;width:100%;margin-top:8px}#panel small{opacity:.6;font-size:11px}

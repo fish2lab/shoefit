@@ -1,75 +1,65 @@
-import { Matrix4, Vector3, MathUtils } from 'three';
-// Kinematics only. Stance contacts are pinned to the moving belt, so feet cannot skate by construction.
-const { smoothstep, clamp, lerp } = MathUtils;
-const D = Math.PI / 180;
-const ST = 0.62;                       // stance fraction
-const TRAVEL = 0.46;                   // metres the belt moves under one stance
-export const STRIDE = TRAVEL / ST;     // belt metres per cycle
-const KEYS = [[0, -15], [0.09, 0], [0.33, 0], [0.42, 7], [0.52, 25], [0.62, 50], [0.70, 46], [0.80, 18], [0.90, -9], [1, -15]];
+import { MathUtils } from 'three';
+import { GAIT, STANCE, PERIOD } from './gait_data.js';
+/**
+ * Walking kinematics. Foot pitch, swing path, sole clearance, step width, shank and thigh lean and ground reaction are averaged
+ * motion capture (gait_data.js). Only two things are modelled here: the shoe (toe-break, contact with the belt) and the
+ * few millimetres the heel moves inside it.
+ */
+const { smoothstep, clamp } = MathUtils, D = Math.PI / 180;
+const SX = 0.72;                                   // shorter, slower step than the 1.8 m subject
+const wrap = (p) => p - Math.floor(p);
+function at(T, p) { const n = T.length, u = wrap(p) * n, i = Math.floor(u), t = u - i, a = T[(i + n - 1) % n], b = T[i % n], c = T[(i + 1) % n], d = T[(i + 2) % n]; return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a))); }
+const V = (at(GAIT.x, 0.15) - at(GAIT.x, 0.35)) / 0.2 * SX;
+export const STRIDE = V;                           // belt metres per cycle
+export const CADENCE = 1 / PERIOD;
 
-function pitch(p, k = 1) { const a = pitch0(p); return a > 0 ? a * k : a; }
-function pitch0(p) {                    // monotone cubic through KEYS, degrees; + = heel up
-  let i = 0; while (i < KEYS.length - 2 && p > KEYS[i + 1][0]) i++;
-  const s = (a, b) => (KEYS[b][1] - KEYS[a][1]) / (KEYS[b][0] - KEYS[a][0]);
-  const tan = (k) => { if (k === 0 || k === KEYS.length - 1) return -60; const a = s(k - 1, k), b = s(k, k + 1); return a * b <= 0 ? 0 : 2 * a * b / (a + b); };
-  const [x0, y0] = KEYS[i], [x1, y1] = KEYS[i + 1], h = x1 - x0, t = (p - x0) / h, t2 = t * t, t3 = t2 * t;
-  return (2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * h * tan(i) + (-2 * t3 + 3 * t2) * y1 + (t3 - t2) * h * tan(i + 1);
-}
+/** pitch of the anatomical foot relative to standing in this shoe, degrees, + = heel up */
+export function footPitch(p, geo) { const a = at(GAIT.pitch, p); return a > 0 ? a * geo.up : a * geo.down; }
 
-export function shoeBend(p, max, k) {      // toe-break angle, radians
-  const up = Math.max(0, pitch(p, k)); const b = max * (1 - Math.exp(-up / max));
-  return D * b * (1 - smoothstep(p, 0.60, 0.74));
-}
-
-/** heel slip angle (foot vs. insole about the ball), radians: the sole is stiffer than the foot, so it lags behind at heel-off. */
+/**
+ * Heel lift inside the shoe, degrees about the ball. In low-cut shoes the heel leaves the insole BEFORE the shoe's own heel
+ * leaves the floor (Biomechanisms 20:77, 2010; largest near 50 % of the cycle). It narrows during push-off; in swing the
+ * shoe hangs from the foot with a small gap left, as in the Sakura Rabbit clip, and closes at the next heel strike.
+ */
 export function heelSlip(p, max) {
-  const rise = smoothstep(p, 0.34, 0.54), fall = 1 - smoothstep(p, 0.60, 0.80);
-  const t = Math.max(0, p - 0.66); const wob = p > 0.66 ? 0.20 * Math.exp(-t * 11) * Math.sin(t * 44) : 0;
-  const strike = 0.12 * smoothstep(p, 0.86, 0.95) * (1 - smoothstep(p, 0.97, 1));
-  return D * max * Math.max(0, rise * fall + wob + strike);
+  return max * smoothstep(p, 0.27, 0.42) * (1 - 0.6 * smoothstep(p, 0.50, 0.72)) * (1 - smoothstep(p, 0.80, 0.98));
 }
+/** the shoe stays planted while the heel peels off, then follows the foot */
+export function shoePitch(p, geo) { const a = footPitch(p, geo); return p < STANCE && a > 0 ? a * smoothstep(p, 0.40, 0.52) : a; }
 
-export function load(p) {              // normalised ground reaction, double-hump
-  if (p > ST) return 0;
-  const g = (c, w) => Math.exp(-(((p - c) / w) ** 2));
-  return clamp(1.05 * g(0.14, 0.09) + 0.62 * g(0.31, 0.12) + 1.0 * g(0.47, 0.085), 0, 1.1) * smoothstep(p, 0, 0.05) * (1 - smoothstep(p, 0.55, ST));
+export function shoeBend(p, max, geo) {
+  const up = Math.max(0, shoePitch(p, geo));
+  return D * max * (1 - Math.exp(-up / max)) * (1 - smoothstep(p, STANCE - 0.02, 0.76));
 }
-export const heelLoad = (p) => load(p) * (1 - smoothstep(p, 0.33, 0.45));
+export const load = (p) => at(GAIT.grf, p);
+export const heelLoad = (p) => load(p) * (1 - smoothstep(p, 0.26, 0.42)) * (p < STANCE ? 1 : 0);
 
-const tmp = new Vector3();
-function rootAt(p, geo, bendMax) {      // forefoot frame -> [y, z, pitch] in stance
-  const th = pitch(p, geo.k) * D, b = shoeBend(p, bendMax, geo.k), r = th - b;
-  const zBelt = TRAVEL * 0.46 - TRAVEL * (p / ST);
-  const pz = r < 0 ? geo.zb + 0.012 : geo.zPivot;           // heel edge at strike, toe tread at push-off
-  // rotation about X by +r lifts the rear (-Z)
-  const y = pz * Math.sin(r), z = pz - pz * Math.cos(r);
-  return [y, z + zBelt, r];
+const rot = (y, z, r) => [y * Math.cos(r) - z * Math.sin(r), y * Math.sin(r) + z * Math.cos(r)];
+/** forefoot-frame pose: pitch and height of the lowest sole point are solved, never splined */
+function solve(p, geo) {
+  const b = shoeBend(p, geo.bend, geo), r = shoePitch(p, geo) * D - b;
+  const heel = (y, z) => { const [a, c] = rot(y - geo.hy, z - geo.hz, b); return rot(a + geo.hy, c + geo.hz, r); };     // rear points go through the toe-break first
+  const pts = [heel(0, geo.zb + 0.006), heel(0, geo.zb + 0.050), rot(0, geo.zPivot, r), rot(0.006, geo.zt - 0.004, r)];
+  let k = 0; for (let i = 1; i < pts.length; i++) if (pts[i][0] < pts[k][0] - 1e-6) k = i;
+  return { b, r, low: pts[k][0], heelMarker: heel(0.035, geo.zb)[1], heelEdge: pts[0][1], tread: pts[2][1] };
 }
-
-export function rootPose(p, geo, bendMax, out) {
-  let y, z, r;
-  if (p <= ST) [y, z, r] = rootAt(p, geo, bendMax);
+const stanceZ = (p, s, geo) => {                    // whichever part is on the belt moves exactly with the belt
+  const c0 = SX * at(GAIT.x, 0.25) - geo.zb, belt = c0 - V * (p - 0.25);
+  return belt + (s.r < 0 ? geo.zb + 0.006 - s.heelEdge : geo.zPivot - s.tread);
+};
+export function rootPose(p, geo, out) {
+  const s = solve(p, geo); let z, clear = 0;
+  if (p <= STANCE) z = stanceZ(p, s, geo);
   else {
-    const t = (p - ST) / (1 - ST), a = rootAt(ST, geo, bendMax), e = rootAt(0, geo, bendMax);
-    const h = 1e-3, v0 = rootAt(ST - h, geo, bendMax), v1 = rootAt(h, geo, bendMax), k = 1 - ST;
-    const t2 = t * t, t3 = t2 * t, H = (i) => (2 * t3 - 3 * t2 + 1) * a[i] + (t3 - 2 * t2 + t) * k * (a[i] - v0[i]) / h + (3 * t2 - 2 * t3) * e[i] + (t3 - t2) * k * (v1[i] - e[i]) / h;
-    r = pitch(p, geo.k) * D - shoeBend(p, bendMax, geo.k); z = H(1);
-    // keep the lowest sole point clear of the floor instead of trusting the spline
-    const lo = Math.max(geo.zt * Math.sin(r), geo.zb * Math.sin(r));
-    y = lo + 0.030 * Math.sin(Math.PI * Math.pow(t, 0.85)) ** 1.5 + a[0] * 0;
-    const w = Math.min(t / 0.12, (1 - t) / 0.12, 1), ws = w * w * (3 - 2 * w);
-    const base = t < 0.5 ? a[0] + (geo.zPivot * (Math.sin(r) - Math.sin(a[2]))) : e[0] + ((geo.zb + 0.012) * (Math.sin(r) - Math.sin(e[2])));
-    y = lerp(Math.max(base, lo - 0.004), y, ws);
+    const swing = (q, u) => SX * at(GAIT.x, q) - u.heelMarker, t = (p - STANCE) / (1 - STANCE);
+    const a = solve(STANCE, geo), e = solve(0, geo), da = stanceZ(STANCE, a, geo) - swing(STANCE, a), de = stanceZ(0, e, geo) - swing(1, e);
+    z = swing(p, s) + da + (de - da) * t;
+    const c = Math.max(0, at(GAIT.clear, p)); clear = (c < 0.012 ? c : 0.012 + 0.45 * (c - 0.012)) * smoothstep(t, 0, 0.10) * (1 - smoothstep(t, 0.88, 1));
   }
-  return out.makeRotationX(r).setPosition(0, y, z);
+  return { m: out.makeRotationX(s.r).setPosition(0, clear - s.low, z), beta: s.b, clear };
 }
-
-/** two-bone leg in the sagittal plane; returns knee position */
-export function solveKnee(hip, ankle, l1, l2, out) {
-  tmp.subVectors(ankle, hip); const d = Math.min(tmp.length(), (l1 + l2) * 0.9995); tmp.normalize();
-  const a = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
-  const f = new Vector3(0, -tmp.z, tmp.y); if (f.z < 0) f.negate(); f.normalize();
-  return out.copy(hip).addScaledVector(tmp, a).addScaledVector(f, h);
-}
-export const hipBob = (p) => -0.012 * Math.cos(4 * Math.PI * (p - 0.06));
-export { Matrix4 };
+export const lateral = (p) => 0.060 + 0.62 * at(GAIT.z, p);
+/** world lean of shank and thigh, radians, + = upper end forward; scaled with the step */
+export const shankLean = (p) => D * 0.86 * at(GAIT.shank, p);
+export const thighLean = (p) => D * 0.86 * at(GAIT.thigh, p);
+export { STANCE };
