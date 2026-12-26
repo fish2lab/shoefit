@@ -16,7 +16,7 @@ function rim(leg) {
 export class Splash {
   constructor(scene, water) {
     this.scene = scene; this.water = water; this.rnd = random(7); this.live = []; this.legs = [];
-    const mat = new MeshPhysicalMaterial({ color: 0xdfe9ef, roughness: 0.04, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03, transparent: true, opacity: 0.55, depthWrite: false, envMapIntensity: 1.8 }); mat.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'float edge = 1. - abs(dot(normal, normalize(vViewPosition))); diffuseColor.a = mix(.22, .95, edge*edge); outgoingLight = outgoingLight*mix(.35, 1.15, edge) + reflectedLight.directSpecular;\n#include <opaque_fragment>'); };
+    const mat = new MeshPhysicalMaterial({ color: 0x3a464d, roughness: 0.04, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03, transparent: true, opacity: 0.55, depthWrite: false, envMapIntensity: 1.8 }); mat.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', /* clear water on a dark set: what shows is the reflected lamp, and its light gathered on the far side of the drop */ 'float edge = 1. - abs(dot(normal, normalize(vViewPosition))); outgoingLight = outgoingLight*mix(.25, 1., edge*edge) + reflectedLight.directSpecular + vec3(.55, .62, .70)*pow(max(-normal.y, 0.), 2.5)*(1. - .5*edge); diffuseColor.a = clamp(.05 + .35*edge*edge + dot(outgoingLight, vec3(.5)), 0., 1.);\n#include <opaque_fragment>'); };
     this.mesh = new InstancedMesh(new IcosahedronGeometry(1, 2), mat, MAX); this.mesh.instanceMatrix.setUsage(DynamicDrawUsage); this.mesh.frustumCulled = false; this.mesh.count = 0; this.mesh.renderOrder = 3; scene.add(this.mesh);
   }
   /** follow these shoes; call after every Leg.build. update() writes how wet each sole is into wets[i].value */
@@ -30,10 +30,10 @@ export class Splash {
         leg.toWorld(b.now.copy(b.p), b.w); const d = water.at(b.now.z, b.now.x, belt), y = b.now.y * 1000; if (y < 1.5) { touch++; deepest = Math.max(deepest, d); }
         if (b.was && b.was.distanceTo(b.now) < 0.2) {
           const vy = (b.now.y - b.was.y) / dt, fore = (b.now.z - b.was.z) / dt + speed, sink = Math.min(1, d / 2.5); let n = 0, k = 0;
-          if (d > 0.3 && y < d + 0.8 && vy < -0.06) { k = Math.min(1.6, -vy / 0.35); n = 950 * k * sink * dt; }                     // pressed out sideways as the sole comes down
+          if (d > 0.3 && y < d + 0.8 && vy < -0.06) { k = Math.min(1.6, -vy / 0.35); n = 1500 * k * sink * dt; }                     // pressed out sideways as the sole comes down
           else if (d > 0.3 && y > d * 0.5 && y < d + 9 && vy > 0.12) { k = Math.min(1, vy / 0.8); n = 220 * k * sink * dt; }              // dragged up and dropped as it leaves
           for (let q = Math.floor(n + rnd()); q > 0; q--) {
-            const s = Math.min(1.5, k) * (0.30 + 1.15 * rnd() ** 2), v = b.out.clone(); v.x *= flip; v.multiplyScalar(vy < 0 ? s : 0.12).add(new Vector3(side() * 0.12, vy < 0 ? s * (0.55 + 1.05 * rnd()) : 0.15 + 0.45 * vy * rnd(), side() * 0.14 + 0.3 * fore - speed)); this.throw(b.now.clone().setY(d / 1000 + 0.001), v, 0.0005 + 0.0019 * rnd() ** 3); if (vy < 0) struck += k * sink;
+            const s = Math.min(1.5, k) * (0.30 + 1.15 * rnd() ** 2), v = b.out.clone(); v.x *= flip; v.multiplyScalar(vy < 0 ? s : 0.12).add(new Vector3(side() * 0.12, vy < 0 ? s * (0.55 + 1.05 * rnd()) : 0.15 + 0.45 * vy * rnd(), side() * 0.14 + 0.3 * fore - speed)); this.throw(b.now.clone().setY(d / 1000 + 0.001), v, 0.00045 + 0.0017 * rnd() ** 3); if (vy < 0) struck += k * sink;
           }
         }
         // a wet sole drips while it swings

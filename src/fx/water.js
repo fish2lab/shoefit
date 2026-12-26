@@ -20,7 +20,8 @@ const FRAME = /* glsl */`varying vec2 vUv; uniform sampler2D tPond, tSole; unifo
 
 export class Water {
   /** depth(z, x) in mm, z periodic in `length`; `center` is the x of the middle of the strip */
-  constructor(renderer, { length, center, depth }) {
+  constructor(renderer, { length, center, depth, step = STEP }) {
+    this.step = step; const fine = step / STEP;              // the update is tuned at STEP; slow motion needs shorter steps, with the losses spread over them
     this.renderer = renderer; this.length = length; this.width = length * N[1] / N[0]; this.center = center; this.depth = depth; this.time = 0; this.drops = [];
     const d = new Uint16Array(N[0] * N[1]); for (let j = 0; j < N[1]; j++) for (let i = 0; i < N[0]; i++) d[j * N[0] + i] = DataUtils.toHalfFloat(depth((i + 0.5) / N[0] * length, ((j + 0.5) / N[1] - 0.5) * this.width + center));
     const pond = this.pond = new DataTexture(d, ...N, RedFormat, HalfFloatType); pond.wrapS = RepeatWrapping; pond.minFilter = pond.magFilter = LinearFilter; pond.needsUpdate = true;
@@ -30,7 +31,7 @@ export class Water {
     const W = this.width / 2, L = length / 2, cam = this.cam = new OrthographicCamera(-L, L, W, -W, 0.5, 1.6); cam.position.set(center, -1, 0); cam.up.set(-1, 0, 0); cam.lookAt(center, 0, 0); cam.updateMatrixWorld(); this.under = new Scene(); this.soles = [];
     this.u = { tPond: { value: pond }, tSole: { value: this.sole.texture }, uBelt: { value: 0 }, uSize: { value: new Vector3(length, this.width, center) }, uDrop: { value: Array.from({ length: DROPS }, () => new Vector4()) }, uDrops: { value: 0 }, tState: { value: null }, tFilm: { value: null } };
     const pass = (body, own) => new FullScreenQuad(new ShaderMaterial({ uniforms: { ...this.u, ...own }, vertexShader: VERT, fragmentShader: FRAME + body, depthTest: false, depthWrite: false }));
-    this.wave = pass(/* glsl */`uniform sampler2D tState; uniform vec2 uCell; uniform float uK, uFirst; ${waterStep}
+    this.wave = pass(/* glsl */`uniform sampler2D tState; uniform vec2 uCell; uniform float uK, uFirst, uFine; ${waterStep}
       float taken(vec2 q){ float d = depthAt(q); return clamp(d - soleAt(q).r, 0., d); }
       void main(){ vec4 s = texture2D(tState, vUv); float d = depthAt(vUv);
         if (uFirst > .5) {
@@ -38,9 +39,9 @@ export class Water {
           s.r += s.b - mine + ring*.125*.9; s.b = mine;
           for (int i = 0; i < ${DROPS}; i++) { if (i >= uDrops) break; vec2 e = vUv - uDrop[i].xy; e.x -= floor(e.x + .5); s.r -= waterDrop(length(e*uSize.xy), uDrop[i].z*4.)*uDrop[i].w; }
         }
-        waterUpdate(s, vUv, uCell, uK, mix(.955, .9935, smoothstep(.1, 1.5, d))); s.r = clamp(s.r*.9995, -d, 1.5*d + .8)*smoothstep(.0, .25, d);
+        waterUpdate(s, vUv, uCell, uK, pow(mix(.955, .9935, smoothstep(.1, 1.5, d)), uFine)); s.r = clamp(s.r*(1. - .0005*uFine), -d, 1.5*d + .8)*smoothstep(.0, .25, d);
         if (along(vUv) > .5*uSize.x - .10) s = vec4(0.);
-        gl_FragColor = s; }`, { uCell: { value: new Vector2(1 / N[0], 1 / N[1]) }, uK: { value: 4 * (SPEED * STEP * N[0] / length) ** 2 }, uFirst: { value: 0 } });
+        gl_FragColor = s; }`, { uCell: { value: new Vector2(1 / N[0], 1 / N[1]) }, uFine: { value: fine }, uK: { value: 4 * (SPEED * step * N[0] / length) ** 2 }, uFirst: { value: 0 } });
     this.print = pass(/* glsl */`uniform sampler2D tFilm; uniform float uKeep;
       void main(){ float f = texture2D(tFilm, vUv).r*uKeep, d = depthAt(vUv); vec4 s = soleAt(vUv);
         if (s.r < 3.) f = max(f, s.b*mix(.30, 1., s.g)*(1. - smoothstep(1.4, 3., s.r)));
@@ -64,8 +65,9 @@ export class Water {
     const { renderer: r, u, state, film } = this, was = r.getRenderTarget(), c = r.getClearColor(new Color()), a = r.getClearAlpha(), shadows = r.shadowMap.autoUpdate; u.uBelt.value = ((belt % this.length) + this.length) % this.length;
     for (const { src, o } of this.soles) { src.updateWorldMatrix(true, false); o.matrixWorld.copy(src.matrixWorld); }
     r.shadowMap.autoUpdate = false; r.setRenderTarget(this.sole); r.setClearColor(new Color(1000, 0, 0), 1); r.clear(); const ac = r.autoClear; r.autoClear = false; r.render(this.under, this.cam); r.autoClear = ac; r.setClearColor(c, a); r.shadowMap.autoUpdate = shadows;
-    this.time = Math.min(this.time + dt, 4 * STEP); const wet = this.time >= STEP; u.uDrops.value = wet ? this.drops.length : 0; if (wet) { this.drops.forEach((q, i) => u.uDrop.value[i].set(...q)); this.drops.length = 0; }
-    let first = 1; while (this.time >= STEP) { this.time -= STEP; this.wave.material.uniforms.uFirst.value = first; first = 0; u.tState.value = state[0].texture; r.setRenderTarget(state[1]); this.wave.render(r); state.reverse(); }
+    const { step } = this;
+    this.time = Math.min(this.time + dt, 4 * STEP); const wet = this.time >= step; u.uDrops.value = wet ? this.drops.length : 0; if (wet) { this.drops.forEach((q, i) => u.uDrop.value[i].set(...q)); this.drops.length = 0; }
+    let first = 1; while (this.time >= step) { this.time -= step; this.wave.material.uniforms.uFirst.value = first; first = 0; u.tState.value = state[0].texture; r.setRenderTarget(state[1]); this.wave.render(r); state.reverse(); }
     this.print.material.uniforms.uKeep.value = Math.exp(-dt / keep); u.tFilm.value = film[0].texture; r.setRenderTarget(film[1]); this.print.render(r); film.reverse(); u.tFilm.value = film[0].texture; this.uniforms.tWave.value = state[0].texture; r.setRenderTarget(was);
   }
   dispose() { this.pond.dispose(); this.sole.dispose(); for (const t of [...this.state, ...this.film]) t.dispose(); for (const q of [this.wave, this.print]) { q.material.dispose(); q.dispose(); } for (const { o } of this.soles) o.material.dispose(); }

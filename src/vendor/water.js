@@ -9,7 +9,7 @@ void waterUpdate(inout vec4 info, vec2 coord, vec2 delta, float k, float loss){
   vec2 dx = vec2(delta.x, 0.), dy = vec2(0., delta.y);
   vec2 average = (near(coord - dx, info.rg) + near(coord - dy, info.rg) + near(coord + dx, info.rg) + near(coord + dy, info.rg))*.25;
   info.g += (average.r - info.r)*k;
-  info.g = mix(info.g, average.g, .10);
+  info.g = mix(info.g, average.g, .10*uFine);
   info.g *= loss;
   info.r += info.g; }
 float waterDrop(float dist, float radius){ float drop = max(0., 1. - dist/radius); return .5 - cos(drop*3.141592653589793)*.5; }

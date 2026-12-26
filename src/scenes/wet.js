@@ -35,9 +35,9 @@ function lights() {
 export default {
   id: 'wet', name: '湿地面', cams, cam: 'hero', panel: ['wet'], shod: true,
   create(ctx) {
-    const { stage, head, S } = ctx, soak = { value: 0.75 }, wets = [{ value: 0 }, { value: 0 }], walk = new Stride(ctx, { cams, both: true, look: { shoe: (n, U) => shoeMaterials(n, U, soak) } });
+    const { stage, head, S, step } = ctx, soak = { value: 0.75 }, wets = [{ value: 0 }, { value: 0 }], walk = new Stride(ctx, { cams, both: true, look: { shoe: (n, U) => shoeMaterials(n, U, soak) } });
     walk.build(); const near = walk.legs[0].pose(0.25), z0 = ((near.zc + 0.25 * STRIDE) % LENGTH + LENGTH) % LENGTH;
-    const water = new Water(stage.renderer, { length: LENGTH, center: -0.35, depth: ponds(z0) }), splash = new Splash(stage.scene, water), floor = makeFloor(wetFinish(water)), row = lights(); floor.glow.value = 0.8; stage.scene.add(row); stage.dress({ floor });
+    const water = new Water(stage.renderer, { length: LENGTH, center: -0.35, depth: ponds(z0), step }), splash = new Splash(stage.scene, water), floor = makeFloor(wetFinish(water)), row = lights(); floor.glow.value = 0.8; stage.scene.add(row); stage.dress({ floor });
     let from = null; const wade = () => { water.wade(walk.legs, wets); splash.wade(walk.legs, wets); };
     return Object.assign(walk, {
       water, splash, build() { Stride.prototype.build.call(this); wade(); },
