@@ -11,6 +11,8 @@ export class Layer {
     let { pos, idx, w, nrm, knit } = mesh; const n = pos.length / 3;
     if (filter) { const t = []; for (let i = 0; i < idx.length; i += 3) if (filter(pos, idx[i] * 3) && filter(pos, idx[i + 1] * 3) && filter(pos, idx[i + 2] * 3)) t.push(idx[i], idx[i + 1], idx[i + 2]); idx = Uint32Array.from(t); }
     this.n = n; this.bind = pos; this.bn = nrm; this.w = w; this.idx = idx; this.knit = knit; this.head = head;
+    this.area = new Float32Array(n);       // m^2 per vertex, for contact forces
+    for (let i = 0; i < idx.length; i += 3) { const [a, b, c] = [idx[i] * 3, idx[i + 1] * 3, idx[i + 2] * 3], u = [0, 1, 2].map((k) => pos[b + k] - pos[a + k]), v = [0, 1, 2].map((k) => pos[c + k] - pos[a + k]); const A = Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 6; for (const q of [a, b, c]) this.area[q / 3] += A; }
     this.used = new Uint8Array(n); for (const i of idx) this.used[i] = 1;
     this.p = new Float32Array(n * 3); this.nr = new Float32Array(n * 3); this.press = new Float32Array(n); this.sn = new Float32Array(n * 3);   // sn: skinned bind normals. Contact uses these, never the dented surface's own normals (that feeds back)
     this.s = new Float32Array(n);
@@ -60,6 +62,8 @@ export class Layer {
           const edge = c / 0.0035, lim = lift - o.clear - o.dent * Math.exp(-edge * edge), pen = d - lim;
           if (pen > 0) {
             const inside = 1 - ss(-0.002, 0.024, c); const m = pen * inside; X -= g[0] * m; Y -= g[1] * m; Z -= g[2] * m;
+            // pressure = stiffness x overlap (taken before the upper gives way); the insole is left out, it only stops the heel at zero
+            const f = o.force; if (f && Z < f.z && g[1] > -0.6) { const q = (pen + lift) * inside * this.area[i], ry = Y - f.y, rz = Z - f.z; f.moment -= (ry * g[2] - rz * g[1]) * q; f.grip += Math.hypot(ry, rz) * q; }
             pr = m; if (m > maxPen && g[1] > -0.5) { maxPen = m; this.maxAt = [X, Y, Z]; }
             if (lobes) for (const l of lobes) { const q = ((X - l.x) ** 2 + (Y - l.y) ** 2 + (Z - l.z) ** 2) / l.r2; if (q < 1.5 && c < 0) { l.sum += pen + lift; l.cnt++; } }
           }

@@ -1,11 +1,11 @@
 // Stills, metrics and video frames:  (echo 'globalThis.ARGS={out:"/abs/tmp/dir"}'; cat tools/capture.js) | ego-browser nodejs ; tools/encode.sh /abs/tmp/dir
 const { writeFileSync, mkdirSync, rmSync } = await import('node:fs');
-const ROOT = `${process.env.HOME}/Project/shoefit`, FR = ARGS.out; mkdirSync(FR, { recursive: true }); mkdirSync(`${ROOT}/docs/shots`, { recursive: true });
-const NAME = 'shoefit', task = (await listTaskSpaces()).some((s) => s.name === NAME) ? await useTaskSpace(NAME) : await createTaskSpace(NAME);
+const ROOT = globalThis.ARGS?.root || `${process.env.HOME}/Project/shoefit`, FR = ARGS.out; mkdirSync(FR, { recursive: true }); mkdirSync(`${ROOT}/docs/shots`, { recursive: true });
+const NAME = globalThis.ARGS?.space || 'shoefit', task = (await listTaskSpaces()).some((s) => s.name === NAME) ? await useTaskSpace(NAME) : await createTaskSpace(NAME);
 const save = (f, u) => writeFileSync(f, Buffer.from(u.split(',')[1], 'base64'));
 const open = async (page) => {
   await page.cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1.5, mobile: false });
-  await page.goto('http://localhost:5188/?shot=1'); await page.waitForFunction(() => window.shoefit, undefined, { timeout: 30000 });
+  await page.goto(`http://localhost:${globalThis.ARGS?.port || 5188}/?shot=1`); await page.waitForFunction(() => window.shoefit, undefined, { timeout: 30000 });
   await page.evaluate(() => {
     const v = document.querySelector('#view'), c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 1280; c.height = 720;
     window.grab = (label) => { g.drawImage(v, 0, 0, 1280, 720); if (label) { g.font = '500 18px sans-serif'; g.fillStyle = '#0e101aaf'; g.beginPath(); g.roundRect(28, 26, g.measureText(label).width + 36, 42, 21); g.fill(); g.fillStyle = '#fff'; g.fillText(label, 46, 53); } return c.toDataURL('image/jpeg', .93); };

@@ -14,7 +14,7 @@ import { makeFloor, NO_REFLECT } from './floor.js';
 import { STRIDE, PERIOD } from './gait.js';
 
 const $ = (s) => document.querySelector(s), q = new URLSearchParams(location.search), FOV = 17.4;
-const S = { foot: q.get('foot') || 'thin', shoe: q.get('shoe') || 'maryjane', pair: q.get('pair') || 'one', cam: q.get('cam') || 'hero', phase: +(q.get('phase') || 0.96), speed: 1, playing: !q.has('phase'), slip: 1, slack: 0, open: false, blur: true };
+const S = { foot: q.get('foot') || 'thin', shoe: q.get('shoe') || 'maryjane', pair: q.get('pair') || 'one', cam: q.get('cam') || 'hero', phase: +(q.get('phase') || 0.96), speed: 1, playing: !q.has('phase'), fit: q.get('fit') || 'force', mu: 0.30, slip: 1, slack: 0, open: false, blur: true };
 if (q.has('shot')) document.body.classList.add('shot');
 
 const renderer = new THREE.WebGLRenderer({ canvas: $('#view'), antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: q.has('shot') });
@@ -54,17 +54,17 @@ function setCam(n) {
   S.cam = n; legs[0].U.uCut.value = n === 'heel' ? 1 : 0; track.copy(tracked());
   controls.target.copy(track); camera.position.set(...CAMS[n][0]).add(track); controls.update(); sync();
 }
-function rebuild() { legs[0].build(S.foot, S.shoe); legs[1].build(S.foot, S.pair === 'one' ? 'none' : S.shoe); for (const l of legs) if (l.strap) l.strap.closed = !S.open; sync(); }
+function rebuild() { for (const l of legs) { l.fit = S.fit; l.mu = S.mu; } legs[0].build(S.foot, S.shoe); legs[1].build(S.foot, S.pair === 'one' ? 'none' : S.shoe); for (const l of legs) if (l.strap) l.strap.closed = !S.open; sync(); }
 
 // ---------------------------------------------------------------- controls
 const NAME = { thin: '薄白丝', thick: '厚白袜', bare: '裸足', maryjane: '玛丽珍', loafer: '乐福鞋', none: '脱鞋' }, COMBOS = ['maryjane', 'loafer'].flatMap((shoe) => ['thin', 'thick', 'bare'].map((foot) => ({ shoe, foot })));
 function sync() {
   for (const g of document.querySelectorAll('[data-group]')) for (const b of g.children) b.classList.toggle('on', String(S[g.dataset.group]) === b.dataset.v);
-  $('#play').textContent = S.playing ? '暂停' : '播放'; $('#unbuckle').textContent = S.open ? '扣上搭扣' : '解开搭扣'; $('#unbuckle').disabled = $('#slack').disabled = S.shoe !== 'maryjane'; $('#slip').disabled = S.shoe === 'none';
+  $('#play').textContent = S.playing ? '暂停' : '播放'; $('#unbuckle').textContent = S.open ? '扣上搭扣' : '解开搭扣'; $('#unbuckle').disabled = $('#slack').disabled = S.shoe !== 'maryjane'; $('#slip').disabled = S.shoe === 'none' || S.fit === 'force'; $('#mu').disabled = S.shoe === 'none' || S.fit === 'curve';
   $('#blur').textContent = `背景虚化 ${S.blur ? 'ON' : 'OFF'}`; $('#blur').classList.toggle('on', S.blur); $('#name').textContent = `${NAME[S.foot]} · ${NAME[S.shoe]}`;
 }
 for (const g of document.querySelectorAll('[data-group]')) g.onclick = (e) => { const v = e.target.dataset.v; if (!v) return; if (g.dataset.group === 'cam') setCam(v); else { S[g.dataset.group] = v; rebuild(); } };
-for (const k of ['speed', 'slip', 'slack']) $('#' + k).oninput = (e) => { S[k] = +e.target.value; };
+for (const k of ['speed', 'slip', 'slack', 'mu']) $('#' + k).oninput = (e) => { S[k] = +e.target.value; };
 $('#phase').oninput = (e) => { S.phase = +e.target.value; S.playing = false; sync(); };
 $('#play').onclick = () => { S.playing = !S.playing; sync(); };
 $('#blur').onclick = () => { S.blur = !S.blur; sync(); };
@@ -89,12 +89,12 @@ function drawSection(c = $('#section')) {
 }
 const stat = { cpu: 0, ms: 16, sim: 0 };
 function sim(dt) {
-  const t0 = performance.now(), wrap = (p) => ((p % 1) + 1) % 1; legs[0].update(wrap(S.phase), dt, S.slip, S.slack); legs[1].update(wrap(S.phase + 0.5), dt, S.slip, S.slack); stat.sim += (performance.now() - t0 - stat.sim) * 0.1;
+  const t0 = performance.now(), wrap = (p) => ((p % 1) + 1) % 1; for (const l of legs) { l.fit = S.fit; l.mu = S.mu; } legs[0].update(wrap(S.phase), dt, S.slip, S.slack); legs[1].update(wrap(S.phase + 0.5), dt, S.slip, S.slack); stat.sim += (performance.now() - t0 - stat.sim) * 0.1;
   legs[0].U.uCut.value = S.cam === 'heel' ? 1 : 0; props.belt = S.phase * STRIDE;
   const d = now.copy(tracked()).sub(track); camera.position.add(d); controls.target.add(d); track.add(d);
 }
 function draw() { controls.update(); lens.enabled = true; lens.material.uniforms.uMax.value = S.blur ? 0.017 : 0; lens.material.uniforms.uFocus.value = camera.position.distanceTo(controls.target); composer.render(); }
-rebuild(); legs.forEach((l, i) => l.pose((S.phase + i * 0.5) % 1, 1)); setCam(S.cam);
+rebuild(); legs.forEach((l, i) => l.pose((S.phase + i * 0.5) % 1)); setCam(S.cam);
 
 let last = performance.now(), hud = 0, lastAdapt = last + 2000;
 function frame(t) {
@@ -106,7 +106,7 @@ function frame(t) {
   if (S.playing) $('#phase').value = S.phase % 1;
   if ((hud += dt) > 0.05) {
     hud = 0; const l = legs[0], s = l.strap; if ($('#more').open) drawSection();
-    $('#gap').textContent = l.last ? (l.heelGap() * 1000).toFixed(1) + ' mm' : '–'; $('#buckle').textContent = s ? (s.travel() * 1000).toFixed(1) + ' mm' : '–'; $('#tension').textContent = s ? Math.round(s.tension * 100) + ' %' : '–'; $('#press').textContent = l.last ? ((l.sock || l.skin).maxPen * 1000).toFixed(1) + ' mm' : '–'; $('#fps').textContent = `${(1000 / stat.ms).toFixed(0)} fps / ${stat.cpu.toFixed(1)} ms`;
+    $('#gap').textContent = l.last ? (l.heelGap() * 1000).toFixed(1) + ' mm' : '–'; $('#buckle').textContent = s ? (s.travel() * 1000).toFixed(1) + ' mm' : '–'; $('#tension').textContent = s ? Math.round(s.tension * 100) + ' %' : '–'; const b = S.fit === 'force' && l.slipModel?.last; $('#moment').textContent = b ? `${b.open.toFixed(2)} / ${b.close.toFixed(2)} / ±${b.grip.toFixed(2)} N·m` : '–'; $('#press').textContent = l.last ? ((l.sock || l.skin).maxPen * 1000).toFixed(1) + ' mm' : '–'; $('#fps').textContent = `${(1000 / stat.ms).toFixed(0)} fps / ${stat.cpu.toFixed(1)} ms`;
   }
 }
 requestAnimationFrame(frame);
