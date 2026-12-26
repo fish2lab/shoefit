@@ -1,6 +1,6 @@
 [
-  {"shoe":"maryjane","foot":"thin","toe":10.4,"arch":4.2,"held":0.31,"ball":2.8,"peak":9.1},
-  {"shoe":"maryjane","foot":"thick","toe":9,"arch":4,"held":0.35,"ball":2.6,"peak":7.7},
-  {"shoe":"loafer","foot":"thin","toe":14,"arch":4.7,"held":0.23,"ball":1.8,"peak":11.5},
-  {"shoe":"loafer","foot":"thick","toe":12.6,"arch":4.4,"held":0.28,"ball":1.6,"peak":5}
+  {"shoe":"maryjane","foot":"thin","toe":10,"arch":4.2,"held":0.37,"ball":1.8,"peak":9},
+  {"shoe":"maryjane","foot":"thick","toe":8.6,"arch":4.2,"held":0.39,"ball":2.1,"peak":7.4},
+  {"shoe":"loafer","foot":"thin","toe":13.6,"arch":4.6,"held":0.34,"ball":0.5,"peak":11.3},
+  {"shoe":"loafer","foot":"thick","toe":12.2,"arch":4.3,"held":0.37,"ball":1,"peak":4.7}
 ]
