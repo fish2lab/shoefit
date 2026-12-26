@@ -1,7 +1,14 @@
 // Run after tools/lib.js. Same lens, pose and world-space offsets for every bake.
-const page = await openShoefit(task.page('p1'), '', { w: 1200, h: 720, dpr: 1.5 });
-const views = [
-  // tag, shoe, foot, phase, look-at in mm, camera offset in mm
+const page = await openShoefit(task.page('p1'), '', { w: 1200, h: A.anatomy ? 800 : 720, dpr: 1.5 });
+// tag, shoe, foot, phase, look-at in mm, camera offset in mm
+const views = A.anatomy ? [
+  ['toes', 'none', 'bare', .21, [0, 12, 189], [5, 258, 56]],
+  ['side', 'none', 'bare', .21, [0, 39, 123], [405, 186, 299]],
+  ['arch', 'none', 'bare', .21, [0, 43, 110], [-563, 40, 24]],
+  ['heel', 'none', 'bare', .21, [0, 56, 52], [320, 92, -266]],
+  ['lift', 'none', 'bare', .506, [0, 78, 103], [325, 122, -467]],
+  ['pads', 'none', 'bare', .21, [0, 22, 185], [34, 20, 288]],
+] : [
   ['medial', 'none', 'bare', .21, [0, 46, 110], [-503, 60, 40]],
   ['digits', 'none', 'bare', .21, [0, 16, 183], [28, 226, 165]],
   ['ankle', 'none', 'bare', .21, [0, 58, 85], [380, 65, -128]],
@@ -15,15 +22,19 @@ const views = [
 ];
 mkdirSync(A.out, {recursive:true});
 for (const [tag, shoe, foot, phase, at, from] of views) {
-  const data = await page.evaluate(async ({shoe,foot,phase,at,from}) => {
+  const data = await page.evaluate(async ({shoe,foot,phase,at,from,anatomy}) => {
     const d = shoefit;
     d.goto({shoe,foot,phase,cam:'top',blur:false});
+    // Isolate the near foot for the landmark comparisons.
+    if (anatomy) d.legs[1].group.visible = d.stage.props.group.visible = false;
     const v = new d.THREE.Vector3(...at).multiplyScalar(.001);
     const off = d.legs[0].toWorld(v, 0).sub(d.rig.track);
     d.rig.view([...off.toArray().map((a,i)=>a+from[i]/1000),...off.toArray()]);
     d.draw();
-    return grab();
-  }, {shoe,foot,phase,at,from});
+    const shot = await grab();
+    if (anatomy) d.legs[1].group.visible = d.stage.props.group.visible = true;
+    return shot;
+  }, {shoe,foot,phase,at,from,anatomy:A.anatomy});
   save(A.out+'/'+tag+'.jpg',data);
 }
 console.log(A.out);

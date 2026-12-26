@@ -9,11 +9,11 @@ const SKIN = {
   // Nail centre (x,z), half width and projected half length. The little toes
   // slope down towards the floor so their free edges also wrap onto the tip.
   vec4 bed(float x){
-    if (x < -11.) return vec4(-23.6, 211.0, 7.3, 5.75);
-    if (x <   5.) return vec4(-1.95, 211.9, 4.0, 2.70);
-    if (x <  18.) return vec4(9.95, 205.3, 3.6, 2.38);
-    if (x <  29.) return vec4(21.4, 196.9, 3.20, 2.02);
-    return vec4(36.1, 186.45, 2.70, 1.88);
+    if (x < -11.) return vec4(-23.7, 210.4, 7.5, 5.35);
+    if (x <   5.) return vec4(-2.85, 209.0, 4.32, 2.94);
+    if (x <  18.) return vec4(10.35, 200.8, 3.97, 2.63);
+    if (x <  31.) return vec4(22.55, 189.5, 3.42, 2.14);
+    return vec4(36.2, 177.6, 2.87, 2.09);
   }`,
   color: /* glsl */`
   vec3 mm = vRest*1000.;
@@ -48,7 +48,9 @@ const SKIN = {
       vec2 d = mm.xz-b.xy;
       float scale = b.z/4.35;
       d.x -= d.y*.075;
-      float top = smoothstep(1.6, 5., mm.y/scale);
+      // The chart is a vertical projection. Split dorsal from plantar skin at
+      // mid-height of the toe, or the plate prints again under the pulp.
+      float top = smoothstep(-.9, .9, mm.y - (2. + 1.2*b.z));
       vec2 uv = d/b.zw;
       uv.y += .092*uv.x*uv.x + .023*fleck;
       uv.x *= 1.+.09*uv.y;
