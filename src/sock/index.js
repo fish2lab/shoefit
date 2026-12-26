@@ -25,6 +25,6 @@ export const SOCKS = {
 
 /** bind-pose offset of the skin under a sock: a veiled foot sits just inside the knit, and the cuff bites in */
 export const skinOffset = (sock, bind) => (i) => {
-  const y = bind[i * 3 + 1], q = sock.squeeze; let o = sock.veil ? -0.00062 - 0.0019 * ss(0.156, 0.180, bind[i * 3 + 2]) * (y < 0.08) : 0;
+  const y = bind[i * 3 + 1], q = sock.squeeze; let o = sock.veil ? -0.00062 - 0.0012 * ss(0.156, 0.180, bind[i * 3 + 2]) * (y < 0.08) : 0;
   if (q) { o -= q[2] * Math.exp(-(((y - q[0]) / q[1]) ** 2)); o += q[4] * Math.exp(-(((y - q[3]) / 0.008) ** 2)); } return o;
 };

@@ -15,33 +15,46 @@ const THICK = {
   color: /* glsl */`
   ${knitUv('2.', '.150')}
   float ku = ang()*150., kr = vKnit.z/.00165, kgap; float inCuff = 1. - smoothstep(uCuff - .0015, uCuff + .0015, vKnit.z);
-  float kfade = course(2.4*max(kfw*150., fwidth(kr))); float kh = stitch(ku, kr, kgap);
+  float kfade = course(1.38*max(kfw*150., fwidth(kr))); float kh = stitch(ku, kr, kgap);
   float welt = exp(-pow((vKnit.z - uCuff)/.0012, 2.));
   float yarn = dot(textureGrad(tDet, kuv, kx, ky).rgb, vec3(.333))/.24;       // melange: slub contrast only, colour stays white
-  float ao = mix(.96, mix(.86, 1., kgap), kfade)*mix(1., clamp(yarn, .55, 1.35), .16); ao *= 1. - .22*welt; ao *= 1. - .14*smoothstep(0., .003, vPress);
+  float rib = (.72+.28*inCuff)*cos(6.2831853*ku/3.)*course(kfw*50.);
+  float ao = (.96+.058*rib)*mix(.96, mix(.72, 1., kgap), kfade)*mix(1., clamp(yarn, .55, 1.35), .16); ao *= 1. - .22*welt; ao *= 1. - .14*smoothstep(0., .003, vPress);
   diffuseColor.rgb *= vec3(ao, ao*.993, ao*.98);`,
   rough: 'roughnessFactor = clamp(roughnessFactor*mix(.8, 1.15, textureGrad(tRgh, kuv, kx, ky).r), .5, 1.);',
   normal: /* glsl */`{ vec2 m = textureGrad(tNor, kuv, kx, ky).xy*2.-1.; normal = mapN(-vViewPosition, normal, kx, ky, m*.75);
-  normal = bumpN(-vViewPosition, normal, kh*.00017*kfade - welt*.0006); }`,
+  normal = bumpN(-vViewPosition, normal, kh*.00018*kfade + .00016*rib - welt*.0006); }`,
 };
 const THIN = {
   pars: KNIT_PARS,
   color: /* glsl */`
   ${knitUv('5.', '.050')}
-  float ku = ang()*150., kr = vKnit.z/.00125, kgap; float kfade = course(max(kfw*150., fwidth(kr))); float kh = stitch(ku, kr, kgap);
+  float ku = ang()*232., kr = vKnit.z/.00079, kgap;
+  float kfade = course(max(kfw*232., fwidth(kr))); float kh = stitch(ku, kr, kgap);
   float inCuff = 1. - smoothstep(uCuff - .001, uCuff + .001, vKnit.z);
-  diffuseColor.rgb *= 1. + .42*(kgap - .62)*kfade + .07*cos(6.2831853*kr)*course(fwidth(kr));`,
+  // Reinforcement follows the diagonal toe line. Smooth out the polar
+  // UV singularity on the very tip, where the wale spacing collapses.
+  float distal = vRest.z + max(0.,vRest.x+.021)*.37;
+  float toe = smoothstep(.183,.188,distal);
+  float seam = (1.-smoothstep(.0003,.0011,abs(distal-.186)));
+  float heel = 1.-smoothstep(.022,.041,length(vRest.yz-vec2(.012,.007)));
+  kfade *= 1.-smoothstep(.194,.220,distal);
+  diffuseColor.rgb *= 1. + .45*(kgap - .62)*kfade + .055*cos(6.2831853*kr)*kfade;`,
   rough: 'roughnessFactor = clamp(roughnessFactor*mix(.75, 1.2, textureGrad(tRgh, kuv, kx, ky).r), .25, 1.);',
-  normal: /* glsl */`{ vec2 m = textureGrad(tNor, kuv, kx, ky).xy*2.-1.; normal = mapN(-vViewPosition, normal, kx, ky, m*.9);
-  normal = bumpN(-vViewPosition, normal, kh*.00007*kfade); }`,
+  normal: /* glsl */`{ vec2 m = textureGrad(tNor, kuv, kx, ky).xy*2.-1.; normal = mapN(-vViewPosition, normal, kx, ky, m*.52);
+  normal = bumpN(-vViewPosition, normal, kh*.000039*kfade + seam*.00016); }`,
   end: /* glsl */`
   { // Beer-Lambert through the yarn: longer path at grazing angles gives the whiter silhouette, stretched knit over the calf is sheerer than on the foot
-    float nv = max(abs(dot(normal, normalize(vViewPosition))), .12);
-    float body = mix(1.10, .24, smoothstep(.050, .19, vRest.y)) + smoothstep(.205, .222, vRest.z)*.7 + exp(-dot(vRest.yz-vec2(.012,.006),vRest.yz-vec2(.012,.006))/.0006)*.35 + inCuff*1.6;
-    float tau = uDenier*(body - .18*smoothstep(.0,.0025,vPress))*mix(1., mix(.40, 1.45, kgap), kfade);
-    diffuseColor.a = 1. - exp(-tau/pow(nv, .85));
-    float glint = step(.90, h13(vec3(floor(ku*2.), floor(kr*2.), 3.)))*pow(1. - nv, 1.3)*kfade; outgoingLight += glint*vec3(.62,.62,.64); diffuseColor.a = max(diffuseColor.a, glint); }`,
+    float nv = max(abs(dot(nonPerturbedNormal, normalize(vViewPosition))), .13);
+    // A soft silvery grazing lobe, strongest along the stretched ankle.
+    float nap = pow(1.-nv,2.)*(1.-.68*toe);
+    outgoingLight += vec3(.103,.114,.139)*nap;
+    float body = mix(.81,.42,smoothstep(.050,.17,vRest.y)) + 1.94*toe + .63*heel + inCuff*1.6 + seam*.84;
+    float tau = uDenier*(body - .14*smoothstep(.0,.0025,vPress))*mix(1., mix(.57,1.36,kgap),kfade);
+    diffuseColor.a = 1.-exp(-tau/pow(nv,.78));
+    float fiber = smoothstep(.72,.99,h13(vec3(floor(ku),floor(kr),3.)));
+    outgoingLight += vec3(.44,.45,.49)*fiber*pow(1.-nv,1.5)*kfade; }`,
 };
 
 export const makeThick = (U, cuff) => patch(P({ color: rgb(0.80, 0.79, 0.785), roughness: 0.95, specularIntensity: 0.25, sheen: 0.6, sheenRoughness: 0.65, sheenColor: rgb(0.45, 0.45, 0.48) }), U, { dyn: true, knit: true, sss: [0.20, 0.18, 0.17], frag: THICK, key: 'thick', uniforms: { uCuff: { value: cuff }, uDenier: { value: 0 }, tNor: T.jersey_melange_nor_gl, tDet: T.jersey_melange_diff, tRgh: T.cotton_jersey_rough } });
-export const makeThin = (U, cuff) => patch(P({ color: rgb(0.64, 0.575, 0.585), roughness: 0.46, specularIntensity: 0.45, sheen: 0.45, sheenRoughness: 0.38, sheenColor: rgb(0.62, 0.62, 0.68), transparent: true, depthWrite: true }), U, { dyn: true, knit: true, sss: [0.24, 0.19, 0.17], frag: THIN, key: 'thin', uniforms: { uCuff: { value: cuff }, uDenier: { value: 0.50 }, tNor: T.crepe_satin_nor_gl, tDet: T.cotton_jersey_diff, tRgh: T.crepe_satin_rough } });
+export const makeThin = (U, cuff) => patch(P({ color: rgb(.745, .711, .674), roughness: .54, specularIntensity: 0.45, sheen: 0.45, sheenRoughness: 0.38, sheenColor: rgb(0.62, 0.62, 0.68), transparent: true, depthWrite: true }), U, { dyn: true, knit: true, sss: [0.24, 0.19, 0.17], frag: THIN, key: 'thin', uniforms: { uCuff: { value: cuff }, uDenier: { value: 0.50 }, tNor: T.crepe_satin_nor_gl, tDet: T.cotton_jersey_diff, tRgh: T.crepe_satin_rough } });
