@@ -67,6 +67,8 @@ export class Strap {
     this.stat = Float32Array.from(s);
   }
   bucklePoint(o) { const k = (this.iB * COLS + 1) * 3; return o.set(this.x[k], this.x[k + 1], this.x[k + 2]); }
+  /** how hard the strip bites: a little preload even when neutral */
+  get squeeze() { return this.closed ? Math.min(1, 0.30 + 1.9 * this.tension) : 0; }
   /** signed buckle travel along the strap, + = pulled up toward the instep */
   travel() { const d = this.bucklePoint(V()).sub(this.rest); return -d.dot(this.pullDir); }
   reset() { this.x.set(this.x0); this.prev.set(this.x0); this.v.fill(0); }
@@ -75,7 +77,7 @@ export class Strap {
     const { x, prev, v, wt, con, layer, cand, stat } = this, n = ROWS * COLS, P = layer.p, N = layer.sn;
     // contact planes, once per frame
     // Foot and shoe each contribute their own plane: near the topline a particle touches both.
-    const pf = this.pf || (this.pf = new Float32Array(n * 4)), ps = this.ps || (this.ps = new Float32Array(n * 4)), soft = this.tension * this.indent, R2 = 0.012 ** 2;
+    const pf = this.pf || (this.pf = new Float32Array(n * 4)), ps = this.ps || (this.ps = new Float32Array(n * 4)), soft = this.squeeze * this.indent, R2 = 0.012 ** 2;
     for (let i = 0; i < n; i++) {
       const X = x[i * 3], Y = x[i * 3 + 1], Z = x[i * 3 + 2], m = i * 4; let bd = R2, b = -1; pf[m + 3] = ps[m + 3] = -1e3;
       for (let k = 0; k < cand.length; k++) { const q = cand[k] * 3, d = (P[q] - X) ** 2 + (P[q + 1] - Y) ** 2 + (P[q + 2] - Z) ** 2; if (d < bd) { bd = d; b = q; } }
@@ -120,11 +122,11 @@ export class Strap {
     for (let k = 0; k < list.length; k++) {
       const q = list[k] * 3, X = P[q], Y = P[q + 1], Z = P[q + 2]; let bd = 1, bi = 0;
       for (let i = 2; i < last; i++) { const m = (i * COLS + 1) * 3, d = (x[m] - X) ** 2 + (x[m + 1] - Y) ** 2 + (x[m + 2] - Z) ** 2; if (d < bd) { bd = d; bi = i; } }
-      if (bd > 0.010 ** 2) continue;
       const m = (bi * COLS + 1) * 3, dx = X - x[m], dy = Y - x[m + 1], dz = Z - x[m + 2], lat = Math.abs(dx * A.x + dy * A.y + dz * A.z), nx = N[q], ny = N[q + 1], nz = N[q + 2];
-      const h = dx * nx + dy * ny + dz * nz + HALF + under + 0.0002; if (h <= -0.004 || lat > 0.03) continue; const e = Math.max(0, lat - WIDTH / 2);
-      const c = this.last.rim(X, Y, Z), ct = Math.max(0, Math.min(1, (c - 0.001) / 0.007)), f = Math.exp(-((e / falloff) ** 2)) * ct * ct * (3 - 2 * ct), dep = Math.max(0, Math.min(h, 0.004)) * f, up = e > 0 ? bulge * this.tension * ct * Math.exp(-(((e - falloff * 1.7) / falloff) ** 2)) : 0;
-      const t = up - dep; P[q] += nx * t; P[q + 1] += ny * t; P[q + 2] += nz * t; S[list[k]] = Math.max(S[list[k]], dep + 0.0012 * this.tension * f);
+      const hn = dx * nx + dy * ny + dz * nz; if (bd - lat * lat - hn * hn > 0.006 ** 2) continue;     // past the end of the strip, not beside it
+      const h = hn + HALF + under + 0.0002; if (h <= -0.004 || lat > 0.03) continue; const e = Math.max(0, lat - WIDTH / 2);
+      const c = this.last.rim(X, Y, Z), ct = Math.max(0, Math.min(1, (c - 0.001) / 0.007)), f = Math.exp(-((e / falloff) ** 2)) * ct * ct * (3 - 2 * ct), dep = Math.max(0, Math.min(h, 0.0055)) * f, up = e > 0 ? bulge * this.squeeze * ct * Math.exp(-(((e - falloff * 1.7) / falloff) ** 2)) : 0;
+      const t = up - dep; P[q] += nx * t; P[q + 1] += ny * t; P[q + 2] += nz * t; S[list[k]] = Math.max(S[list[k]], dep + 0.0016 * this.squeeze * f);
     }
   }
 

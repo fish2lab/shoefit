@@ -6,7 +6,7 @@ import { Strap } from './strap.js';
 import { footUniforms, makeSkin, makeThick, makeThin, shoeMaterials, makeMetal, depthMaterial } from './materials.js';
 import { rootPose, shoeBend, heelSlip, heelLoad, load, solveKnee, hipBob } from './gait.js';
 
-const SLIP = { maryjane: 5.2, loafer: 6.4, none: 0 }, BEND = { maryjane: 20, loafer: 25, none: 32 };
+const SLIP = { maryjane: 5.2, loafer: 6.4, none: 0 }, BEND = { maryjane: 27, loafer: 31, none: 36 };
 const row = (m) => { const e = m.elements; return [e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14]]; };
 const about = (ang, p) => new Matrix4().makeTranslation(p.x, p.y, p.z).multiply(new Matrix4().makeRotationX(ang)).multiply(new Matrix4().makeTranslation(-p.x, -p.y, -p.z));
 
@@ -26,22 +26,24 @@ export class Leg {
     const { head } = this; this.foot = foot; this.shoe = shoe; this.dispose(); const U = this.U = footUniforms();
     const info = this.info = head.shoes[shoe === 'none' ? 'loafer' : shoe]; const phi = this.phi = shoe === 'none' ? 0 : info.phi, h0 = this.h0 = shoe === 'none' ? (foot === 'thick' ? 0.0024 : 0.0003) : info.h0 - 0.001 + (foot === 'thick' ? 0.0014 : 0);
     this.last = shoe === 'none' ? null : (this.lasts[shoe] ||= new Last(info)); this.M = new Vector3(...head.mtp); this.A = new Vector3(...head.ankle); this.K = new Vector3(...head.knee);
-    U.uHinge.value.set(shoe === 'none' ? 0 : info.h0, this.M.z); this.geo = shoe === 'none' ? { zb: 0, zt: head.len, zPivot: head.len - 0.035 } : { zb: info.zb, zt: info.zt, zPivot: this.M.z + 0.040 };
+    U.uHinge.value.set(shoe === 'none' ? 0 : info.h0, this.M.z); this.geo = shoe === 'none' ? { zb: 0, zt: head.len, zPivot: head.len - 0.035 } : { zb: info.zb, zt: info.zt, zPivot: this.M.z + 0.040 }; this.geo.k = shoe === 'maryjane' ? 0.86 : 1;   // a heeled shoe already starts pitched
     this.t = foot === 'thick' ? 0.0024 : foot === 'thin' ? 0.0003 : 0;
     const m = head.meshes, add = (geom, mat, shoeSign = 0, cast = true) => { const o = new Mesh(geom, mat); o.frustumCulled = false; o.castShadow = cast; o.receiveShadow = true; o.customDepthMaterial = depthMaterial(U, shoeSign); this.root.add(o); return o; };
     // ---- skin and sock layers
     const cuffY = 0.285; const filt = foot === 'thick' ? (p, i) => p[i + 1] > cuffY - 0.02 : null;
-    this.skin = new Layer(m.skin, head, filt); this.skinMat = makeSkin(U); add(this.skin.geometry, this.skinMat);
+    this.skin = new Layer(m.skin, head, filt, { rigidCalf: true }); this.skinMat = makeSkin(U); add(this.skin.geometry, this.skinMat);
     const by = this.skin.bind, squeeze = foot === 'thick' ? [0.268, 0.022, 0.0016, 0.302, 0.0009] : foot === 'thin' ? [0.545, 0.014, 0.0012, 0.566, 0.0008] : null;
     this.skinOff = (i) => { let o = foot === 'thin' ? -0.0002 - 0.0019 * ss(0.170, 0.195, by[i * 3 + 2]) * (by[i * 3 + 1] < 0.08) : 0; if (squeeze) { const y = by[i * 3 + 1]; o -= squeeze[2] * Math.exp(-(((y - squeeze[0]) / squeeze[1]) ** 2)); o += squeeze[4] * Math.exp(-(((y - squeeze[3]) / 0.008) ** 2)); } return o; };
+    this.skin.bakeOffsets(this.skinOff);
     this.sock = null;
     if (foot !== 'bare') {
-      const sm = m[foot === 'thick' ? 'sockThick' : 'sockThin'], cuff = sm.cuff, NU = sm.cols, T = this.t; this.sock = new Layer(sm, head); const K = this.sock.knit;
+      const sm = m[foot === 'thick' ? 'sockThick' : 'sockThin'], cuff = sm.cuff, NU = sm.cols, T = this.t; this.sock = new Layer(sm, head, null, { rigidCalf: foot === 'thin' }); const K = this.sock.knit;
       const mesh = add(this.sock.geometry, foot === 'thick' ? makeThick(U, cuff) : makeThin(U, cuff)); if (foot === 'thin') mesh.renderOrder = 2;
       // stiffness zones: tight ribbed cuff, softer slightly loose shaft, snug foot
       const sy = this.sock.bind; this.sockOff = foot === 'thick'
         ? (i) => { const r = i / NU | 0, v = K[i * 2 + 1], y = sy[i * 3 + 1], e = r < 4 ? Math.sqrt(1 - (1 - r / 4) ** 2) : 1; const cz = 1 - ss(cuff - 0.006, cuff + 0.006, v); const loose = ss(cuff, cuff + 0.02, v) * ss(0.075, 0.16, y); return e * T - 0.0004 * (1 - e) - 0.0012 * cz * e + 0.0016 * loose; }
         : (i) => { const r = i / NU | 0; return r < 2 ? T * r * 0.5 : T - 0.0010 * Math.exp(-(((sy[i * 3 + 1] - 0.545) / 0.014) ** 2)); };
+      this.sock.bakeOffsets(this.sockOff);
     }
     // ---- shoe
     this.strap = null; this.lobes = null;
@@ -53,7 +55,7 @@ export class Leg {
       this.lobes.forEach((l, i) => U.uLobe.value[i].set(l.x, l.y, l.z, l.r2));
       this.surface(0, 0.3, 0); this.surfaceFinish();
       if (shoe === 'maryjane') {
-        const outer = this.sock || this.skin; this.strap = new Strap(this.last, outer); this.strap.candidates(outer, m['maryjane.upper']); this.strap.indent = foot === 'thick' ? 0.0016 : 0.0009;
+        const outer = this.sock || this.skin; this.strap = new Strap(this.last, outer); this.strap.candidates(outer, m['maryjane.upper']); this.strap.indent = foot === 'thick' ? 0.0017 : 0.0019;
         if (foot === 'thin') { const s2 = this.strap, keep = [s2.cand, s2.dent, s2.layer, s2.stat]; s2.candidates(this.skin, m['maryjane.upper']); this.skinDent = s2.dent; [s2.cand, s2.dent, s2.layer, s2.stat] = keep; }
         this.strap.settle();
         for (const r of this.strap.meshes) add(r.geometry, mats.strap);
@@ -70,7 +72,7 @@ export class Leg {
 
   /** solve skeleton for phase p; everything below is in shoe rest space (rear frame), bend is applied on the GPU */
   pose(p, slipScale) {
-    const { M, A, K, phi, h0, shoe, head } = this; const beta = shoeBend(p, BEND[shoe]), slip = heelSlip(p, SLIP[shoe]) * slipScale; this.beta = beta; this.slip = slip;
+    const { M, A, K, phi, h0, shoe, head } = this; const beta = shoeBend(p, BEND[shoe], this.geo.k), slip = heelSlip(p, SLIP[shoe]) * slipScale; this.beta = beta; this.slip = slip; this.relax = Math.min(1, slip / 0.07);
     const up = new Matrix4().makeTranslation(0, h0, 0), foot = new Matrix4().makeTranslation(0, h0, -0.035 * slip).multiply(about(phi + slip, M)); /* the lifting foot also slides back a little, away from the throat */ const hinge = new Vector3(0, this.U.uHinge.value.x, M.z), Bend = about(beta, hinge);
     const root = rootPose(p, this.geo, BEND[shoe], new Matrix4()); const zc = root.elements[14]; root.elements[14] = 0; this.zc = zc;
     const world = root.clone().multiply(Bend), ank = A.clone().applyMatrix4(foot), wa = ank.clone().applyMatrix4(world);
@@ -91,8 +93,8 @@ export class Leg {
     const sink = 0.0016 * ld; const b = this.bones.map((q) => q.slice()); for (const k of [0, 1, 2]) b[k][7] -= sink * (k === 2 ? 1 : 1);
     if (lobes && dt > 0) { lobes.forEach((l, i) => { const want = l.cnt ? Math.min(0.0045, 0.62 * l.sum / l.cnt) : 0; l.a += (want - l.a) * Math.min(1, dt * 20); this.U.uLobeA.value[i] = l.a; }); }
     const base = { last, load: ld, spread: 0.0014, bulge: 0.35, dent: 0.0002 };
-    if (this.sock) this.sock.update(b, { ...base, lobes, off: this.sockOff, clear: 0.0003, wrinkle: (this.foot === 'thick' ? 0.0011 : 0.0002) * (0.35 + 0.65 * Math.min(1, dorsi * 2.4)) });
-    this.skin.update(b, { ...base, lobes: this.sock ? null : lobes, off: this.skinOff, clear: this.sock ? 0.0007 : 0.0003 });
+    if (this.sock) this.sock.update(b, { ...base, lobes, relax: this.relax, clear: 0.0003, wrinkle: (this.foot === 'thick' ? 0.0011 : 0.0002) * (0.35 + 0.65 * Math.min(1, dorsi * 2.4)) });
+    this.skin.update(b, { ...base, lobes: this.sock ? null : lobes, relax: this.relax, clear: this.sock ? 0.0007 : 0.0003 });
     if (this.sock && lobes) this.skin.maxPen = this.sock.maxPen;
   }
   surfaceFinish() { this.sock?.finish(); this.skin.finish(); }
@@ -101,8 +103,8 @@ export class Leg {
     if (this.strap) {
       const s = this.strap; s.slack = slack; const g = new Vector3(0, -9.8, 0).transformDirection(this.world.clone().invert()).multiplyScalar(9.8); const outer = this.sock || this.skin;
       if (dt > 0) s.step(Math.min(dt, 1 / 40), g);
-      s.dentLayer(outer, s.dent, 0, this.foot === 'thick' ? 0.0050 : 0.0036, this.foot === 'thick' ? 0.0005 : 0.0008); outer.finish(); if (this.foot === 'thick') this.skin.finish();
-      if (this.foot === 'thin') { s.dentLayer(this.skin, this.skinDent, 0.0004, 0.0036, 0.0007); this.skin.finish(); }
+      s.dentLayer(outer, s.dent, 0, this.foot === 'thick' ? 0.0055 : 0.0042, this.foot === 'thick' ? 0.0009 : 0.0016); outer.finish(); if (this.foot === 'thick') this.skin.finish();
+      if (this.foot === 'thin') { s.dentLayer(this.skin, this.skinDent, 0.0004, 0.0042, 0.0016); this.skin.finish(); }
       s.render(this.buckle); this.bucklePivot.matrix.copy(about(this.beta, new Vector3(0, this.U.uHinge.value.x, this.M.z))); this.bucklePivot.matrixWorldNeedsUpdate = true;
     }
   }

@@ -59,7 +59,7 @@ def weights(p):
     toe = sstep(zc - .020, zc + .016, p[:, 2]) * (p[:, 1] < .1)
     # ankle crease: plane tilted so the heel follows the foot and the achilles follows the shin
     s = (p[:, 1] - ANKLE[1]) + .30 * (p[:, 2] - ANKLE[2])* -1
-    shin = sstep(-.018, .050, s)
+    shin = sstep(-.026, .078, s)
     thigh = sstep(KNEE[1] - .045, KNEE[1] + .045, p[:, 1])
     w = np.stack([thigh * shin, (1 - thigh) * shin, (1 - shin) * (1 - toe), (1 - shin) * toe], 1)
     return w / w.sum(1, keepdims=True)

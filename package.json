@@ -7,8 +7,7 @@
   "scripts": {
     "start": "pnpm install --silent && vite --open",
     "dev": "vite",
-    "build": "vite build",
-    "shots": "node tools/shots.mjs"
+    "build": "vite build"
   },
   "dependencies": {
     "n8ao": "^2.1.2",

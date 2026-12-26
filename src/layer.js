@@ -7,7 +7,7 @@ export const bendWeight = (z, mz) => 1 - ss(mz - 0.034, mz + 0.022, z);
 
 /** A deformable skin or sock surface: CPU skinning + pressure against the last, evaluated in shoe rest space. */
 export class Layer {
-  constructor(mesh, head, filter) {
+  constructor(mesh, head, filter, opt = {}) {
     let { pos, idx, w, nrm, knit } = mesh; const n = pos.length / 3;
     if (filter) { const t = []; for (let i = 0; i < idx.length; i += 3) if (filter(pos, idx[i] * 3) && filter(pos, idx[i + 1] * 3) && filter(pos, idx[i + 2] * 3)) t.push(idx[i], idx[i + 1], idx[i + 2]); idx = Uint32Array.from(t); }
     this.n = n; this.bind = pos; this.bn = nrm; this.w = w; this.idx = idx; this.knit = knit; this.head = head;
@@ -19,6 +19,8 @@ export class Layer {
     g.setAttribute('aS', dyn(this.s, 1)); g.setAttribute('aRest', new BufferAttribute(pos, 3));
     if (knit) { const c = new Float32Array(n * 3); for (let i = 0; i < n; i++) { c[i * 3] = Math.cos(knit[i * 2]); c[i * 3 + 1] = Math.sin(knit[i * 2]); c[i * 3 + 2] = knit[i * 2 + 1]; } g.setAttribute('aKnit', new BufferAttribute(c, 3)); }
     g.setIndex(new BufferAttribute(idx, 1));
+    // the calf is nearly rigid: only triangles near the foot need their normals rebuilt (thick socks keep all, their cuff is a real step)
+    this.calf = opt.rigidCalf ? 0.2 : 9; const lo = []; for (let i = 0; i < idx.length; i += 3) if (Math.min(pos[idx[i] * 3 + 1], pos[idx[i + 1] * 3 + 1], pos[idx[i + 2] * 3 + 1]) < this.calf) lo.push(idx[i], idx[i + 1], idx[i + 2]); this.nidx = Uint32Array.from(lo);
     // per-vertex static wrinkle field for socks: front of the ankle and behind the achilles
     if (knit) {
       this.wr = new Float32Array(n);
@@ -29,17 +31,22 @@ export class Layer {
       }
     }
   }
+  /** static thickness / squeeze per vertex, plus the shape change of an unloaded sole (heel pad rounds out, arch lifts off the insole) */
+  bakeOffsets(off) {
+    const B = this.bind; this.o0 = new Float32Array(this.n); this.sole = new Float32Array(this.n);
+    for (let i = 0; i < this.n; i++) { this.o0[i] = off(i); const y = B[i * 3 + 1], z = B[i * 3 + 2]; if (y < 0.024) this.sole[i] = (1 - y / 0.024) * (0.0022 * Math.exp(-(((z - 0.034) / 0.020) ** 2)) - 0.0050 * Math.exp(-(((z - 0.098) / 0.030) ** 2))); }
+  }
   /**
    * bones: 4 row-major 3x4 matrices (thigh, shin, foot, toes)
-   * o: {last, off(v,i), clear, soft, heelLoad, flex, strap}
+   * o: {last, relax, clear, soft, heelLoad, flex, strap}
    */
   update(bones, o) {
-    const { n, bind: B, bn: N, w: W, p: P, press: S, s: BS, sn: SN, used, head } = this, mz = head.mtp[2], last = o.last, M = bones; let maxPen = 0;
+    const { n, bind: B, bn: N, w: W, p: P, press: S, s: BS, sn: SN, used, head } = this, mz = head.mtp[2], last = o.last, M = bones, O0 = this.o0, SO = this.sole, WR = o.wrinkle ? this.wr : null, wrk = o.wrinkle || 0, rlx = o.relax; let maxPen = 0;
     const lobes = o.lobes; if (lobes) for (const l of lobes) { l.sum = 0; l.cnt = 0; }
     for (let i = 0; i < n; i++) {
       if (!used[i]) continue;
       const a = i * 3, b = i * 4; let x = B[a], y = B[a + 1], z = B[a + 2]; let nx = N[a], ny = N[a + 1], nz = N[a + 2];
-      const t = o.off(i, this) + (this.wr && o.wrinkle ? this.wr[i] * o.wrinkle : 0); x += nx * t; y += ny * t; z += nz * t;
+      const t = O0[i] + SO[i] * rlx + (WR ? WR[i] * wrk : 0); x += nx * t; y += ny * t; z += nz * t;
       let X = 0, Y = 0, Z = 0, U = 0, V = 0, Q = 0;
       for (let k = 0; k < 4; k++) { const wt = W[b + k]; if (wt < 1e-4) continue; const m = M[k];
         X += wt * (m[0] * x + m[1] * y + m[2] * z + m[3]); Y += wt * (m[4] * x + m[5] * y + m[6] * z + m[7]); Z += wt * (m[8] * x + m[9] * y + m[10] * z + m[11]);
@@ -68,14 +75,14 @@ export class Layer {
     this.maxPen = maxPen;
   }
   finish() {
-    const { p: P, nr: N, idx: I } = this; N.fill(0);
+    const { p: P, nr: N, nidx: I, bind: B, sn: SN, calf } = this; N.fill(0);
     for (let t = 0; t < I.length; t += 3) {
       const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3, ax = P[a], ay = P[a + 1], az = P[a + 2];
       const ux = P[b] - ax, uy = P[b + 1] - ay, uz = P[b + 2] - az, vx = P[c] - ax, vy = P[c + 1] - ay, vz = P[c + 2] - az;
       const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
       N[a] += x; N[a + 1] += y; N[a + 2] += z; N[b] += x; N[b + 1] += y; N[b + 2] += z; N[c] += x; N[c + 1] += y; N[c + 2] += z;
     }
-    for (let i = 0; i < N.length; i += 3) { const l = 1 / (Math.sqrt(N[i] * N[i] + N[i + 1] * N[i + 1] + N[i + 2] * N[i + 2]) || 1); N[i] *= l; N[i + 1] *= l; N[i + 2] *= l; }
+    for (let i = 0; i < N.length; i += 3) { if (B[i + 1] >= calf) { N[i] = SN[i]; N[i + 1] = SN[i + 1]; N[i + 2] = SN[i + 2]; } const l = 1 / (Math.sqrt(N[i] * N[i] + N[i + 1] * N[i + 1] + N[i + 2] * N[i + 2]) || 1); N[i] *= l; N[i + 1] *= l; N[i + 2] *= l; }
     const A = this.geometry.attributes; A.position.needsUpdate = A.normal.needsUpdate = A.aPress.needsUpdate = A.aS.needsUpdate = true;
   }
 }

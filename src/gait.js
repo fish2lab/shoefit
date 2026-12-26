@@ -7,7 +7,8 @@ const TRAVEL = 0.46;                   // metres the belt moves under one stance
 export const STRIDE = TRAVEL / ST;     // belt metres per cycle
 const KEYS = [[0, -15], [0.09, 0], [0.33, 0], [0.42, 7], [0.52, 25], [0.62, 50], [0.70, 46], [0.80, 18], [0.90, -9], [1, -15]];
 
-function pitch(p) {                    // monotone cubic through KEYS, degrees; + = heel up
+function pitch(p, k = 1) { const a = pitch0(p); return a > 0 ? a * k : a; }
+function pitch0(p) {                    // monotone cubic through KEYS, degrees; + = heel up
   let i = 0; while (i < KEYS.length - 2 && p > KEYS[i + 1][0]) i++;
   const s = (a, b) => (KEYS[b][1] - KEYS[a][1]) / (KEYS[b][0] - KEYS[a][0]);
   const tan = (k) => { if (k === 0 || k === KEYS.length - 1) return -60; const a = s(k - 1, k), b = s(k, k + 1); return a * b <= 0 ? 0 : 2 * a * b / (a + b); };
@@ -15,8 +16,8 @@ function pitch(p) {                    // monotone cubic through KEYS, degrees; 
   return (2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * h * tan(i) + (-2 * t3 + 3 * t2) * y1 + (t3 - t2) * h * tan(i + 1);
 }
 
-export function shoeBend(p, max) {      // toe-break angle, radians
-  const up = Math.max(0, pitch(p)); const b = max * (1 - Math.exp(-up / max));
+export function shoeBend(p, max, k) {      // toe-break angle, radians
+  const up = Math.max(0, pitch(p, k)); const b = max * (1 - Math.exp(-up / max));
   return D * b * (1 - smoothstep(p, 0.60, 0.74));
 }
 
@@ -37,7 +38,7 @@ export const heelLoad = (p) => load(p) * (1 - smoothstep(p, 0.33, 0.45));
 
 const tmp = new Vector3();
 function rootAt(p, geo, bendMax) {      // forefoot frame -> [y, z, pitch] in stance
-  const th = pitch(p) * D, b = shoeBend(p, bendMax), r = th - b;
+  const th = pitch(p, geo.k) * D, b = shoeBend(p, bendMax, geo.k), r = th - b;
   const zBelt = TRAVEL * 0.46 - TRAVEL * (p / ST);
   const pz = r < 0 ? geo.zb + 0.012 : geo.zPivot;           // heel edge at strike, toe tread at push-off
   // rotation about X by +r lifts the rear (-Z)
@@ -52,7 +53,7 @@ export function rootPose(p, geo, bendMax, out) {
     const t = (p - ST) / (1 - ST), a = rootAt(ST, geo, bendMax), e = rootAt(0, geo, bendMax);
     const h = 1e-3, v0 = rootAt(ST - h, geo, bendMax), v1 = rootAt(h, geo, bendMax), k = 1 - ST;
     const t2 = t * t, t3 = t2 * t, H = (i) => (2 * t3 - 3 * t2 + 1) * a[i] + (t3 - 2 * t2 + t) * k * (a[i] - v0[i]) / h + (3 * t2 - 2 * t3) * e[i] + (t3 - t2) * k * (v1[i] - e[i]) / h;
-    r = pitch(p) * D - shoeBend(p, bendMax); z = H(1);
+    r = pitch(p, geo.k) * D - shoeBend(p, bendMax, geo.k); z = H(1);
     // keep the lowest sole point clear of the floor instead of trusting the spline
     const lo = Math.max(geo.zt * Math.sin(r), geo.zb * Math.sin(r));
     y = lo + 0.030 * Math.sin(Math.PI * Math.pow(t, 0.85)) ** 1.5 + a[0] * 0;

@@ -103,7 +103,7 @@ const SOLE = { color: 'diffuseColor.rgb *= mix(.85, 1.1, vn(vRest*vec3(300.,1500
 const P = (o) => new MeshPhysicalMaterial(o);
 export const makeSkin = (U) => patch(P({ color: new Color().setRGB(0.80, 0.555, 0.46), roughness: 0.50, specularIntensity: 0.55, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new Color(0.9, 0.6, 0.5) }), U, { dyn: true, sss: [0.42, 0.16, 0.10], frag: SKIN, key: 'skin' });
 export const makeThick = (U, cuff) => patch(P({ color: new Color().setRGB(0.80, 0.79, 0.77), roughness: 0.95, specularIntensity: 0.25, sheen: 0.7, sheenRoughness: 0.65, sheenColor: new Color(0.5, 0.5, 0.52) }), U, { dyn: true, knit: true, sss: [0.18, 0.17, 0.16], frag: THICK, key: 'thick', uniforms: { uCuff: { value: cuff }, uDenier: { value: 0 } } });
-export const makeThin = (U, cuff) => patch(P({ color: new Color().setRGB(0.84, 0.84, 0.86), roughness: 0.42, specularIntensity: 0.5, sheen: 0.55, sheenRoughness: 0.35, sheenColor: new Color(0.65, 0.66, 0.72), transparent: true, depthWrite: true }), U, { dyn: true, knit: true, sss: [0.22, 0.18, 0.16], frag: THIN, key: 'thin', uniforms: { uCuff: { value: cuff }, uDenier: { value: 0.42 } } });
+export const makeThin = (U, cuff) => patch(P({ color: new Color().setRGB(0.84, 0.84, 0.86), roughness: 0.42, specularIntensity: 0.5, sheen: 0.55, sheenRoughness: 0.35, sheenColor: new Color(0.65, 0.66, 0.72), transparent: true, depthWrite: true }), U, { dyn: true, knit: true, sss: [0.22, 0.18, 0.16], frag: THIN, key: 'thin', uniforms: { uCuff: { value: cuff }, uDenier: { value: 0.35 } } });
 
 export function shoeMaterials(name, U) {
   const mj = name === 'maryjane';

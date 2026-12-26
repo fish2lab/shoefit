@@ -32,7 +32,7 @@ const legs = [new Leg(head, 1), new Leg(head, -1)]; for (const l of legs) scene.
 
 const CAMS = {   // [offset, target], tracked cameras ride on the near shoe
   side: [[1.30, 0.26, 0.34], [0, 0.130, 0.03]], heel: [[0.46, 0.13, -0.10], [0.012, 0.080, 0.055]],
-  buckle: [[0.40, 0.20, 0.17], [0.012, 0.085, 0.085]], top: [[0.17, 0.42, 0.40], [0, 0.07, 0.11]],
+  buckle: [[0.40, 0.20, 0.17], [0.012, 0.085, 0.085]], top: [[0.24, 0.24, 0.42], [0.004, 0.068, 0.105]],
 };
 const track = new THREE.Vector3(), now = new THREE.Vector3();
 const tracked = () => { const l = legs[0]; now.set(0.056, S.shoe === 'none' ? 0 : l.rootM.elements[13] * 0.7, l.zc); return S.cam === 'side' ? now.set(0, 0, 0) : now; };
@@ -63,10 +63,12 @@ function sim(dt) {
 function draw() { controls.update(); composer.render(); }
 rebuild(); legs.forEach((l, i) => l.pose((S.phase + i * 0.5) % 1, 1)); setCam(S.cam);
 
-let last = performance.now(), hud = 0;
+let last = performance.now(), hud = 0, lastAdapt = last + 2000;
 function frame(t) {
   requestAnimationFrame(frame); if (S.manual) return; const dt = Math.min(0.05, Math.max(0.001, (t - last) / 1000)); stat.ms += ((t - last) - stat.ms) * 0.05; last = t;
   if (S.playing) S.phase += dt * S.speed / 1.0;
+  // weaker GPUs: trade resolution for frame rate, never the other way round
+  if (t - lastAdapt > 1500) { lastAdapt = t; const pr = renderer.getPixelRatio(); if (stat.ms > 21 && pr > 1 && document.hasFocus()) { renderer.setPixelRatio(Math.max(1, pr - 0.25)); resize(); } }
   const c0 = performance.now(); sim(dt); draw(); stat.cpu += (performance.now() - c0 - stat.cpu) * 0.05;
   if (S.playing) $('#phase').value = S.phase % 1;
   if ((hud += dt) > 0.12) { hud = 0; const l = legs[0], s = l.strap; $('#gap').textContent = l.last ? (l.heelGap() * 1000).toFixed(1) + ' mm' : '–'; $('#tension').textContent = s ? Math.round(s.tension * 100) + ' %' : '–'; $('#buckle').textContent = s ? (s.travel() * 1000).toFixed(1) + ' mm' : '–'; $('#press').textContent = l.last ? ((l.sock || l.skin).maxPen * 1000).toFixed(1) + ' mm' : '–'; $('#fps').textContent = `${(1000 / stat.ms).toFixed(0)} fps / ${stat.cpu.toFixed(1)} ms`; }
@@ -76,6 +78,6 @@ requestAnimationFrame(frame);
 /** scripted capture: deterministic stepping, used by tools/shots.mjs */
 window.shoefit = { S, stat, legs, scene, camera, controls, renderer, setCam, rebuild,
   goto(o) { S.manual = true; const re = ('foot' in o && o.foot !== S.foot) || ('shoe' in o && o.shoe !== S.shoe); const target = o.phase ?? S.phase; Object.assign(S, o); S.playing = false; if (re) rebuild(); for (const l of legs) if (l.strap) l.strap.closed = !S.open; const n = o.warm ?? 40; for (let i = n; i >= 0; i--) { S.phase = target - i * 0.008; sim(1 / 60); } if (o.cam) setCam(o.cam); legs[1].group.visible = !o.solo; if (o.view) { track.set(0.056, 0, legs[0].zc); controls.target.set(...o.view.slice(3)).add(track); camera.position.set(...o.view.slice(0, 3)).add(track); } draw(); return this.read(); },
-  step(dp, dt) { S.phase += dp; sim(dt); draw(); },
+  step(dp, dt, show = true) { S.phase += dp; sim(dt); if (show) draw(); },
   read() { const l = legs[0], s = l.strap; return { gap: +(l.heelGap() * 1000).toFixed(2), tension: s ? +s.tension.toFixed(2) : null, strain: s?.strain, buckle: s ? +(s.travel() * 1000).toFixed(2) : null, press: +((l.sock || l.skin).maxPen * 1000).toFixed(2), at: (l.sock || l.skin).maxAt?.map((v) => Math.round(v * 1000)).join(), lobes: l.lobes?.map((q) => +(q.a * 1000).toFixed(2)), sim: +stat.sim.toFixed(2) }; } };
 document.body.dataset.ready = '1';
