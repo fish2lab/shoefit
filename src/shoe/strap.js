@@ -109,9 +109,6 @@ export class Strap {
       // a flat strap barely bends edgewise: it stays near the plane its two stitched ends define instead of creeping down the instep
       if (!this.closed) { for (let k = 1; k < n * 3; k += 3) if (x[k] < 0.002) x[k] = 0.002; }      // a loose strap ends up on the floor
       else for (let i = COLS * 2; i < n - COLS; i++) if (wt[i]) { const k = i * 3, d = 0.02 * ((x[k] - this.x00[k]) * A.x + (x[k + 1] - this.x00[k + 1]) * A.y + (x[k + 2] - this.x00[k + 2]) * A.z); x[k] -= A.x * d; x[k + 1] -= A.y * d; x[k + 2] -= A.z * d; }
-      // nor does it kink sideways: a strip is about (width / thickness)^2 = 40 times stiffer edgewise than flat. Without this it can catch beside the ankle bone and stay there
-      if (this.closed) { const off = this.off || (this.off = new Float32Array(ROWS)); for (let r = 0; r < ROWS; r++) { const k = (r * COLS + 1) * 3; off[r] = (x[k] - this.x00[k]) * A.x + (x[k + 1] - this.x00[k + 1]) * A.y + (x[k + 2] - this.x00[k + 2]) * A.z; }
-        for (let r = 2; r < ROWS - 1; r++) { const a = Math.max(0, r - 3), b = Math.min(ROWS - 1, r + 3), d = 0.5 * (off[a] + (off[b] - off[a]) * (r - a) / (b - a) - off[r]); for (let j = 0; j < COLS; j++) { const k = (r * COLS + j) * 3; if (!wt[r * COLS + j]) continue; x[k] += A.x * d; x[k + 1] += A.y * d; x[k + 2] += A.z * d; } } }
       // leather is far stiffer in torsion than a chain of points: each row lies flat on the surface under it
       for (let r = 2; r < ROWS - 1; r++) {
         const a = r * COLS * 3, b = a + 6, m = (r * COLS + 1) * 4; let nx = 0, ny = 0, nz = 0;

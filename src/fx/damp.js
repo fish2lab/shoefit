@@ -1,4 +1,4 @@
-import { Color, HalfFloatType, LinearFilter, RGBAFormat, RepeatWrapping, ShaderMaterial, Vector2, Vector3, WebGLRenderTarget } from 'three';
+import { Color, FloatType, LinearFilter, RGBAFormat, RepeatWrapping, ShaderMaterial, Vector2, Vector3, WebGLRenderTarget } from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { Underside, underGLSL } from './underside.js';
 /**
@@ -6,14 +6,15 @@ import { Underside, underGLSL } from './underside.js';
  *   red    water left by contact, micrometres. It passes over while the sole is down, and evaporates at a constant flux that is highest
  *          along the rim, so a print does not fade evenly: thin parts such as the arch go first and the outline shrinks inwards.
  *   green  condensation 0..1 from the warm air caught under the arch and around the edge; goes much faster
- * A damp skin leaves about 1 um, which still air takes near 0.08 um/s from: some ten seconds. These are estimates, not measurements.
+ * Kept in full floats: what dries in one short step is less than the smallest step of a half float.
+ * A damp skin leaves about 1 um, which still air takes near 0.1 um/s from: some ten seconds. These are estimates, not measurements.
  */
 const LENGTH = 2.4, WIDTH = 0.36, N = [2560, 384], VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
 /** um on offer per kind of sole */
 export const MOISTURE = { bare: 1.0, thin: 0.72, thick: 0.34, shoe: 0.26 };
 export class Damp {
-  constructor(renderer, { center = 0, dry = 0.080 } = {}) {
-    this.renderer = renderer; const make = () => { const t = new WebGLRenderTarget(...N, { type: HalfFloatType, format: RGBAFormat, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false }); t.texture.wrapS = RepeatWrapping; return t; };
+  constructor(renderer, { center = 0, dry = 0.115 } = {}) {
+    this.renderer = renderer; const make = () => { const t = new WebGLRenderTarget(...N, { type: FloatType, format: RGBAFormat, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false }); t.texture.wrapS = RepeatWrapping; return t; };
     this.under = new Underside(renderer, { length: LENGTH, width: WIDTH, center, size: N }); this.state = [make(), make()]; this.wets = [{ value: 0 }, { value: 0 }];
     this.uniforms = { tDamp: { value: this.state[0].texture }, uBelt: { value: 0 }, uSize: { value: new Vector3(LENGTH, WIDTH, center) } };
     this.pass = new FullScreenQuad(new ShaderMaterial({ depthTest: false, depthWrite: false, vertexShader: VERT, uniforms: { ...this.uniforms, tDamp: { value: null }, tSole: { value: this.under.target.texture }, uCell: { value: new Vector2(1 / N[0], 1 / N[1]) }, uDt: { value: 0 }, uDry: { value: dry } }, fragmentShader: /* glsl */`varying vec2 vUv; ${underGLSL} uniform sampler2D tDamp; uniform vec2 uCell; uniform float uDt, uDry;

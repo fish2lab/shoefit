@@ -14,7 +14,7 @@ export class Stand extends Stride {
   place() {
     const t = this.time; this.legs.forEach((l, i) => {
       const a = l.anchor; Object.assign(a, { x: l.side * this.x, z: -0.11, dx: 0, dz: 0, yaw: this.yaw0, turn: 0 }); l.now = FLAT;
-      for (const s of this.steps) { if (s.leg !== i || t < s.at) continue; const { dx = 0, dz = 0, turn = 0 } = s; if (t >= s.at + s.take) { a.x += dx; a.z += dz; a.yaw += turn; } else { Object.assign(a, { dx, dz, turn }); l.now = (FLAT + ease((t - s.at) / s.take)) % 1; } }
+      for (const s of this.steps) { if (s.leg !== i || t < s.at) continue; const { dx = 0, dz = 0, turn = 0 } = s; if (t >= s.at + s.take) { a.x += dx; a.z += dz; a.yaw += turn; } else { const p = FLAT + ease((t - s.at) / s.take); l.now = p % 1; if (p < 1) Object.assign(a, { dx, dz, turn }); else { a.x += dx; a.z += dz; a.yaw += turn; } } }      // once it has landed it is there
       l.sway = 0.011 * Math.sin(t / this.loop * 2 * Math.PI * 3 + i * 0.4) + 0.005 * Math.sin(t / this.loop * 2 * Math.PI * 7 + 1);
     });
   }

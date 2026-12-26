@@ -14,6 +14,12 @@
 
 移植代码见 [cloth.js](src/vendor/cloth.js)。三个示例中，前两个原本使用 WebGPU，现用 CPU 类型化数组，让弹簧和鞋腔接触共享同一帧的坐标。刚性扣、可打开连接、脚面接触、针织层法向位移限制和鞋腔仍是项目实现。没有运行上游 WebGPU 内核。
 
+瓷砖、镜子、湿痕和坐姿摆腿的代码由本项目编写，方法来自公开资料：
+
+- 棋盘格按像素足迹求平均，公式来自 Inigo Quilez 的文章 [filtering the checkerboard pattern](https://iquilezles.org/articles/checkerfiltering/)。文章页没有找到单独的许可说明。
+- 每块砖、每滴水的随机数用 Dave Hoskins 的 [Hash without Sine](https://www.shadertoy.com/view/4djSRW) 写法。没能从页面核实许可，公开发布前应确认或换掉。
+- 小腿和脚的质量、质心、回转半径按 David A. Winter《Biomechanics and Motor Control of Human Movement》的常用比例取约数，踝关节刚度和阻尼为估计值。
+
 ## 素材
 
 - Ian Mason, Sebastian Starke, Taku Komura. [100STYLE](https://www.ianxmason.com/100style/)，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。取 Neutral_FW，经 [rxr1/100style-glb](https://huggingface.co/datasets/rxr1/100style-glb) 的 GLB 转换版读取。改动：截取周期、取中位数、滤波、相位对齐到参考片，结果在 src/foot/gait_data.js。
