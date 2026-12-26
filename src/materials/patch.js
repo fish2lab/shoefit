@@ -1,0 +1,85 @@
+import { MeshPhysicalMaterial, MeshDepthMaterial, RGBADepthPacking, ShaderChunk, Color, Vector2, Vector4, DoubleSide } from 'three';
+
+/** uniforms shared by everything that lives in one shoe's rest space */
+export const footUniforms = () => ({ uCut: { value: 0 }, uBeta: { value: 0 }, uHinge: { value: new Vector2() }, uLobe: { value: [new Vector4(), new Vector4(), new Vector4()] }, uLobeA: { value: [0, 0, 0] }, uCrease: { value: 0 } });
+
+// ---------------------------------------------------------------- deformation shared by all layers of one shoe
+const VERT_PARS = /* glsl */`
+attribute float aS; uniform float uBeta; uniform vec2 uHinge; uniform vec4 uLobe[3]; uniform float uLobeA[3]; uniform float uCrease; uniform float uShoe;
+vec2 rot2(vec2 v, float a){ float c = cos(a), s = sin(a); return vec2(c*v.x - s*v.y, s*v.x + c*v.y); }
+void creaseH(vec3 p, out float h, out float dz){ h = 0.; dz = 0.; for (int i = 0; i < 3; i++){ float c = uHinge.y + .013 - .0085*float(i) + p.x*(i==1?-.10:.08), w = .0019; float e = (p.z - c)/w; float g = exp(-e*e)*(i==1?1.:.7); h -= g; dz += g*2.*e/w; } }
+vec3 toBend(vec3 p, vec3 n){
+  if (uShoe != 0.) {
+    vec3 d = normalize(vec3(p.x, p.y - uHinge.x - .012, 0.) + 1e-5);
+    for (int i = 0; i < 3; i++) { vec3 q = p - uLobe[i].xyz; p += d * uLobeA[i] * exp(-dot(q, q) / uLobe[i].w); }
+    float h, dz; creaseH(p, h, dz); float m = uCrease * smoothstep(uHinge.x + .012, uHinge.x + .026, p.y); p += d * h * m;
+  }
+  p.yz = rot2(p.yz - uHinge, uBeta * aS) + uHinge; return p; }
+vec3 toBendN(vec3 p, vec3 n){
+  if (uShoe != 0.) { float h, dz; creaseH(p, h, dz); n = normalize(n - sign(uShoe) * vec3(0., 0., dz * uCrease * smoothstep(uHinge.x + .012, uHinge.x + .026, p.y))); }
+  n.yz = rot2(n.yz, uBeta * aS); return n; }
+`;
+
+const FRAG_PARS = /* glsl */`
+uniform float uCut; varying float vSeat; varying vec3 vRest; varying vec3 vNr; varying float vPress; varying vec3 vKnit; varying vec2 vSeam;
+float h13(vec3 p){ p = fract(p*.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y)*p.z); }
+float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(mix(h13(i),h13(i+vec3(1,0,0)),f.x),mix(h13(i+vec3(0,1,0)),h13(i+vec3(1,1,0)),f.x),f.y),mix(mix(h13(i+vec3(0,0,1)),h13(i+vec3(1,0,1)),f.x),mix(h13(i+vec3(0,1,1)),h13(i+vec3(1,1,1)),f.x),f.y),f.z); }
+vec3 bumpN(vec3 P, vec3 N, float h){ vec3 sx = dFdx(P), sy = dFdy(P), r1 = cross(sy, N), r2 = cross(N, sx); float det = dot(sx, r1); vec3 g = sign(det)*(dFdx(h)*r1 + dFdy(h)*r2); return normalize(abs(det)*N - g); }
+/* tangent-space normal with explicit uv derivatives, after three.js getTangentFrame */
+vec3 mapN(vec3 P, vec3 N, vec2 dx, vec2 dy, vec2 m){
+  vec3 q0 = dFdx(P), q1 = dFdy(P), a = cross(q1, N), b = cross(N, q0);
+  vec3 t = a*dx.x + b*dy.x, u = a*dx.y + b*dy.y; float d = max(dot(t,t), dot(u,u)), s = d == 0. ? 0. : inversesqrt(d);
+  return normalize(N + (t*m.x + u*m.y)*s); }
+/* two planar projections of a map in shoe rest space: sides and top */
+vec4 planar(sampler2D t, float size){ float w = smoothstep(.35,.75,abs(vNr.x)); return mix(texture2D(t, vRest.xz/size), texture2D(t, vRest.zy/size), w); }
+vec3 planarN(sampler2D t, vec3 P, vec3 N, float size, float k){
+  float w = smoothstep(.35,.75,abs(vNr.x)); vec2 a = vRest.xz/size, b = vRest.zy/size;
+  vec2 ma = texture2D(t, a).xy*2.-1., mb = texture2D(t, b).xy*2.-1.;
+  return normalize(mix(mapN(P, N, dFdx(a), dFdy(a), ma*k), mapN(P, N, dFdx(b), dFdy(b), mb*k), w)); }
+`;
+
+const cutaway = (shoe) => (shoe ? `if(uCut>.5 && vRest.x > -.004 && vRest.z < .057 + .20*vRest.y ${shoe < 0 ? '&& vSeat < .62' : ''}) discard;\n` : '');
+
+/** opts: {shoe, dyn, knit, seam, band, frag:{pars,color,normal,rough,coat,end}, sss, uniforms, key} */
+export function patch(mat, U, o = {}) {
+  const shoe = { value: o.shoe || 0 };
+  mat.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, U, { uShoe: shoe }, o.uniforms || {});
+    const attr = (o.dyn ? 'attribute vec3 aRest; attribute float aPress;' : '') + (o.knit ? 'attribute vec3 aKnit;' : '') + (o.seam ? 'attribute vec2 aSeam;' : '');
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\n' + VERT_PARS + '\nvarying float vSeat; varying vec3 vRest; varying vec3 vNr; varying float vPress; varying vec3 vKnit; varying vec2 vSeam;' + attr)
+      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = toBendN(position, objectNormal);')
+      .replace('#include <begin_vertex>', `vec3 transformed = toBend(position, normal); vSeat = normal.y; vNr = normal; vRest = ${o.dyn ? 'aRest' : 'position'}; vPress = ${o.dyn ? 'aPress' : '0.'}; vKnit = ${o.knit ? 'aKnit' : 'vec3(0.)'}; vSeam = ${o.seam ? 'aSeam' : o.band ? 'uv' : 'vec2(0.)'};`);
+    const f = o.frag || {};
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\n' + FRAG_PARS + (f.pars || ''))
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + cutaway(o.shoe) + (f.color || ''))
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + (f.rough || ''))
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + (f.normal || ''))
+      .replace('#include <clearcoat_normal_fragment_maps>', '#include <clearcoat_normal_fragment_maps>\n' + (f.coat || ''))
+      // the image-based light knows nothing about the dark floor below
+      .replace('#include <opaque_fragment>', (f.end || '') + `\n{ vec3 wn = inverseTransformDirection(normal, viewMatrix); outgoingLight *= mix(${o.dyn ? '.66' : '.45'}, 1., smoothstep(-.95, ${o.dyn ? '.30' : '.0'}, wn.y)); }\n#include <opaque_fragment>`);
+    if (o.wax) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replaceAll(/RE_Direct\( directLight,[^;]*;/g, (m) => m +
+      ` { vec3 wd = reflect(-geometryViewDir, geometryNormal) - directLight.direction; reflectedLight.directSpecular += directLight.color*(${o.wax}*exp(-2.85*dot(wd, wd))*saturate(dot(geometryNormal, directLight.direction))); }`));
+    if (o.sss) s.fragmentShader = s.fragmentShader.replace('#include <lights_physical_pars_fragment>', ShaderChunk.lights_physical_pars_fragment.replace(
+      'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );',
+      // per-channel wrap = cheap pre-integrated scattering: red bleeds furthest past the terminator
+      `vec3 sw = vec3(${o.sss.join(',')}); vec3 wr = saturate((dot(geometryNormal, directLight.direction) + sw) / ((1. + sw)*(1. + sw))); reflectedLight.directDiffuse += wr * directLight.color * diffuseBRDF * (1.0 - F);`));
+  };
+  mat.customProgramCacheKey = () => (o.key || 'plain') + (o.shoe || 0);
+  return mat;
+}
+export function depthMaterial(U, shoe = 0) {
+  const m = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: DoubleSide });
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, U, { uShoe: { value: shoe } });
+    const vary = 'varying vec3 vRest; varying float vSeat;\n';
+    s.vertexShader = vary + s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_PARS)
+      .replace('#include <begin_vertex>', 'vRest = position; vSeat = normal.y; vec3 transformed = toBend(position, normal);');
+    s.fragmentShader = vary + 'uniform float uCut;\n' + s.fragmentShader.replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n' + cutaway(shoe));
+  };
+  m.customProgramCacheKey = () => 'depth' + shoe;
+  return m;
+}
+
+export const P = (o) => new MeshPhysicalMaterial(o), rgb = (r, g, b) => new Color().setRGB(r, g, b);

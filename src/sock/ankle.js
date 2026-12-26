@@ -1,4 +1,4 @@
-import { clothGrid, springForces } from './vendor/cloth.js';
+import { clothGrid, springForces } from '../vendor/cloth.js';
 
 // Only the ankle of the thick sock has spare material. Solve in the local
 // normal direction so global leg acceleration cannot pull yarn off the skin.

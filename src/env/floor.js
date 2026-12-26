@@ -34,5 +34,5 @@ export function makeFloor() {
     s.uniforms.uFoc = floor.foc;
   };
   refl.material = m;
-  const floor = { mesh: refl, foc: { value: 3 }, glow: uGlow }; return floor;
+  const floor = { mesh: refl, foc: { value: 3 }, glow: uGlow, dispose() { refl.dispose(); m.dispose(); refl.geometry.dispose(); } }; return floor;
 }

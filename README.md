@@ -48,7 +48,7 @@ ego-browser nodejs < tools/bench.js     # 耗时，单独跑
 重新烘焙需要 bpy、NumPy、SciPy、scikit-image：
 
 ```sh
-python tools/bake_gait.py Neutral_FW.glb src/gait_data.js
+python tools/bake_gait.py Neutral_FW.glb src/foot/gait_data.js
 python tools/dump_body.py <工作目录> human_base_meshes_bundle.blend
 ONLY=maryjane python tools/bake.py <工作目录> public/assets
 ```

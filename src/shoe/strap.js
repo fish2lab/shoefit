@@ -1,4 +1,4 @@
-import { clothGrid, project } from './vendor/cloth.js';
+import { clothGrid, project } from '../vendor/cloth.js';
 import { BufferGeometry, BufferAttribute, DynamicDrawUsage, Vector3 } from 'three';
 /**
  * Mary Jane strap: a narrow XPBD cloth strip + buckle rigid cluster.

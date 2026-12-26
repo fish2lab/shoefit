@@ -1,0 +1,46 @@
+import { SCENES } from '../scenes/index.js';
+import { SOCKS } from '../sock/index.js';
+import { SHOES } from '../shoe/index.js';
+
+const $ = (s) => document.querySelector(s);
+const COMBOS = Object.keys(SHOES).filter((k) => k !== 'none').flatMap((shoe) => ['thin', 'thick', 'bare'].map((foot) => ({ shoe, foot })));
+const buttons = (g, list) => g.replaceChildren(...list.map(([v, name]) => Object.assign(document.createElement('button'), { textContent: name, value: v })));
+
+/** Controls. Rows are filled from the scene, sock and shoe registries, so adding an entry there is enough to show it here. */
+export function makePanel({ S, set, scene, act, stat, stage }) {
+  buttons($('#scenes'), SCENES.map((s) => [s.id, s.name])); let shown = null;
+  for (const g of document.querySelectorAll('[data-group]')) g.onclick = (e) => { const v = e.target.value; if (v) set({ [g.dataset.group]: v }); };
+  for (const k of ['speed', 'slip', 'slack']) $('#' + k).oninput = (e) => { S[k] = +e.target.value; };
+  $('#phase').oninput = (e) => { S.phase = +e.target.value; S.playing = false; sync(); };
+  $('#play').onclick = () => { S.playing = !S.playing; sync(); };
+  $('#blur').onclick = () => { S.blur = !S.blur; sync(); };
+  $('#unbuckle').onclick = () => set({ open: !S.open });
+  const cycle = (d) => set(COMBOS[(COMBOS.findIndex((c) => c.shoe === S.shoe && c.foot === S.foot) + d + COMBOS.length) % COMBOS.length]);
+  $('#prev').onclick = () => cycle(-1); $('#next').onclick = () => cycle(1);
+  $('#toggle').onclick = () => { const hidden = document.body.classList.toggle('immersive'); $('#toggle').textContent = hidden ? '控制台' : '隐藏'; $('#toggle').setAttribute('aria-expanded', String(!hidden)); };
+  addEventListener('keydown', (e) => { if (e.target.tagName === 'INPUT') return; if (e.key === 'ArrowLeft' && !$('#prev').hidden) cycle(-1); else if (e.key === 'ArrowRight' && !$('#next').hidden) cycle(1); else if (e.key === ' ') { e.preventDefault(); $('#play').click(); } });
+
+  function sync() {
+    const d = scene(), has = (k) => d.panel.includes(k);
+    if (shown !== d) {
+      shown = d; document.body.dataset.scene = d.id; buttons($('[data-group=foot]'), Object.entries(SOCKS).map(([k, v]) => [k, v.name])); buttons($('[data-group=shoe]'), Object.entries(SHOES).filter(([k]) => k !== 'none' || has('shoe-off')).map(([k, v]) => [k, v.name])); buttons($('[data-group=cam]'), Object.entries(d.cams).map(([k, v]) => [k, v.name]));
+      for (const e of document.querySelectorAll('[data-in]')) e.hidden = !e.dataset.in.split(' ').some(has); for (const e of document.querySelectorAll('[data-out]')) e.hidden = e.dataset.out.split(' ').some(has); $('#blur').hidden = !!d.flat;
+    }
+    for (const g of document.querySelectorAll('[data-group]')) for (const b of g.children) b.classList.toggle('on', String(S[g.dataset.group]) === b.value);
+    $('#play').textContent = S.playing ? '暂停' : '播放'; $('#unbuckle').textContent = S.open ? '扣上搭扣' : '解开搭扣'; $('#unbuckle').disabled = $('#slack').disabled = !SHOES[S.shoe].strap; $('#slip').disabled = S.shoe === 'none';
+    $('#blur').textContent = `背景虚化 ${S.blur ? 'ON' : 'OFF'}`; $('#blur').classList.toggle('on', S.blur); $('#name').textContent = has('grid') ? '' : `${SOCKS[S.foot].name} · ${SHOES[S.shoe].name}`;
+  }
+  /** section through the near shoe: insole vs. underside of the foot, true scale */
+  function section(l, c = $('#section')) {
+    const g = c.getContext('2d'), W = c.width, H = c.height, k = W / 0.245, X = (z) => W - (z + 0.018) * k, Y = (y) => H * 0.90 - y * k; g.clearRect(0, 0, W, H); if (!l.last) return;
+    const s = l.section().filter((p) => p[0] > -0.012 && p[0] < 0.190), line = (j) => { g.beginPath(); s.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](X(p[0]), Y(p[j]))); };
+    g.beginPath(); s.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](X(p[0]), Y(p[1]))); [...s].reverse().forEach((p) => g.lineTo(X(p[0]), Y(Math.min(p[1], p[2])))); g.fillStyle = '#ffb45488'; g.fill();
+    g.lineWidth = W / 110; g.strokeStyle = '#8d94a3'; line(2); g.stroke(); g.strokeStyle = '#f3d9cc'; line(1); g.stroke();
+  }
+  function hud() {
+    if (S.playing) $('#phase').value = S.phase % 1; act().hud?.(); $('#fps').textContent = `${(1000 / stage.ms).toFixed(0)} fps / ${stat.cpu.toFixed(1)} ms`; if (scene().panel.includes('grid')) return;
+    const l = act().legs[0], s = l.strap, mm = (v) => (v * 1000).toFixed(1) + ' mm'; if ($('#more').open) section(l);
+    $('#gap').textContent = l.last ? mm(l.heelGap()) : '–'; $('#buckle').textContent = s ? mm(s.travel()) : '–'; $('#tension').textContent = s ? Math.round(s.tension * 100) + ' %' : '–'; $('#press').textContent = l.last ? mm(l.outer.maxPen) : '–';
+  }
+  return { sync, hud };
+}

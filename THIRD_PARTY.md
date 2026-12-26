@@ -15,7 +15,7 @@
 
 ## 素材
 
-- Ian Mason, Sebastian Starke, Taku Komura. [100STYLE](https://www.ianxmason.com/100style/)，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。取 Neutral_FW，经 [rxr1/100style-glb](https://huggingface.co/datasets/rxr1/100style-glb) 的 GLB 转换版读取。改动：截取周期、取中位数、滤波、相位对齐到参考片，结果在 src/gait_data.js。
+- Ian Mason, Sebastian Starke, Taku Komura. [100STYLE](https://www.ianxmason.com/100style/)，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。取 Neutral_FW，经 [rxr1/100style-glb](https://huggingface.co/datasets/rxr1/100style-glb) 的 GLB 转换版读取。改动：截取周期、取中位数、滤波、相位对齐到参考片，结果在 src/foot/gait_data.js。
 - [Blender Human Base Meshes v1.4.1](https://www.blender.org/download/demo-files/)，CC0。GEO-body_female_realistic 膝上以下部分，生成皮肤、袜壳和两款鞋楦。鞋的外壳、内衬、鞋底和扣件由项目生成，没有引入外部成鞋模型。
 - [Poly Haven](https://polyhaven.com) 贴图与模型，CC0：cotton_jersey、jersey_melange、crepe_satin、fabric_leather_01、fabric_leather_02、croissant。
 - 开发工具 Vite（MIT）、bpy（GPL，仅离线烘焙）、NumPy、SciPy、scikit-image（BSD 系列）。

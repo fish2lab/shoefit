@@ -1,0 +1,42 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
+import { N8AOPass } from 'n8ao';
+import { studioEnvironment, studioLights, makeProps } from '../env/studio.js';
+import { NO_REFLECT } from '../env/floor.js';
+import { LensPass } from './lens.js';
+import { installPCSS } from '../vendor/pcss.js';
+
+const FOV = 17.4;
+/** Renderer, lens and the dark studio every scene is shot in. Scenes add their own objects to `scene` and hand over a floor. */
+export class Stage {
+  constructor(canvas, shot) {
+    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: shot });
+    r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.toneMappingExposure = 1.0; r.shadowMap.enabled = true; r.shadowMap.type = THREE.BasicShadowMap; installPCSS(0.105, 3.5, 1.24);
+    const s = this.scene = new THREE.Scene(); s.background = new THREE.Color().setRGB(0.020, 0.0225, 0.025);
+    const camera = this.camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 14); camera.layers.enable(NO_REFLECT);
+    this.lights = studioLights(s);
+    const wall = this.wall = new THREE.Mesh(new THREE.PlaneGeometry(16, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.0235, 0.0262, 0.0275) })); wall.position.set(-1.52, 3, -0.55); wall.rotation.y = Math.PI / 2 - 0.19; wall.layers.set(NO_REFLECT); s.add(wall);
+    const composer = this.composer = new EffectComposer(r), ao = new N8AOPass(s, camera, 4, 4);
+    Object.assign(ao.configuration, { aoRadius: 0.035, distanceFalloff: 0.6, intensity: 2.4, halfRes: true, depthAwareUpsampling: true, gammaCorrection: false, transparencyAware: false }); ao.setQualityMode('Medium');
+    this.lens = new LensPass(() => ao.beautyRenderTarget.depthTexture, camera); for (const p of [ao, this.lens, new OutputPass(), new SMAAPass()]) composer.addPass(p);
+    s.environment = studioEnvironment(r); s.environmentIntensity = 0.62; this.ms = 16; this.last = performance.now(); this.lastAdapt = this.last + 2000;
+  }
+  async load() { this.props = await makeProps(); this.scene.add(this.props.group); }
+  /** what a scene may change about the room; everything it leaves out goes back to the default */
+  dress({ floor, props = false, tone = THREE.AgXToneMapping, wall = true, haze = 0.0042, vignette = 0.55 }) {
+    if (this.floor !== floor) { if (this.floor) this.scene.remove(this.floor.mesh); this.floor = floor; this.scene.add(floor.mesh); }
+    this.props.group.visible = props; this.wall.visible = wall; this.renderer.toneMapping = tone; const u = this.lens.material.uniforms; u.uHaze.value = haze; u.uVignette.value = vignette; this.resize();
+  }
+  resize() {
+    const w = innerWidth, h = innerHeight, { renderer: r, composer, camera } = this; r.setSize(w, h, false); composer.setPixelRatio(r.getPixelRatio()); composer.setSize(w, h);
+    camera.aspect = w / h; camera.fov = FOV * Math.max(1, 1.45 / camera.aspect); camera.updateProjectionMatrix(); if (this.floor) this.floor.foc.value = camera.projectionMatrix.elements[5] / 2;
+  }
+  /** weaker GPUs: trade resolution for frame rate, never the other way round */
+  adapt(t) {
+    this.ms += ((t - this.last) - this.ms) * 0.05; this.last = t; if (t - this.lastAdapt < 1500) return; this.lastAdapt = t; const pr = this.renderer.getPixelRatio();
+    if (this.ms > 21 && pr > 1 && document.hasFocus()) { this.renderer.setPixelRatio(Math.max(1, pr - 0.25)); this.resize(); }
+  }
+  draw(focus, blur) { const u = this.lens.material.uniforms; u.uMax.value = blur ? 0.017 : 0; u.uFocus.value = this.camera.position.distanceTo(focus); this.composer.render(); }
+}

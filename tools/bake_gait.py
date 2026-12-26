@@ -1,4 +1,4 @@
-"""100STYLE Neutral_FW (Ian Mason et al., CC BY 4.0) -> src/gait_data.js
+"""100STYLE Neutral_FW (Ian Mason et al., CC BY 4.0) -> src/foot/gait_data.js
 usage: python bake_gait.py Neutral_FW.glb out.js      (engine/ GLB from huggingface.co/datasets/rxr1/100style-glb)
 
 Straight, regular cycles are cut at foot plant, expressed along their own stride and median-averaged. The phase is then

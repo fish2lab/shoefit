@@ -1,23 +1,25 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>shoefit · 脚 / 袜 / 鞋贴合行走</title>
-<link rel="stylesheet" href="/src/style.css"></head>
+<link rel="stylesheet" href="/src/ui/style.css"></head>
 <body><canvas id="view"></canvas>
-<button id="prev" class="arrow" aria-label="上一组合"></button><button id="next" class="arrow" aria-label="下一组合"></button>
+<nav id="scenes" data-group="scene"></nav>
+<button id="prev" class="arrow" data-out="grid" aria-label="上一组合"></button><button id="next" class="arrow" data-out="grid" aria-label="下一组合"></button>
 <div id="name"></div><button id="toggle" aria-controls="panel" aria-expanded="true">隐藏</button>
 <aside id="panel">
   <button id="blur" class="on">背景虚化 ON</button>
-  <div class="row" data-group="foot"><button data-v="thin">薄白丝</button><button data-v="thick">厚白袜</button><button data-v="bare">裸足</button></div>
-  <div class="row" data-group="shoe"><button data-v="maryjane">玛丽珍</button><button data-v="loafer">乐福鞋</button><button data-v="none">脱鞋</button></div>
-  <div class="row" data-group="pair"><button data-v="one">单只</button><button data-v="both">双只</button></div>
-  <div class="row" data-group="cam"><button data-v="hero">行走</button><button data-v="heel">剖视</button><button data-v="buckle">搭扣</button><button data-v="top">鞋口</button></div>
-  <div class="row"><button id="play">暂停</button><button id="unbuckle">解开搭扣</button></div>
+  <div class="row" data-group="foot" data-out="grid"></div>
+  <div class="row" data-group="shoe" data-out="grid"></div>
+  <div class="row" data-group="pair" data-in="pair"><button value="one">单只</button><button value="both">双只</button></div>
+  <div class="row" data-group="cam"></div>
+  <div class="row"><button id="play">暂停</button><button id="unbuckle" data-out="grid">解开搭扣</button></div>
   <details id="more"><summary>细调与读数</summary>
     <label>步速<input id="speed" type="range" min="0" max="1.6" step="0.01" value="1"></label>
     <label>相位<input id="phase" type="range" min="0" max="1" step="0.001"></label>
     <label>跟抬起<input id="slip" type="range" min="0" max="2" step="0.01" value="1"></label>
-    <label>带子<input id="slack" type="range" min="-0.03" max="0.05" step="0.001" value="0"></label>
-    <canvas id="section" width="440" height="150"></canvas><small>鞋内剖面：灰是鞋垫，浅色是脚底，橙是间隙</small>
-    <dl><dt>跟离垫</dt><dd id="gap"></dd><dt>搭扣位移</dt><dd id="buckle"></dd><dt>带子张力</dt><dd id="tension"></dd><dt>最大压入</dt><dd id="press"></dd><dt>帧率 / CPU</dt><dd id="fps"></dd></dl>
+    <label data-out="grid">带子<input id="slack" type="range" min="-0.03" max="0.05" step="0.001" value="0"></label>
+    <canvas id="section" data-out="grid" width="440" height="150"></canvas><small data-out="grid">鞋内剖面：灰是鞋垫，浅色是脚底，橙是间隙</small>
+    <dl data-out="grid"><dt>跟离垫</dt><dd id="gap"></dd><dt>搭扣位移</dt><dd id="buckle"></dd><dt>带子张力</dt><dd id="tension"></dd><dt>最大压入</dt><dd id="press"></dd></dl>
+    <dl><dt>帧率 / CPU</dt><dd id="fps"></dd></dl>
   </details>
 </aside>
 <script>addEventListener("error",e=>window.__err=e.message+" "+e.filename+":"+e.lineno);addEventListener("unhandledrejection",e=>window.__err=String(e.reason?.stack||e.reason))</script>
