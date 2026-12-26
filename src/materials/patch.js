@@ -40,7 +40,7 @@ vec3 planarN(sampler2D t, vec3 P, vec3 N, float size, float k){
 
 const cutaway = (shoe) => (shoe ? `if(uCut>.5 && vRest.x > -.004 && vRest.z < .057 + .20*vRest.y ${shoe < 0 ? '&& vSeat < .62' : ''}) discard;\n` : '');
 
-/** opts: {shoe, dyn, knit, seam, band, vert:{pars,main}, frag:{pars,color,normal,rough,coat,phys,end}, sss, wax, uniforms, key} */
+/** opts: {shoe, dyn, knit, seam, band, back: metres the surface yields in depth to a sheer layer lying on it, vert:{pars,main}, frag:{pars,color,normal,rough,coat,phys,end}, sss, wax, uniforms, key} */
 export function patch(mat, U, o = {}) {
   const shoe = { value: o.shoe || 0 };
   mat.onBeforeCompile = (s) => {
@@ -50,6 +50,7 @@ export function patch(mat, U, o = {}) {
       .replace('#include <common>', '#include <common>\n' + VERT_PARS + '\nvarying float vSeat; varying vec3 vRest; varying vec3 vNr; varying float vPress; varying vec3 vKnit; varying vec2 vSeam;' + attr + (o.vert?.pars || ''))
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = toBendN(position, objectNormal);')
       .replace('#include <begin_vertex>', `vec3 transformed = toBend(position, normal); vSeat = normal.y; vNr = normal; vRest = ${o.dyn ? 'aRest' : 'position'}; vPress = ${o.dyn ? 'aPress' : '0.'}; vKnit = ${o.knit ? 'aKnit' : 'vec3(0.)'}; vSeam = ${o.seam ? 'aSeam' : o.band ? 'uv' : 'vec2(0.)'};` + (o.vert?.main || ''));
+    if (o.back) s.vertexShader = s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\n{ vec4 q = projectionMatrix*(mvPosition - vec4(0., 0., ${o.back.toFixed(5)}, 0.)); gl_Position.z = q.z/q.w*gl_Position.w; }`);
     const f = o.frag || {};
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FRAG_PARS + (f.pars || ''))

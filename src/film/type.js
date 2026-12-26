@@ -14,6 +14,6 @@ export class Type {
   }
   end(t) {
     const { w, h } = this, x = w / 2; this.put('shoefit', x, 0.475 * h, 0.125, LATIN, ramp(t, 3.15, 4.0), { align: 'center', space: 0.01 }); this.put('脚、袜、鞋，一步一步算出来', x, 0.560 * h, 0.030, SERIF, ramp(t, 3.6, 4.4) * 0.92, { align: 'center', space: 0.16 });
-    this.put('three.js　WebGL2　Gait: 100STYLE, Mason et al., CC BY 4.0', x, 0.935 * h, 0.0150, MONO, ramp(t, 4.1, 4.9) * 0.55, { align: 'center' });
+    this.put('three.js　WebGL2　Gait: 100STYLE, Mason et al., CC BY 4.0　Piano: Salamander Grand, Alexander Holm, CC BY 3.0', x, 0.935 * h, 0.0150, MONO, ramp(t, 4.1, 4.9) * 0.55, { align: 'center' });
   }
 }

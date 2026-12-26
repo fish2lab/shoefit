@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np, soundfile as sf
 from scipy.signal import butter, fftconvolve, sosfilt
 
-SR = 48000; film = json.loads(Path(sys.argv[1]).read_text()); B = film['beat']; N = int((film['seconds'] + 1) * SR); rng = np.random.default_rng(5)
+SR = 48000; film = json.loads(Path(sys.argv[1]).read_text()); B = film['beat']; AT = {q['id']: round(q['t'] / film['beat']) for q in film['shots']}; F, C, X, W, L, END = (*(AT[k] for k in ('foot', 'swap1', 'scan', 'splash', 'leave')), round(film['seconds'] / film['beat'])); N = int((film['seconds'] + 1) * SR); rng = np.random.default_rng(5)
 HOME = Path(sys.argv[3]) if len(sys.argv) > 3 else Path.home() / 'Downloads/salamander'
 band = lambda x, lo, hi, o=2: sosfilt(butter(o, [lo, hi], 'band', fs=SR, output='sos'), x)
 low = lambda x, f: sosfilt(butter(2, f, fs=SR, output='sos'), x)
@@ -55,35 +55,42 @@ play(8, 'Eb3 Bb3 G4', 3.4, 36, .04); play(10, 'F2 C3 A3 Eb4', 2.0, 40, .04)
 b = 12
 for n, d in THEME: play(b, n, d, 68 if n in ('F5', 'D5') else 63, release=.20); b += d
 for q, n in ((17, 'Bb2'), (21, 'F2')): play(q, n, 1.6, 34)
-# 23-34  second statement, in chords; the change of clothes
+# the foot without a shoe: the same tune an octave up over one held fifth, nothing underneath it moving
+pad('Bb2 F3', F * B - .1, 4.6, .030, 700); pad('Bb2 F3 D4', (F + 6) * B - .4, 4.6, .032, 900); b = F
+for n, d in THEME: play(b, n[:-1] + str(int(n[-1]) + 1), d, 44 if n in ('F5', 'D5') else 39, release=.40); b += d
+for q, n in ((0, 'Bb2 F3'), (4, 'Bb2 F3'), (6, 'Bb2 F3 D4'), (9, 'Eb3 Bb3')): play(F + q, n, 2.4, 33, .03, release=.5)
+play(F + 11, 'F2 C3 A3 Eb4', 1, 44, .03)
+# second statement, in chords; the change of clothes
 CH = [(0, 'G2 G3 Bb3 D4 G4'), (1, 'D2 A2 F3 A3 F4'), (2, 'G2 D3 G3 Bb3 D4 Bb4'), (3, 'F2 F3 A3 C4 F4 C5'), (3.5, 'A3 F4 F5'), (4, 'Bb1 Bb2 F3 Bb3 F4 D5'), (5, 'A1 A2 F3 C4 F4 C5'), (5.5, 'A3 F4 F5'), (6, 'Bb1 Bb2 F3 Bb3 F4 D5'), (7, 'G1 G2 D3 G3 D4 Bb4'), (8, 'F1 F2 C3 A3 F4 C5'), (9, 'C2 C3 G3 Bb3 E4 G4'), (10, 'F1 F2 C3 F3 A3 C4 F4')]
-for i, (q, c) in enumerate(CH): play(23 + q, c, (CH[i + 1][0] - q) if i + 1 < len(CH) else 1.0, 60 + q * 1.9, .004, release=.16)
-# 34-45  through the leather: no weight on anything
-pad('Eb2 Bb2 G3 D4', 34 * B - .1, 3.6, .036, 700); pad('C3 G3 Bb3 Eb4', 37.8 * B, 2.9, .034, 800); pad('F2 C3 G3 Bb3 Eb4', 40.7 * B, 3.6, .042, 1100)
-play(34, 'Eb2 Bb2', 4, 46); play(38, 'C2 G2', 3, 42); play(41, 'F1 F2', 4, 44)
+for i, (q, c) in enumerate(CH): play(C + q, c, (CH[i + 1][0] - q) if i + 1 < len(CH) else 1.0, 60 + q * 1.9, .004, release=.16)
+# through the leather: no weight on anything
+pad('Eb2 Bb2 G3 D4', X * B - .1, 3.6, .036, 700); pad('C3 G3 Bb3 Eb4', (X + 3.8) * B, 2.9, .034, 800); pad('F2 C3 G3 Bb3 Eb4', (X + 6.7) * B, 3.6, .042, 1100)
+play(X, 'Eb2 Bb2', 4, 46); play(X + 4, 'C2 G2', 3, 42); play(X + 7, 'F1 F2', 4, 44)
 ARP = ['Bb5 G5 D6 F6'.split(), 'Bb5 G5 Eb6 D6'.split(), 'C6 G5 Eb6 F6'.split()]
 for i in range(44):
-    q = i / 4; a = ARP[0 if q < 4 else 1 if q < 7 else 2]; bell(a[i % 4], (34 + q) * B, .030 * (.55 + .45 * (i % 4 == 0)) * (1 + .6 * (q > 7) * (q - 7) / 4), .5 * np.sin(i * 1.3))
-for i, (n, d) in enumerate([('G4', 1), ('F4', 1), ('Bb4', 1), ('C5', 1)]): play(41 + i, n, 1, 44 + 5 * i)
-for i in range(4): play(41 + i, 'F2 C3', .5, 36 + 6 * i, release=.12)
-# 45-56  water. The foot comes down on beat 46 and time stops; the tune comes back when time does
-pad('Eb2 Bb2 F3 G3 D4', 46 * B - .05, 4.4, .052, 620); play(46, 'Eb1 Eb2 Bb2', 5, 66)
-for n, q in (('D6', 46.6), ('Bb5', 47.2), ('G5', 47.9), ('F5', 48.7)): play(q, n, 3, 30)
-b = 50
+    q = i / 4; a = ARP[0 if q < 4 else 1 if q < 7 else 2]; bell(a[i % 4], (X + q) * B, .030 * (.55 + .45 * (i % 4 == 0)) * (1 + .6 * (q > 7) * (q - 7) / 4), .5 * np.sin(i * 1.3))
+for i, (n, d) in enumerate([('G4', 1), ('F4', 1), ('Bb4', 1), ('C5', 1)]): play(X + 7 + i, n, 1, 44 + 5 * i)
+for i in range(4): play(X + 7 + i, 'F2 C3', .5, 36 + 6 * i, release=.12)
+# water. The foot comes down one beat in and time stops; the tune comes back when time does
+pad('Eb2 Bb2 F3 G3 D4', (W + 1) * B - .05, 4.4, .052, 620); play(W + 1, 'Eb1 Eb2 Bb2', 5, 66)
+for n, q in (('D6', 1.6), ('Bb5', 2.2), ('G5', 2.9), ('F5', 3.7)): play(W + q, n, 3, 30)
+b = W + 5
 for (n, d), h in zip(THEME[6:], ('F2 C3 A3', '', 'Bb2 F3 Bb3', 'G2 D3 G3', 'Eb2 Bb2 G3', 'C3 G3 Bb3', 'F2 C3 A3')):
     play(b, n, d, 52, release=.35)
     if h: play(b, h, 1, 38, .02, release=.35)
     b += d
-# 56-65  it walks off; home
-for q, n, h in ((56, 'G4', 'Eb2 Bb2 G3'), (57, 'F4', 'D2 A2 F3'), (58, 'Bb4', 'G2 D3 Bb3')): play(q, n, 1, 46 - (q - 56) * 3, release=.5); play(q, h, 1, 34, .02, release=.5)
-play(59, 'Eb2 Bb2 G3 C4', 1.6, 32, .04, release=.7); play(59, 'C5', .5, 40); play(59.5, 'F5', 1, 42, release=.6)
-play(60.5, 'Bb1 F2 Bb2 D3 F3 C4 D5', 6, 38, .055, release=1.2); pad('Bb2 F3 C4 D4', 60.4 * B, 3.6, .030, 700)
+# it walks off; home
+for q, n, h in ((0, 'G4', 'Eb2 Bb2 G3'), (1, 'F4', 'D2 A2 F3'), (2, 'Bb4', 'G2 D3 Bb3')): play(L + q, n, 1, 46 - q * 3, release=.5); play(L + q, h, 1, 34, .02, release=.5)
+play(L + 3, 'Eb2 Bb2 G3 C4', 1.6, 32, .04, release=.7); play(L + 3, 'C5', .5, 40); play(L + 3.5, 'F5', 1, 42, release=.6)
+play(L + 4.5, 'Bb1 F2 Bb2 D3 F3 C4 D5', 6, 38, .055, release=1.2); pad('Bb2 F3 C4 D4', (L + 4.4) * B, 3.6, .030, 700)
 
 # ---- foley
 def modes(fs, taus, amps, d): tt = T(d); return sum(a * np.sin(2 * np.pi * f * tt) * np.exp(-tt / k) for f, k, a in zip(fs, taus, amps))
 def step(c):
     r = rng.uniform(.97, 1.03); loafer = c.get('shoe') == 'loafer'; d = .16; n = rng.standard_normal(int(d * SR)); tt = T(d)
-    if c['name'] == 'heel': x = modes(np.array([148, 392, 910, 1720]) * r * (.82 if loafer else 1), [.030, .018, .009, .005], [1, .75, .42, .22], d) + band(n, 900, 5200) * np.exp(-tt / .0028) * 1.3; g = .15
+    if c.get('shoe') == 'none':      # skin or knit on a hard floor: no knock, a low soft pat and a brush of air
+        x = modes(np.array([92, 171]) * r, [.034, .016], [1, .45], d) + band(n, 260, 1700) * np.exp(-tt / .012) * .40; g = .085 if c['name'] == 'heel' else .045
+    elif c['name'] == 'heel': x = modes(np.array([148, 392, 910, 1720]) * r * (.82 if loafer else 1), [.030, .018, .009, .005], [1, .75, .42, .22], d) + band(n, 900, 5200) * np.exp(-tt / .0028) * 1.3; g = .15
     else: x = modes(np.array([110, 260]) * r, [.026, .014], [1, .4], d) * .8 + band(n, 500, 2600) * np.exp(-np.abs(tt - .006) / .008) * .55; g = .055
     return x * np.minimum(1, tt / .0006), g
 def water(d, k, slow=1.0):                                 # a hiss of spray and a handful of closing bubbles
@@ -115,4 +122,4 @@ mix = dry * .62 + wet(dry, big) * .15 + hall * .8 + wet(hall, big) * .45 + 2.1 *
 end = int(film['seconds'] * SR); mix = mix[:end]; f = int(1.4 * SR); mix[-f:] *= (np.cos(np.linspace(0, np.pi, f)) * .5 + .5)[:, None]
 mix = sosfilt(butter(2, 28, 'high', fs=SR, output='sos'), mix, axis=0); k = .85 / np.abs(mix).max(); sf.write(sys.argv[2], np.tanh(mix * k * 1.35) / np.tanh(1.35) * .86, SR, subtype='PCM_24')
 rms = lambda x, a, b: 20 * np.log10(np.sqrt((x[int(a * B * SR):int(b * B * SR)] ** 2).mean()) + 1e-9)
-for nme, a, b_ in (('lamp', 0, 12), ('walk', 12, 23), ('clothes', 23, 34), ('leather', 34, 45), ('water', 45, 56), ('leave', 56, 65)): print(f'{nme:8s} mix {rms(mix * k, a, b_):6.1f}  piano {rms(dry[:end] * k * .62, a, b_):6.1f}  pad {rms(hall[:end] * k, a, b_):6.1f}  foley {rms(foley[:end] * k * 2.1, a, b_):6.1f}   peaks: piano {20 * np.log10(np.abs(dry[int(a * B * SR):int(b_ * B * SR)]).max() * k * .62):5.1f}, foley {20 * np.log10(np.abs(foley[int(a * B * SR):int(b_ * B * SR)]).max() * k * 2.1):5.1f}')
+for nme, a, b_ in (('lamp', 0, 12), ('walk', 12, F), ('foot', F, C), ('clothes', C, X), ('leather', X, W), ('water', W, L), ('leave', L, END)): print(f'{nme:8s} mix {rms(mix * k, a, b_):6.1f}  piano {rms(dry[:end] * k * .62, a, b_):6.1f}  pad {rms(hall[:end] * k, a, b_):6.1f}  foley {rms(foley[:end] * k * 2.1, a, b_):6.1f}   peaks: piano {20 * np.log10(np.abs(dry[int(a * B * SR):int(b_ * B * SR)]).max() * k * .62):5.1f}, foley {20 * np.log10(np.abs(foley[int(a * B * SR):int(b_ * B * SR)]).max() * k * 2.1):5.1f}')

@@ -40,7 +40,8 @@ const THIN = {
     float body = mix(1.10, .24, smoothstep(.050, .19, vRest.y)) + smoothstep(.205, .222, vRest.z)*.7 + exp(-dot(vRest.yz-vec2(.012,.006),vRest.yz-vec2(.012,.006))/.0006)*.35 + inCuff*1.6;
     float tau = uDenier*(body - .18*smoothstep(.0,.0025,vPress))*mix(1., mix(.40, 1.45, kgap), kfade);
     diffuseColor.a = 1. - exp(-tau/pow(nv, .85));
-    float glint = step(.90, h13(vec3(floor(ku*2.), floor(kr*2.), 3.)))*pow(1. - nv, 1.3)*kfade; outgoingLight += glint*vec3(.62,.62,.64); diffuseColor.a = max(diffuseColor.a, glint); }`,
+    float near = 1. - smoothstep(.04, .22, max(kfw*150., fwidth(kr)));      // close enough to see a stitch: the sparkle lies along its yarn instead of filling the cell
+    float glint = step(.90, h13(vec3(floor(ku*2.), floor(kr*2.), 3.)))*pow(1. - nv, 1.3)*kfade*mix(1., .45*pow(clamp(kh/1.15, 0., 1.), 4.), near); outgoingLight += glint*vec3(.62,.62,.64); diffuseColor.a = max(diffuseColor.a, glint); }`,
 };
 
 export const makeThick = (U, cuff) => patch(P({ color: rgb(0.80, 0.79, 0.785), roughness: 0.95, specularIntensity: 0.25, sheen: 0.6, sheenRoughness: 0.65, sheenColor: rgb(0.45, 0.45, 0.48) }), U, { dyn: true, knit: true, sss: [0.20, 0.18, 0.17], frag: THICK, key: 'thick', uniforms: { uCuff: { value: cuff }, uDenier: { value: 0 }, tNor: T.jersey_melange_nor_gl, tDet: T.jersey_melange_diff, tRgh: T.cotton_jersey_rough } });

@@ -14,4 +14,4 @@ const SKIN = {
   normal: 'normal = bumpN(-vViewPosition, normal, vn(vRest*900.)*.00005 + vn(vRest*2200.)*.000018);',
 };
 
-export const makeSkin = (U, veiled) => patch(P({ color: veiled ? rgb(0.72, 0.430, 0.365) : rgb(0.70, 0.435, 0.355), roughness: 0.50, specularIntensity: 0.5, sheen: 0.25, sheenRoughness: 0.5, sheenColor: rgb(0.9, 0.6, 0.5) }), U, { dyn: true, sss: veiled ? [0.30, 0.17, 0.13] : [0.40, 0.16, 0.10], frag: SKIN, key: 'skin' });
+export const makeSkin = (U, veiled, back = 0) => patch(P({ color: veiled ? rgb(0.72, 0.430, 0.365) : rgb(0.70, 0.435, 0.355), roughness: 0.50, specularIntensity: 0.5, sheen: 0.25, sheenRoughness: 0.5, sheenColor: rgb(0.9, 0.6, 0.5) }), U, { dyn: true, sss: veiled ? [0.30, 0.17, 0.13] : [0.40, 0.16, 0.10], frag: SKIN, back, key: back ? 'skin-back' : 'skin' });

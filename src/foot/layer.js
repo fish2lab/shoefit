@@ -40,6 +40,14 @@ export class Layer {
     const B = this.bind; this.o0 = new Float32Array(this.n); this.sole = new Float32Array(this.n);
     for (let i = 0; i < this.n; i++) { this.o0[i] = off(i); const y = B[i * 3 + 1], z = B[i * 3 + 2]; if (y < 0.024) this.sole[i] = (1 - y / 0.024) * (0.0008 * Math.exp(-(((z - 0.034) / 0.020) ** 2)) - 0.0050 * Math.exp(-(((z - 0.098) / 0.030) ** 2))); }
   }
+  /** pull the toes in wherever they would show through `outer`, a knit baked over the same foot: it cuts the corners at the tips and underneath */
+  tuck(outer, gap = 0.0006) {
+    const at = (L, i) => [0, 1, 2].map((k) => L.bind[i * 3 + k] + L.bn[i * 3 + k] * L.o0[i]), toes = (L) => [...Array(L.n).keys()].filter((i) => L.used[i] && L.bind[i * 3 + 2] > 0.14 && L.bind[i * 3 + 1] < 0.05), tip = (i) => this.bind[i * 3 + 2] > 0.205 || this.bind[i * 3 + 1] < 0.010, near = toes(outer).map((j) => [...at(outer, j), outer.bn[j * 3], outer.bn[j * 3 + 1], outer.bn[j * 3 + 2]]);
+    for (const i of toes(this).filter(tip)) for (let pass = 0; pass < 2; pass++) {
+      const [x, y, z] = at(this, i); let bd = 1e9, q; for (const o of near) { const d = (o[0] - x) ** 2 + (o[1] - y) ** 2 + (o[2] - z) ** 2; if (d < bd) { bd = d; q = o; } }
+      const over = (x - q[0]) * q[3] + (y - q[1]) * q[4] + (z - q[2]) * q[5] + gap, c = this.bn[i * 3] * q[3] + this.bn[i * 3 + 1] * q[4] + this.bn[i * 3 + 2] * q[5]; if (over > 0) this.o0[i] -= Math.min(0.004, over / Math.max(0.5, c)); else break;
+    }
+  }
   /**
    * bones: 4 row-major 3x4 matrices (thigh, shin, foot, toes)
    * o: {last, relax, clear, soft, heelLoad, flex, strap}

@@ -35,10 +35,10 @@ function still({ stage, head }, o) {
     leg.group.rotation.y = turn; leg.group.updateMatrixWorld(true);
   }, dispose() { leg.dispose(); leg.group.removeFromParent(); floor.dispose(); } };
 }
-/** the walk, and the same walk seen through the leather: layer 0 real, layer 1 clearance */
+/** the walk, and the same walk behind the scan plane: layer 0 as worn, layer 1 the clearance under the leather, or the same foot wearing `over` */
 function scan(ctx, o) {
   const w = scene(walk)(ctx, o), { S } = w, { look, show } = heatLook(0.30); show(o.heat || 'gap');
-  const ghosts = [1, -1].map((side) => { const l = new Leg(ctx.head, side); l.build(S.foot, S.shoe, look); ctx.stage.scene.add(l.group); return l; });
+  const ghosts = [1, -1].map((side) => { const l = new Leg(ctx.head, side); l.build(o.over || S.foot, S.shoe, o.over ? {} : look); ctx.stage.scene.add(l.group); return l; });
   const see = (real) => { w.legs.forEach((l) => { l.group.visible = real; }); ghosts.forEach((l) => { l.group.visible = !real; }); };
   return { ...w, layers: [() => see(true), () => see(false)], go(dp, dt) { w.go(dp, dt); ghosts.forEach((l, i) => l.update(wrap(S.phase + i * 0.5), dt, S)); }, dispose() { w.dispose(); for (const l of ghosts) { l.dispose(); l.group.removeFromParent(); } } };
 }

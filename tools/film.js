@@ -7,8 +7,9 @@ await Promise.all(pages.map(start)); const all = await pages[0].evaluate(() => f
 await Promise.all(pages.map(async (page) => {
   for (let s; (s = todo.shift());) {
     const want = A.pick ? A.pick.map((u) => Math.min(s.frames - 1, Math.floor(u * s.frames))) : [...Array(s.frames).keys()].slice(...(A.range || [])), name = (f) => (A.pick ? `${String(s.start).padStart(3, '0')}-${s.id}-${String(f).padStart(3, '0')}.jpg` : `${String(s.start * 21 + f).padStart(5, '0')}.jpg`), t1 = Date.now();
-    const left = want.filter((f) => A.pick || A.redo || !existsSync(`${A.out}/${name(f)}`)); if (!left.length) continue; await page.evaluate((id) => { film.open(id); }, s.id);
-    for (let i = 0; i < left.length; i += 6) for (const [f, u] of await page.evaluate(async ({ list, n }) => { const out = []; for (const f of list) { film.skip(f); film.frame(n); out.push([f, await film.grab()]); } return out; }, { list: left.slice(i, i + 6), n: A.n || 16 })) writeFileSync(`${A.out}/${name(f)}`, Buffer.from(u.split(',')[1], 'base64'));
+    const left = want.filter((f) => A.pick || A.redo || !existsSync(`${A.out}/${name(f)}`)); if (!left.length) continue; const k = (A.n || 16) * (A.w || 960) * (A.h || 540) * (A.dpr || 1) ** 2 > 4e7 ? 1 : 6;      /* a call may take 15 s at most */
+    try { await page.evaluate((id) => { film.open(id); }, s.id);
+    for (let i = 0; i < left.length; i += k) for (const [f, u] of await page.evaluate(async ({ list, n }) => { const out = []; for (const f of list) { film.skip(f); film.frame(n); out.push([f, await film.grab()]); } return out; }, { list: left.slice(i, i + k), n: A.n || 16 })) writeFileSync(`${A.out}/${name(f)}`, Buffer.from(u.split(',')[1], 'base64')); } catch (e) { s.tries = (s.tries || 0) + 1; log.push(`${s.id} failed (${s.tries}): ${String(e.message || e).slice(0, 80)}`); if (s.tries > 3) throw e; todo.unshift(s); await start(page); continue; }
     log.push(`${s.id} ${left.length}f ${((Date.now() - t1) / 1000).toFixed(1)}s`);
   }
 })); await Promise.all(pages.slice(1).map((p) => p.close())); console.log(log.join(' | '), '| total', ((Date.now() - t0) / 1000).toFixed(0) + ' s');

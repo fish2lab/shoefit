@@ -36,11 +36,11 @@ export class Leg {
     const add = (geom, mat, shoeSign = 0, cast = true) => { const o = new Mesh(geom, mat); o.frustumCulled = false; o.castShadow = cast; o.receiveShadow = true; o.customDepthMaterial = depthMaterial(U, shoeSign); this.root.add(o); return o; };
     // ---- skin and sock layers
     this.skin = null; this.sock = null; this.ankleCloth = null;
-    if (look.under || !S.mesh) { this.skin = new Layer(m.skin, head, S.skinAbove ? (p, i) => p[i + 1] > S.skinAbove : null, { rigidCalf: true, probe: look.probe && !S.mesh }); add(this.skin.geometry, look.skin(U, !!S.veil), 0, look.calf); this.skin.bakeOffsets(skinOffset(S, this.skin.bind)); }
+    if (look.under || !S.mesh) { this.skin = new Layer(m.skin, head, S.skinAbove ? (p, i) => p[i + 1] > S.skinAbove : null, { rigidCalf: true, probe: look.probe && !S.mesh }); add(this.skin.geometry, look.skin(U, !!S.veil, S.veil && !on ? 0.0015 : 0), 0, look.calf); this.skin.bakeOffsets(skinOffset(S, this.skin.bind, on)); }
     if (S.mesh) {
       const q = m[S.mesh]; this.sock = new Layer(q, head, null, { rigidCalf: !!S.rigidCalf, probe: look.probe }); const { bind, knit } = this.sock;
       const mesh = add(this.sock.geometry, look.sock(U, q.cuff, S), 0, look.calf); if (S.veil) mesh.renderOrder = 2;
-      this.sock.bakeOffsets(S.offset({ cols: q.cols, cuff: q.cuff, t: S.t, y: (i) => bind[i * 3 + 1], along: (i) => knit[i * 2 + 1] })); this.ankleCloth = S.cloth?.(this.sock, q.cols) || null;
+      this.sock.bakeOffsets(S.offset({ cols: q.cols, cuff: q.cuff, t: S.t, y: (i) => bind[i * 3 + 1], along: (i) => knit[i * 2 + 1] })); this.ankleCloth = S.cloth?.(this.sock, q.cols) || null; if (S.veil && !on) this.skin?.tuck(this.sock);
     }
     this.outer = this.sock || this.skin; this.under = this.sock ? this.skin : null;
     // ---- shoe

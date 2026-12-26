@@ -10,8 +10,8 @@ export const FPS = 30, BEAT = 0.7, CYCLE = 1.4;
 const track = (w, z = 0.12, k = 0.9) => w.shoe * k + z, X = 0.05;
 /** where a camera standing on the floor is, for a walker who has gone `belt` metres since it was put down */
 const onFloor = (w, z) => z - w.belt;
-const NAME = { maryjane: '玛丽珍', loafer: '乐福鞋', thin: '薄白丝', thick: '厚白袜' };
-const wear = (shoe, foot) => ({ shoe, foot }), worn = (shoe, foot) => [{ text: `${NAME[shoe]}　${NAME[foot]}`, x: 0.055, y: 0.915, size: 0.0265, in: -1 }];
+const NAME = { maryjane: '玛丽珍', loafer: '乐福鞋', thin: '薄白丝', thick: '厚白袜', bare: '裸足' };
+const wear = (shoe, foot) => ({ shoe, foot }), worn = (shoe, foot) => [{ text: `${NAME[shoe]}　${NAME[foot]}`, x: 0.055, y: 0.915, size: 0.0265, in: -1 }], only = (foot, at = -1) => [{ text: NAME[foot], x: 0.055, y: 0.915, size: 0.0265, in: at }];
 
 /** the orbit that runs through every change of clothes: the camera never stops, only the shoe does */
 const RING = (b, o) => (t, T, w) => { const s = b + t / BEAT; return pose({ az: -46 + s * 10.2, el: 9 + 5 * Math.sin(s * 0.55), ...o, d: o.d * Math.exp(-0.05 * t), at: [X + (o.x || 0), o.y, track(w, o.z ?? 0.12)] }); };
@@ -35,6 +35,16 @@ export const SHOTS = [
     cam: (t, T, w) => { const u = t / T, y = 0.040 + 0.02 * smoother(u); return { p: [lerp(0.20, 0.46, u), y, onFloor(w, 1.62)], at: [lerp(0.03, 0.05, u), lerp(0.105, 0.085, smoother(u * 1.6)), track(w, 0.13, 0.95)], fov: lerp(15, 28, smoother(u * 1.35)), ap: 7, roll: lerp(-1.2, 0.4, u) }; } },
   { id: 'beside', beats: 6, world: ['walk', wear('maryjane', 'thin')], light: () => DAY, type: worn('maryjane', 'thin'),
     cam: (t, T, w) => through([[0, { at: [X, 0.082, track(w)], az: 40, el: 7, d: 1.12, ap: 7 }], [1.9, { at: [X, 0.085, track(w)], az: 6, el: 10, d: 0.98, ap: 7 }], [T, { at: [X, 0.074, track(w, 0.055)], az: -44, el: 12, d: 0.62, ap: 6 }]], t) },
+
+  // ---- without the shoe: the foot itself, how it bends, and what the knit does to it
+  { id: 'foot', beats: 4, world: ['walk', wear('none', 'bare')], light: (t, T) => ({ ...DAY, turn: lerp(0.5, -0.2, t / T), fill: 1.8 }), type: only('bare'),
+    cam: (t, T, w) => through([[0, { at: [X, 0.078, track(w)], az: 48, el: 9, d: 1.02, ap: 7 }], [T, { at: [X, 0.066, track(w, 0.10)], az: -26, el: 11, d: 0.74, ap: 6 }]], t) },
+  { id: 'bend', beats: 2, world: ['walk', wear('none', 'bare')], phase: 13.28, rate: () => 0.32, light: (t, T) => ({ ...DAY, turn: lerp(0.9, 0.3, t / T), key: 1.3, fill: 1.4 }), type: only('bare'),
+    cam: (t, T, w) => mix({ at: [X, 0.058, track(w, 0.135, 1)], az: 24, el: 8, d: 0.60, ap: 4.5 }, { at: [X, 0.062, track(w, 0.135, 1)], az: 2, el: 11, d: 0.54, ap: 4.5 }, drift(t / T, 0.3)) },
+  { id: 'dress', beats: 3, world: ['scan', { ...wear('none', 'bare'), over: 'thin' }], phase: 14.06, rate: () => 0.33, wipe: (t, T) => lerp(0.34, -0.30, t / 1.75), cues: [[0.15, 'sweep', 1.2]], type: only('thin', 1.0), light: (t, T) => ({ ...DAY, turn: lerp(-0.2, 0.5, t / T), key: 1.3 }),
+    cam: (t, T, w) => mix({ at: [X, 0.080, track(w, 0.110, 1)], az: -14, el: 10, d: 0.78, ap: 5 }, { at: [X, 0.068, track(w, 0.128, 1)], az: 16, el: 14, d: 0.60, ap: 4.5 }, drift(t / T, 0.3)) },
+  { id: 'knit', beats: 3, world: ['walk', wear('none', 'thin')], phase: 16.16, rate: () => 0.16, type: only('thin'), light: (t, T) => ({ ...DAY, env: 0.42, turn: lerp(1.6, -0.3, t / T), key: 0.85, rim: 3.0, fill: 0.55 }),
+    cam: (t, T, w) => mix({ at: [X, 0.060, track(w, 0.118, 1)], az: 40, el: 30, d: 0.115, ap: 1.5 }, { at: [X, 0.078, track(w, 0.070, 1)], az: 4, el: 15, d: 0.34, ap: 3 }, smoother(t / T * 0.9 + 0.05)) },
 
   // ---- second statement: a change of clothes on the step
   { id: 'swap1', beats: 2, world: ['walk', wear('loafer', 'thick')], cam: RING(0, { d: 0.98, y: 0.090, ap: 7 }), type: worn('loafer', 'thick') },
