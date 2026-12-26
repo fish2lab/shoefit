@@ -23,7 +23,7 @@ await Promise.all(A.only === 'new' ? [
   stills(pages[0], {
     tile: [['hero', { ...MJ, phase: 1.45, warm: 110 }], ['print', { ...BARE, phase: 2.7, cam: 'print', warm: 220 }], ['graze', { ...BARE, phase: 3.2, cam: 'graze', warm: 42 }], ['sole', { ...MJ, move: 'walk', phase: 2.60, cam: 'sole', warm: 120 }], ['loafer', { move: 'walk', foot: 'thick', shoe: 'loafer', phase: 4.3, cam: 'hero', warm: 90 }]],
     seat: [['hero', { ...MJ, phase: 3.0, warm: 120 }], ['sole', { phase: 3.6, cam: 'sole', warm: 40 }], ['heel', { phase: 4.1, cam: 'heel', shoe: 'loafer', warm: 60 }], ['bare', { ...BARE, phase: 4.7, cam: 'front', warm: 60 }]],
-    mirror: [['hero', { ...MJ, phase: 1.62, warm: 100 }], ['glass', { phase: 1.75, cam: 'glass', warm: 10 }], ['bevel', { phase: 1.9, cam: 'bevel', warm: 12 }], ['sole', { phase: 6.75, cam: 'sole', warm: 90 }]],
+    mirror: [['hero', { ...MJ, phase: 1.62, warm: 100 }], ['glass', { phase: 1.75, cam: 'glass', warm: 10 }], ['bevel', { phase: 1.9, cam: 'bevel', warm: 12 }], ['sole', { phase: 1.66, cam: 'sole', warm: 70 }]],
   }),
   clip(pages[1], 'tile', 'n', 0, [[{ ...MJ, move: 'walk', phase: 0.9, warm: 84 }, 168], [{ ...BARE, move: 'stand', cam: 'print', phase: 0.75 }, 336]], 1),
   clip(pages[2], 'seat', 'n', 504, [[{ ...MJ, phase: 0.9, warm: 84 }, 252], [{ cam: 'sole' }, 168]], 1),

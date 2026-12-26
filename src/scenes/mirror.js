@@ -5,7 +5,7 @@ import { withPrints } from './tile.js';
 const cams = {
   hero: { name: '镜前', from: [0.98, 0.26, 0.62], at: [-0.03, 0.105, -0.06] },
   glass: { name: '玻璃层', from: [0.36, 0.10, 0.34], at: [-0.12, 0.085, -0.36] },
-  sole: { name: '镜中足底', from: [0.40, 0.12, 0.74], at: [-0.10, 0.090, -0.26] },
+  sole: { name: '镜中足底', from: [0.30, 0.05, 0.24], at: [-0.13, 0.085, -0.37] },
   bevel: { name: '磨边', from: [0.34, 0.15, 0.30], at: [0.13, 0.055, -0.62] },
 };
 /** Trying shoes on in front of a shop mirror: weight on one foot, the other lifted, turned and set down again. */
