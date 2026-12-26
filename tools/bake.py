@@ -83,8 +83,8 @@ class Grid:
         s.ax = [s.lo[i] + h * np.arange(s.n[i]) for i in range(3)]
         s.p = np.stack(np.meshgrid(*s.ax, indexing='ij'), -1)
     def samp(s, F, p, order=1): return map_coordinates(F, ((p - s.lo) / s.h).T, order=order, mode='nearest')
-    def grad(s, F, p, e=.0012):
-        g = np.stack([s.samp(F, p + d) - s.samp(F, p - d) for d in np.eye(3) * e], 1); return norm(g)
+    def grad(s, F, p, e=.0012, order=1):
+        g = np.stack([s.samp(F, p + d, order) - s.samp(F, p - d, order) for d in np.eye(3) * e], 1); return norm(g)
     def iso(s, F, lv=0., step=1):
         v, f, _, _ = marching_cubes(F[::step, ::step, ::step], lv); v = v * s.h * step + s.lo
         n = s.grad(F, v); fn = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
@@ -255,9 +255,8 @@ def bake_shoe(name, h0, drop, hz, heel_z, ease, heel_taper, throat):
     vi, fi, _, _ = clip(vi, fi, topf(vi))
     vo, fo = compact(vo, fo); vi, fi = compact(vi, fi)
     rim = resample(loop, 360, True, 2.5); rn = G.grad(L, rim)
-    LS = gaussian_filter(L, 1.2)
-    upper = part(vo, fo, G.grad(LS, vo)); lining = part(vi, fi, -G.grad(LS, vi))
-    seat = np.abs(vi[:, 1] - np.interp(vi[:, 2], zs, I1)) < .0035
+    LS = gaussian_filter(L, 2.6)
+    upper = part(vo, fo, G.grad(LS, vo, .0025, 3)); lining = part(vi, fi, -G.grad(LS, vi, .0025, 3))
     binding = part(*tube(rim - rn * T * .5, rn, .0017))
     trims = [binding]
     # stitch line just below the topline
@@ -336,7 +335,6 @@ def bake_shoe(name, h0, drop, hz, heel_z, ease, heel_taper, throat):
     if vnormals(cv, cf)[-1, 1] > 0: cf = cf[:, ::-1]
     heel = merge([heel, part(cv, cf)])
     parts = dict(upper=upper, lining=lining, trim=None, sole=sole, heel=heel)
-    lining['seat'] = seat.astype(float)
     if name == 'loafer':
         # apron ridge: on-surface curve offset from the vamp crown, plus saddle strap with a slot
         lat = lambda q: q[:, 0] - np.interp(q[:, 2], st, xm)
@@ -368,7 +366,7 @@ def bake_shoe(name, h0, drop, hz, heel_z, ease, heel_taper, throat):
         cz = lambda q: np.abs(q[:, 2] - (sz0 + sz1) / 2 - .10 * np.abs(lat(q)) ** 1 * -1) - (sz1 - sz0) / 2 * (1 + .25 * np.clip(np.abs(lat(q)) / .035, 0, 1) ** 2)
         slot = lambda q: np.minimum(1, .0022 + .0022 * np.clip(1 - np.abs(lat(q)) / .012, -1, 1) - np.maximum(np.abs(q[:, 2] - (sz0 + sz1) / 2 + .0) , (np.abs(lat(q)) - .013)))
         v, f, lp = shell([lambda q: topf(q) + .0015, cz, slot, lambda q: np.interp(q[:, 2], zs, I1) + .004 - q[:, 1]], T + .0019, .0019)
-        parts['saddle'] = part(v, f, G.grad(LS, v)); ed = []
+        parts['saddle'] = part(v, f, G.grad(LS, v, .0025, 3)); ed = []
         for l, cl in lp:
             if len(l) > 12:
                 Q = resample(l, max(24, len(l) // 1), cl, 1.2); ed.append(part(*tube(Q - G.grad(L, Q) * .0009, G.grad(L, Q), .0011, cl)))
@@ -389,7 +387,7 @@ def put(a, t):
     a = np.ascontiguousarray(a, dtype=t); o = len(blob); blob.extend(a.tobytes()); blob.extend(b'\0' * (-len(blob) % 4)); return [o, a.size, t]
 def put_mesh(name, m):
     e = dict(pos=put(m['pos'], '<f4'), idx=put(m['idx'], '<u4'), nrm=put(m['nrm'], '<f4'))
-    for k in ('w', 'knit', 'seat'):
+    for k in ('w', 'knit'):
         if k in m: e[k] = put(m[k], '<f4')
     for k in ('rows', 'cols', 'cuff'):
         if k in m: e[k] = m[k]

@@ -4,7 +4,7 @@ import { PlaneGeometry, MeshStandardMaterial, Color } from 'three';
 export function makeFloor() {
   const refl = new Reflector(new PlaneGeometry(7, 7), { textureWidth: 1024, textureHeight: 768, clipBias: 0.0005, multisample: 0 });
   const u = refl.material.uniforms, uBelt = { value: 0 }; refl.rotation.x = -Math.PI / 2; refl.receiveShadow = true;
-  const m = new MeshStandardMaterial({ color: new Color().setRGB(0.026, 0.029, 0.036), roughness: 0.38, metalness: 0 });
+  const m = new MeshStandardMaterial({ color: new Color().setRGB(0.026, 0.029, 0.036), roughness: 0.85, metalness: 0, envMapIntensity: 0.3 });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, { tRefl: { value: refl.getRenderTarget().texture }, uTM: u.textureMatrix, uBelt });
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uTM; varying vec4 vR; varying vec2 vFl;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvR = uTM*vec4(position,1.); vFl = vec2(position.x, -position.y);');
@@ -16,7 +16,7 @@ export function makeFloor() {
       .replace('#include <opaque_fragment>', `
         { vec2 b = vR.xy/vR.w; float fres = pow(1. - max(dot(normal, normalize(vViewPosition)), 0.), 4.); vec3 acc = vec3(0.); float w = 0.; float j = hh(gl_FragCoord.xy)*6.2831;
           for (int i = 0; i < 20; i++){ float r = sqrt((float(i)+.5)/20.); float a = float(i)*2.39996 + j; acc += min(texture2D(tRefl, b + vec2(cos(a), sin(a)*1.5)*r*.0085).rgb, vec3(3.)); w += 1.; }
-          outgoingLight += acc/w * (.10 + .60*fres) * (1. - seam*.8); }
+          outgoingLight += acc/w * (.16 + .62*fres) * (1. - seam*.8); }
         #include <opaque_fragment>`);
   };
   refl.material = m;

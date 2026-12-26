@@ -1,7 +1,7 @@
 import { MeshPhysicalMaterial, MeshStandardMaterial, MeshDepthMaterial, RGBADepthPacking, ShaderChunk, Color, Vector2, Vector4, DoubleSide } from 'three';
 
 /** uniforms shared by everything that lives in one shoe's rest space */
-export const footUniforms = () => ({ uBeta: { value: 0 }, uHinge: { value: new Vector2() }, uLobe: { value: [new Vector4(), new Vector4(), new Vector4()] }, uLobeA: { value: [0, 0, 0] }, uCrease: { value: 0 } });
+export const footUniforms = () => ({ uBeta: { value: 0 }, uHinge: { value: new Vector2() }, uLobe: { value: [new Vector4(), new Vector4(), new Vector4()] }, uLobeA: { value: [0, 0, 0] }, uCrease: { value: 0 }, uCut: { value: 0 } });
 
 const VERT_PARS = /* glsl */`
 attribute float aS; uniform float uBeta; uniform vec2 uHinge; uniform vec4 uLobe[3]; uniform float uLobeA[3]; uniform float uCrease; uniform float uShoe;
@@ -28,18 +28,18 @@ vec3 bumpN(vec3 P, vec3 N, float h){ vec3 sx = dFdx(P), sy = dFdy(P), r1 = cross
 function patch(mat, U, o = {}) {
   const shoe = { value: o.shoe || 0 };
   mat.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, U, { uShoe: shoe }, o.uniforms || {});
+    Object.assign(s.uniforms, U, { uShoe: shoe }, o.uniforms || {}); if (!s.uniforms.uCut) s.uniforms.uCut = { value: 0 };
     s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\n' + VERT_PARS + '\nvarying vec3 vRest; varying float vPress; varying vec3 vKnit;' + (o.dyn ? 'attribute vec3 aRest; attribute float aPress;' : '') + (o.knit ? 'attribute vec3 aKnit;' : ''))
+      .replace('#include <common>', '#include <common>\n' + VERT_PARS + '\nvarying vec3 vRest; varying float vPress; varying vec3 vKnit;' + (o.dyn ? 'attribute vec3 aRest; attribute float aPress;' : '') + (o.knit ? 'attribute vec3 aKnit;' : '') + (o.seat ? 'attribute float aSeat;' : ''))
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = toBendN(position, objectNormal);')
-      .replace('#include <begin_vertex>', `vec3 transformed = toBend(position, normal); vRest = ${o.dyn ? 'aRest' : 'position'}; vPress = ${o.dyn ? 'aPress' : '0.'}; vKnit = ${o.knit ? 'aKnit' : 'vec3(0.)'};`);
+      .replace('#include <begin_vertex>', `vec3 transformed = toBend(position, normal); vRest = ${o.dyn ? 'aRest' : 'position'}; vPress = ${o.dyn ? 'aPress' : o.seat ? 'aSeat' : '0.'}; vKnit = ${o.knit ? 'aKnit' : 'vec3(0.)'};`);
     const f = o.frag || {};
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vRest; varying float vPress; varying vec3 vKnit;\n' + NOISE + (f.pars || ''))
-      .replace('#include <color_fragment>', '#include <color_fragment>\n' + (f.color || ''))
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRest; varying float vPress; varying vec3 vKnit; uniform float uCut;\n' + NOISE + (f.pars || ''))
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + (o.shoe ? `if (uCut > 0. && vRest.x > -.010 + 60.*max(0., vRest.z - .098)*max(0., vRest.z - .098) * 1. && vRest.z < .125 ${o.seat ? '&& vPress > .0030' : ''}) discard;\n` : '') + (f.color || ''))
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n' + (f.rough || ''))
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + (f.normal || ''))
-      .replace('#include <opaque_fragment>', (f.end || '') + '\n#include <opaque_fragment>');
+      .replace('#include <opaque_fragment>', (f.end || '') + `\n{ vec3 wn = inverseTransformDirection(normal, viewMatrix); outgoingLight *= mix(${o.dyn ? '.62' : '.16'}, 1., smoothstep(-.95, ${o.dyn ? '.35' : '.05'}, wn.y)); }   // the env map knows nothing about the dark floor below\n#include <opaque_fragment>`);
     if (o.sss) s.fragmentShader = s.fragmentShader.replace('#include <lights_physical_pars_fragment>', ShaderChunk.lights_physical_pars_fragment.replace(
       'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );',
       // per-channel wrap = cheap pre-integrated scattering: red bleeds furthest past the terminator
@@ -54,8 +54,8 @@ const SKIN = {
   color: /* glsl */`
   { vec3 r = vRest; float n = vn(r*55.)*.6 + vn(r*170.)*.4;
     float warm = smoothstep(.195,.235,r.z)*.75 + exp(-dot(r-vec3(0.,.02,-.004),r-vec3(0.,.02,-.004))/.0011)*.8 + exp(-pow((r.y-.082)/.02,2.))*smoothstep(.022,.040,abs(r.x+.008))*.55 + smoothstep(.40,.46,r.y)*.35 + exp(-pow((r.y-.004)/.010,2.))*.6;
-    vec3 c = diffuseColor.rgb * mix(.93, 1.05, n);
-    c = mix(c, c*vec3(1.0,.74,.70), clamp(warm*(.7+.6*n),0.,1.)*.62);
+    vec3 c = diffuseColor.rgb * mix(.86, 1.08, n);
+    c = mix(c, c*vec3(1.0,.74,.70), clamp(warm*(.7+.6*n),0.,1.)*.80);
     float pr = clamp(vPress/.0030, 0., 1.);
     c = mix(c, c*vec3(1.0,.70,.66), smoothstep(.02,.5,pr)*.55); c = mix(c, c*vec3(1.08,1.06,1.0), smoothstep(.55,1.,pr)*.6);
     float vein = smoothstep(.56,.5,abs(vn(vec3(r.x*70.,r.y*26.,r.z*26.)+vn(r*60.)*1.4)-.5)+.5)*smoothstep(.05,.08,r.y)*(1.-smoothstep(.12,.17,r.y)); c = mix(c, c*vec3(.90,.97,1.02), vein*.30);
@@ -73,7 +73,7 @@ const THICK = {
   pars: KNIT_PARS,
   color: /* glsl */`
   float ku = ang()*150., kr = vKnit.z/.00165, kgap; float inCuff = 1. - smoothstep(uCuff - .0015, uCuff + .0015, vKnit.z);
-  float kfade = 1. - smoothstep(.14, .38, max(fw()*150., fwidth(kr))); float kh = stitch(ku, kr, kgap);
+  float kfade = 1. - smoothstep(.075, .19, max(fw()*150., fwidth(kr))); float kh = stitch(ku, kr, kgap);
   float rib = .5 + .5*cos(ang()*6.2831853*50.); float rfade = 1. - smoothstep(.3, .9, fw()*50.); rib = mix(.5, smoothstep(.12, .75, rib), rfade);
   float welt = exp(-pow((vKnit.z - uCuff)/.0012, 2.));
   float ao = mix(.93, mix(.66, 1., kgap), kfade); ao *= mix(1., mix(.60, 1.02, rib), inCuff); ao *= 1. - .22*welt; ao *= 1. - .16*smoothstep(0., .003, vPress);
@@ -83,7 +83,7 @@ const THICK = {
 const THIN = {
   pars: KNIT_PARS,
   color: /* glsl */`
-  float ku = ang()*280., kr = vKnit.z/.00055, kgap; float kfade = 1. - smoothstep(.3, .9, max(fw()*280., fwidth(kr))); float kh = stitch(ku, kr, kgap);
+  float ku = ang()*280., kr = vKnit.z/.00055, kgap; float kfade = 1. - smoothstep(.08, .22, max(fw()*280., fwidth(kr))); float kh = stitch(ku, kr, kgap);
   float inCuff = 1. - smoothstep(uCuff - .001, uCuff + .001, vKnit.z);`,
   normal: 'normal = bumpN(-vViewPosition, normal, kh*.00006*kfade);',
   end: /* glsl */`
@@ -98,17 +98,17 @@ const LEATHER = {
   rough: 'roughnessFactor *= mix(.8, 1.25, vn(vRest*90.));',
 };
 const LINING = { color: 'diffuseColor.rgb *= mix(.86, 1.06, vn(vRest*vec3(900.,900.,300.)))*mix(.9,1.05,vn(vRest*60.));', normal: 'normal = bumpN(-vViewPosition, normal, vn(vRest*1100.)*.00005);' };
-const SOLE = { color: 'diffuseColor.rgb *= mix(.85, 1.1, vn(vRest*vec3(300.,1500.,300.)));', normal: 'normal = bumpN(-vViewPosition, normal, vn(vRest*700.)*.00006 + sin(vRest.y*3600.)*.00004*step(.4, abs(1.-abs(vRest.y*0.))));' };
+const SOLE = { color: 'diffuseColor.rgb *= mix(.85, 1.1, vn(vRest*vec3(300.,1500.,300.)));', normal: 'normal = bumpN(-vViewPosition, normal, vn(vRest*700.)*.00006 + sin(vRest.y*2400.)*.000016);' };
 
 const P = (o) => new MeshPhysicalMaterial(o);
 export const makeSkin = (U) => patch(P({ color: new Color().setRGB(0.80, 0.555, 0.46), roughness: 0.50, specularIntensity: 0.55, sheen: 0.25, sheenRoughness: 0.5, sheenColor: new Color(0.9, 0.6, 0.5) }), U, { dyn: true, sss: [0.42, 0.16, 0.10], frag: SKIN, key: 'skin' });
 export const makeThick = (U, cuff) => patch(P({ color: new Color().setRGB(0.80, 0.79, 0.77), roughness: 0.95, specularIntensity: 0.25, sheen: 0.7, sheenRoughness: 0.65, sheenColor: new Color(0.5, 0.5, 0.52) }), U, { dyn: true, knit: true, sss: [0.18, 0.17, 0.16], frag: THICK, key: 'thick', uniforms: { uCuff: { value: cuff }, uDenier: { value: 0 } } });
-export const makeThin = (U, cuff) => patch(P({ color: new Color().setRGB(0.84, 0.84, 0.86), roughness: 0.42, specularIntensity: 0.5, sheen: 0.55, sheenRoughness: 0.35, sheenColor: new Color(0.65, 0.66, 0.72), transparent: true, depthWrite: true }), U, { dyn: true, knit: true, sss: [0.22, 0.18, 0.16], frag: THIN, key: 'thin', uniforms: { uCuff: { value: cuff }, uDenier: { value: 0.62 } } });
+export const makeThin = (U, cuff) => patch(P({ color: new Color().setRGB(0.84, 0.84, 0.86), roughness: 0.42, specularIntensity: 0.5, sheen: 0.55, sheenRoughness: 0.35, sheenColor: new Color(0.65, 0.66, 0.72), transparent: true, depthWrite: true }), U, { dyn: true, knit: true, sss: [0.22, 0.18, 0.16], frag: THIN, key: 'thin', uniforms: { uCuff: { value: cuff }, uDenier: { value: 0.42 } } });
 
 export function shoeMaterials(name, U) {
   const mj = name === 'maryjane';
-  const leather = () => patch(P(mj ? { color: 0x08080a, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.055, specularIntensity: 0.7 } : { color: new Color().setRGB(0.052, 0.016, 0.010), roughness: 0.36, clearcoat: 0.65, clearcoatRoughness: 0.17 }), U, { shoe: 1, frag: LEATHER, key: 'leather' + name, uniforms: { uGrain: { value: mj ? 0.35 : 1.0 } } });
-  const lining = patch(P({ color: mj ? new Color().setRGB(0.42, 0.31, 0.22) : new Color().setRGB(0.50, 0.35, 0.21), roughness: 0.72, side: DoubleSide }), U, { shoe: -1, frag: LINING, key: 'lining' });
+  const leather = () => patch(P(mj ? { color: 0x08080a, roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.11, specularIntensity: 0.7 } : { color: new Color().setRGB(0.052, 0.016, 0.010), roughness: 0.36, clearcoat: 0.65, clearcoatRoughness: 0.17 }), U, { shoe: 1, frag: LEATHER, key: 'leather' + name, uniforms: { uGrain: { value: mj ? 0.35 : 1.0 } } });
+  const lining = patch(P({ color: mj ? new Color().setRGB(0.42, 0.31, 0.22) : new Color().setRGB(0.50, 0.35, 0.21), roughness: 0.72, side: DoubleSide }), U, { shoe: -1, frag: LINING, key: 'lining', seat: true });
   const sole = patch(P({ color: mj ? 0x111114 : new Color().setRGB(0.030, 0.014, 0.010), roughness: 0.52, clearcoat: 0.15, clearcoatRoughness: 0.4 }), U, { frag: SOLE, key: 'sole' });
   const L = leather();
   return { upper: L, trim: L, saddle: L, lining, sole, heel: sole, strap: patch(L.clone(), U, { frag: LEATHER, key: 'strap', uniforms: { uGrain: { value: 0.4 } } }) };

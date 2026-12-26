@@ -24,6 +24,7 @@ export class Strap {
     const P = skinLayer.p, pts = [[A.clone().sub(C).dot(X), 0], [B.clone().sub(C).dot(X), 0]], q = V();
     for (let i = 0; i < P.length; i += 3) { if (!P[i] && !P[i + 1]) continue; q.set(P[i], P[i + 1], P[i + 2]).sub(C); const d = q.dot(Nn), h = q.dot(up); if (Math.abs(d) < 0.005 && h > 0 && h < 0.09 && Math.abs(q.dot(X)) < 0.06) pts.push([q.dot(X), h + HALF + 0.0004]); }
     for (const r of rim) { q.copy(r).sub(C); if (Math.abs(q.dot(Nn)) < 0.006 && q.dot(up) > 0) pts.push([q.dot(X) + Math.sign(q.dot(X)) * 0.0025, q.dot(up)]); }
+    const [xa, xb] = [pts[0][0], pts[1][0]]; for (let i = pts.length - 1; i > 1; i--) if (pts[i][0] <= xa + 0.0005 || pts[i][0] >= xb - 0.0005) pts.splice(i, 1);   // the path must start and end at the anchors
     pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]); const H = [];
     for (const p of pts) { while (H.length > 1) { const [a, b] = H.slice(-2); if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) >= 0) H.pop(); else break; } H.push(p); }
     const hull = H.map(([a, b]) => C.clone().addScaledVector(X, a).addScaledVector(up, b)); let L = 0; const cum = [0];
@@ -45,7 +46,7 @@ export class Strap {
     const inB = (r) => r >= iB - 1 && r <= iB + 1;
     for (let i = 0; i < ROWS; i++) for (let j = 0; j < COLS; j++) {
       const kind = i + 1 === iB - 1 ? 'link' : i >= iB + 1 ? 'tab' : inB(i) && inB(i + 1) ? 'rigid' : 'strap';
-      const comp = kind === 'tab' ? 5e-5 : 0;                            // the buckle tab is the elastic gore
+      const comp = kind === 'tab' ? 4e-3 : 0;                            // the buckle tab is the elastic gore
       if (i < ROWS - 1) add(id(i, j), id(i + 1, j), comp, kind);
       if (j < COLS - 1) add(id(i, j), id(i, j + 1), 0, inB(i) ? 'rigid' : 'w');
       if (i < ROWS - 1 && j < COLS - 1) { add(id(i, j), id(i + 1, j + 1), comp || 2e-6, kind); add(id(i, j + 1), id(i + 1, j), comp || 2e-6, kind); }
@@ -66,21 +67,23 @@ export class Strap {
     this.stat = Float32Array.from(s);
   }
   bucklePoint(o) { const k = (this.iB * COLS + 1) * 3; return o.set(this.x[k], this.x[k + 1], this.x[k + 2]); }
+  /** signed buckle travel along the strap, + = pulled up toward the instep */
+  travel() { const d = this.bucklePoint(V()).sub(this.rest); return -d.dot(this.pullDir); }
   reset() { this.x.set(this.x0); this.prev.set(this.x0); this.v.fill(0); }
 
   step(dt, grav) {
-    const { x, prev, v, wt, con, layer, cand, stat } = this, n = ROWS * COLS, P = layer.p, N = layer.nr;
+    const { x, prev, v, wt, con, layer, cand, stat } = this, n = ROWS * COLS, P = layer.p, N = layer.sn;
     // contact planes, once per frame
-    const pl = this.pl || (this.pl = new Float32Array(n * 4)); const soft = this.tension * this.indent;
+    // Foot and shoe each contribute their own plane: near the topline a particle touches both.
+    const pf = this.pf || (this.pf = new Float32Array(n * 4)), ps = this.ps || (this.ps = new Float32Array(n * 4)), soft = this.tension * this.indent, R2 = 0.012 ** 2;
     for (let i = 0; i < n; i++) {
-      const X = x[i * 3], Y = x[i * 3 + 1], Z = x[i * 3 + 2]; let bd = 1, b = -1;
+      const X = x[i * 3], Y = x[i * 3 + 1], Z = x[i * 3 + 2], m = i * 4; let bd = R2, b = -1; pf[m + 3] = ps[m + 3] = -1e3;
       for (let k = 0; k < cand.length; k++) { const q = cand[k] * 3, d = (P[q] - X) ** 2 + (P[q + 1] - Y) ** 2 + (P[q + 2] - Z) ** 2; if (d < bd) { bd = d; b = q; } }
-      let sb = -1; for (let k = 0; k < stat.length; k += 6) { const d = (stat[k] - X) ** 2 + (stat[k + 1] - Y) ** 2 + (stat[k + 2] - Z) ** 2; if (d < bd) { bd = d; sb = k; } }
-      if (sb >= 0) { pl[i * 4] = stat[sb + 3]; pl[i * 4 + 1] = stat[sb + 4]; pl[i * 4 + 2] = stat[sb + 5]; pl[i * 4 + 3] = stat[sb] * stat[sb + 3] + stat[sb + 1] * stat[sb + 4] + stat[sb + 2] * stat[sb + 5] + HALF; }
-      else if (b >= 0) { pl[i * 4] = N[b]; pl[i * 4 + 1] = N[b + 1]; pl[i * 4 + 2] = N[b + 2]; pl[i * 4 + 3] = P[b] * N[b] + P[b + 1] * N[b + 1] + P[b + 2] * N[b + 2] + HALF - soft; }
-      if (bd > 0.012 ** 2) pl[i * 4 + 3] = -1e3;                        // no nearby surface
+      if (b >= 0) { pf[m] = N[b]; pf[m + 1] = N[b + 1]; pf[m + 2] = N[b + 2]; pf[m + 3] = P[b] * N[b] + P[b + 1] * N[b + 1] + P[b + 2] * N[b + 2] + HALF - soft; }
+      bd = R2; b = -1; for (let k = 0; k < stat.length; k += 6) { const d = (stat[k] - X) ** 2 + (stat[k + 1] - Y) ** 2 + (stat[k + 2] - Z) ** 2; if (d < bd) { bd = d; b = k; } }
+      if (b >= 0) { ps[m] = stat[b + 3]; ps[m + 1] = stat[b + 4]; ps[m + 2] = stat[b + 5]; ps[m + 3] = stat[b] * stat[b + 3] + stat[b + 1] * stat[b + 4] + stat[b + 2] * stat[b + 5] + HALF; }
     }
-    const SUB = 10, h = dt / SUB, scale = 1 + this.slack; let ten = 0, tc = 0;
+    const SUB = 10, h = dt / SUB, scale = 1 + this.slack + (this.fit || 0); let ten = 0, tc = 0;
     for (let s = 0; s < SUB; s++) {
       for (let i = 0; i < n; i++) { if (!wt[i]) continue; const k = i * 3; v[k] += grav.x * h; v[k + 1] += grav.y * h; v[k + 2] += grav.z * h; for (let c = 0; c < 3; c++) { prev[k + c] = x[k + c]; x[k + c] += v[k + c] * h; } }
       for (let it = 0; it < 4; it++) {
@@ -92,22 +95,35 @@ export class Strap {
           x[a] += dx * wt[c.a]; x[a + 1] += dy * wt[c.a]; x[a + 2] += dz * wt[c.a]; x[b] -= dx * wt[c.b]; x[b + 1] -= dy * wt[c.b]; x[b + 2] -= dz * wt[c.b];
           if (s === SUB - 1 && it === 3 && c.k === 'tab') { ten += Math.max(0, C / c.l); tc++; }
         }
-        for (let i = 0; i < n; i++) { if (!wt[i]) continue; const k = i * 3, m = i * 4, d = x[k] * pl[m] + x[k + 1] * pl[m + 1] + x[k + 2] * pl[m + 2] - pl[m + 3]; if (d < 0) { x[k] -= pl[m] * d; x[k + 1] -= pl[m + 1] * d; x[k + 2] -= pl[m + 2] * d; } }
+        for (const pl of [ps, pf]) for (let i = 0; i < n; i++) {
+          if (!wt[i]) continue; const k = i * 3, m = i * 4, nx = pl[m], ny = pl[m + 1], nz = pl[m + 2], d = x[k] * nx + x[k + 1] * ny + x[k + 2] * nz - pl[m + 3]; if (d >= 0) continue;
+          x[k] -= nx * d; x[k + 1] -= ny * d; x[k + 2] -= nz * d; if (pl === ps) continue;
+          const tx = x[k] - prev[k], ty = x[k + 1] - prev[k + 1], tz = x[k + 2] - prev[k + 2], tn = tx * nx + ty * ny + tz * nz, mu = 0.012; x[k] -= mu * (tx - tn * nx); x[k + 1] -= mu * (ty - tn * ny); x[k + 2] -= mu * (tz - tn * nz);
+        }
       }
       const damp = Math.exp(-14 * h); for (let i = 0; i < n; i++) if (wt[i]) for (let c = 0; c < 3; c++) { const k = i * 3 + c; v[k] = (x[k] - prev[k]) / h * damp; }
     }
-    this.strain = tc ? ten / tc : 0; const target = this.closed ? Math.min(1, this.strain / 0.16) : 0; this.tension += (target - this.tension) * Math.min(1, dt * 18);
+    this.strain = tc ? ten / tc : 0; const target = this.closed ? Math.min(1, Math.max(0, this.strain - 0.03) / 0.20) : 0; this.tension += (target - this.tension) * Math.min(1, dt * 18);
+  }
+
+  /** take up slack like a wearer would: shorten the strip until the tab just starts to load in the neutral pose */
+  settle() {
+    const g = new Vector3(0, -9.8, 0); this.fit = 0;
+    for (let k = 0; k < 90; k++) { this.step(1 / 60, g); if (k > 15 && k < 75) this.fit += this.strain < 0.03 ? -0.0025 : this.strain > 0.05 ? 0.0015 : 0; }
+    const x = this.x; for (const c of this.con) if (c.k === 'tab') c.l = 0.965 * Math.hypot(x[c.a * 3] - x[c.b * 3], x[c.a * 3 + 1] - x[c.b * 3 + 1], x[c.a * 3 + 2] - x[c.b * 3 + 2]);
+    this.bucklePoint(this.rest); this.pullDir = this.frame(this.iB, {}).a.clone(); this.x0.set(this.x); this.v.fill(0);
   }
 
   /** press the strap footprint into a skin / sock surface; `under` = cloth between strap and this layer */
   dentLayer(layer, list, under, falloff, bulge) {
-    const { x, across: A } = this, P = layer.p, N = layer.nr, S = layer.press, last = this.closed ? ROWS : this.iB - 1;
+    const { x, across: A } = this, P = layer.p, N = layer.sn, S = layer.press, last = this.closed ? ROWS : this.iB - 1;
     for (let k = 0; k < list.length; k++) {
       const q = list[k] * 3, X = P[q], Y = P[q + 1], Z = P[q + 2]; let bd = 1, bi = 0;
       for (let i = 2; i < last; i++) { const m = (i * COLS + 1) * 3, d = (x[m] - X) ** 2 + (x[m + 1] - Y) ** 2 + (x[m + 2] - Z) ** 2; if (d < bd) { bd = d; bi = i; } }
+      if (bd > 0.010 ** 2) continue;
       const m = (bi * COLS + 1) * 3, dx = X - x[m], dy = Y - x[m + 1], dz = Z - x[m + 2], lat = Math.abs(dx * A.x + dy * A.y + dz * A.z), nx = N[q], ny = N[q + 1], nz = N[q + 2];
       const h = dx * nx + dy * ny + dz * nz + HALF + under + 0.0002; if (h <= -0.004 || lat > 0.03) continue; const e = Math.max(0, lat - WIDTH / 2);
-      const f = Math.exp(-((e / falloff) ** 2)), dep = Math.max(0, Math.min(h, 0.005)) * f, up = e > 0 ? bulge * this.tension * Math.exp(-(((e - falloff * 1.7) / falloff) ** 2)) : 0;
+      const c = this.last.rim(X, Y, Z), ct = Math.max(0, Math.min(1, (c - 0.001) / 0.007)), f = Math.exp(-((e / falloff) ** 2)) * ct * ct * (3 - 2 * ct), dep = Math.max(0, Math.min(h, 0.004)) * f, up = e > 0 ? bulge * this.tension * ct * Math.exp(-(((e - falloff * 1.7) / falloff) ** 2)) : 0;
       const t = up - dep; P[q] += nx * t; P[q + 1] += ny * t; P[q + 2] += nz * t; S[list[k]] = Math.max(S[list[k]], dep + 0.0012 * this.tension * f);
     }
   }
@@ -121,7 +137,7 @@ export class Strap {
     const f = []; for (let i = 0; i < ROWS; i++) f.push(this.frame(i, {})); for (let i = 1; i < ROWS; i++) if (f[i].n.dot(f[i - 1].n) < 0) f[i].n.negate();
     const iB = this.iB; this.main.set(f.slice(0, iB + 1), WIDTH, HALF, 0); this.tab.set(f.slice(iB), WIDTH * 0.92, HALF, 0);
     const F = f[iB], T = []; const e = f[ROWS - 1];
-    for (let k = 0; k < 8; k++) { const t = k / 7, r = Math.min(ROWS - 1, iB + t * 7), i = r | 0, a = f[i], b = f[Math.min(ROWS - 1, i + 1)], u = r - i; T.push({ p: a.p.clone().lerp(b.p, u).addScaledVector(a.n, 0.0019 + 0.0022 * t * t), a: a.a, c: a.c, n: a.n }); }
+    for (let k = 0; k < 8; k++) { const t = k / 7, r = Math.min(ROWS - 1, iB + t * 6), i = r | 0, a = f[i], b = f[Math.min(ROWS - 1, i + 1)], u = r - i; T.push({ p: a.p.clone().lerp(b.p, u).addScaledVector(a.n, 0.0019 + 0.0006 * t * t), a: a.a, c: a.c, n: a.n }); }
     this.tail.set(T, WIDTH, HALF * 0.9, 1);
     const X = F.c.clone(), Y = F.n, Z = V().crossVectors(X, Y); buckle.matrix.copy(new Matrix4().makeBasis(X, Y, Z)).setPosition(F.p.clone().addScaledVector(Y, 0.0012)); buckle.matrixWorldNeedsUpdate = true;
     this.bucklePos = F.p;
