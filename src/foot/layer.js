@@ -20,6 +20,8 @@ export class Layer {
     g.setAttribute('position', dyn(this.p, 3)); g.setAttribute('normal', dyn(this.nr, 3)); g.setAttribute('aPress', dyn(this.press, 1));
     g.setAttribute('aS', dyn(this.s, 1)); g.setAttribute('aRest', new BufferAttribute(pos, 3));
     if (knit) { const c = new Float32Array(n * 3); for (let i = 0; i < n; i++) { c[i * 3] = Math.cos(knit[i * 2]); c[i * 3 + 1] = Math.sin(knit[i * 2]); c[i * 3 + 2] = knit[i * 2 + 1]; } g.setAttribute('aKnit', new BufferAttribute(c, 3)); }
+    // opt.probe: per vertex [clearance to the shoe (+ gap, - squeezed), distance below the topline (< 0 covered)], metres
+    if (opt.probe) { this.fit = new Float32Array(n * 2); g.setAttribute('aFit', dyn(this.fit, 2)); }
     g.setIndex(new BufferAttribute(idx, 1));
     // the calf is nearly rigid: only triangles near the foot need their normals rebuilt (thick socks keep all, their cuff is a real step)
     this.calf = opt.rigidCalf ? 0.2 : 9; const lo = []; for (let i = 0; i < idx.length; i += 3) if (Math.min(pos[idx[i] * 3 + 1], pos[idx[i + 1] * 3 + 1], pos[idx[i + 2] * 3 + 1]) < this.calf) lo.push(idx[i], idx[i + 1], idx[i + 2]); this.nidx = Uint32Array.from(lo);
@@ -43,7 +45,7 @@ export class Layer {
    * o: {last, relax, clear, soft, heelLoad, flex, strap}
    */
   update(bones, o) {
-    const { n, bind: B, bn: N, w: W, p: P, press: S, s: BS, sn: SN, used, head } = this, mz = head.mtp[2], last = o.last, M = bones, O0 = this.o0, SO = this.sole, WR = o.wrinkle ? this.wr : null, wrk = o.wrinkle || 0, rlx = o.relax; let maxPen = 0;
+    const { n, bind: B, bn: N, w: W, p: P, press: S, s: BS, sn: SN, used, head } = this, mz = head.mtp[2], last = o.last, F = this.fit, M = bones, O0 = this.o0, SO = this.sole, WR = o.wrinkle ? this.wr : null, wrk = o.wrinkle || 0, rlx = o.relax; let maxPen = 0;
     const lobes = o.lobes; if (lobes) for (const l of lobes) { l.sum = 0; l.cnt = 0; }
     for (let i = 0; i < n; i++) {
       if (!used[i]) continue;
@@ -53,13 +55,13 @@ export class Layer {
       for (let k = 0; k < 4; k++) { const wt = W[b + k]; if (wt < 1e-4) continue; const m = M[k];
         X += wt * (m[0] * x + m[1] * y + m[2] * z + m[3]); Y += wt * (m[4] * x + m[5] * y + m[6] * z + m[7]); Z += wt * (m[8] * x + m[9] * y + m[10] * z + m[11]);
         U += wt * (m[0] * nx + m[1] * ny + m[2] * nz); V += wt * (m[4] * nx + m[5] * ny + m[6] * nz); Q += wt * (m[8] * nx + m[9] * ny + m[10] * nz); }
-      let pr = 0;
+      let pr = 0; if (F) { F[i * 2] = 0; F[i * 2 + 1] = 1; }
       if (last && Y < 0.17 && W[b + 2] + W[b + 3] > 0.01) {
         const c = last.rim(X, Y, Z);
         if (c < 0.026) {
           const d = last.sample(X, Y, Z), g = last.g; let lift = 0;
           if (lobes) for (const l of lobes) { const q = ((X - l.x) ** 2 + (Y - l.y) ** 2 + (Z - l.z) ** 2) / l.r2; if (q < 6) lift += l.a * Math.exp(-q); }
-          const edge = c / 0.0035, lim = lift - o.clear - o.dent * Math.exp(-edge * edge), pen = d - lim;
+          const edge = c / 0.0035, lim = lift - o.clear - o.dent * Math.exp(-edge * edge), pen = d - lim; if (F) { F[i * 2] = -pen; F[i * 2 + 1] = c; }
           if (pen > 0) {
             const inside = 1 - ss(-0.002, 0.024, c); const m = pen * inside; X -= g[0] * m; Y -= g[1] * m; Z -= g[2] * m;
             // pressure = stiffness x overlap (taken before the upper gives way); the insole is left out, it only stops the heel at zero
@@ -85,7 +87,7 @@ export class Layer {
       N[a] += x; N[a + 1] += y; N[a + 2] += z; N[b] += x; N[b + 1] += y; N[b + 2] += z; N[c] += x; N[c + 1] += y; N[c + 2] += z;
     }
     for (let i = 0; i < N.length; i += 3) { if (B[i + 1] >= calf) { N[i] = SN[i]; N[i + 1] = SN[i + 1]; N[i + 2] = SN[i + 2]; } const l = 1 / (Math.sqrt(N[i] * N[i] + N[i + 1] * N[i + 1] + N[i + 2] * N[i + 2]) || 1); N[i] *= l; N[i + 1] *= l; N[i + 2] *= l; }
-    const A = this.geometry.attributes; A.position.needsUpdate = A.normal.needsUpdate = A.aPress.needsUpdate = A.aS.needsUpdate = true;
+    const A = this.geometry.attributes; A.position.needsUpdate = A.normal.needsUpdate = A.aPress.needsUpdate = A.aS.needsUpdate = true; if (this.fit) A.aFit.needsUpdate = true;
   }
 }
 export { ss, POSE };

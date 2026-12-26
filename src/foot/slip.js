@@ -6,12 +6,10 @@ import { load, rootPose, shoePitch, PERIOD, STANCE } from './gait.js';
  *   closes: throat and counter pressing on the foot, strap tension, body weight on the heel
  *   holds:  Coulomb friction of the counter and quarters, so the path up differs from the path down
  * Contact moments are integrated over the real foot/sock mesh against the cavity SDF, tabulated over gait phase and lift. The strap is
- * stretched on both sides by the rise of the instep. The material constants are estimates shared by all combinations, not measurements.
+ * stretched on both sides by the rise of the instep. Shoe mass and sole stiffness come from SHOES. The material constants are estimates shared by all combinations, not measurements.
  */
 const MATERIAL = {
   body: 440,                                      // N, body weight
-  shoe: { maryjane: 0.19, loafer: 0.15 },         // kg behind the toe break
-  sole: { maryjane: 2.2, loafer: 3.0 },           // N m / rad, bending stiffness at the toe break
   tissue: 4.5e5,                                 // N / m^3, foot + upper in series
   strap: [2, 900],                                // N per unit strain and per strain cubed: elastic gore, soft first, then it locks
   settle: 0.06,                                   // m / s, how fast the foot drops into the shoe once the floor has stopped the shoe
@@ -44,9 +42,9 @@ export class HeelSlip {
   static demand = demand;
   /** probe(phase, lift) poses the leg and returns {moment, grip}: N m per unit tissue stiffness */
   constructor(key, geo, shoe, probe) {
-    this.shoe = shoe; this.back = geo.hz - geo.zb; let t = cache.get(key);
+    this.back = geo.hz - geo.zb; let t = cache.get(key);
     if (!t) {
-      t = { M: [], G: [], ...demand(geo, MATERIAL.shoe[shoe], MATERIAL.sole[shoe]) };
+      t = { M: [], G: [], ...demand(geo, shoe.mass, shoe.stiff) };
       for (let i = 0; i < NP; i++) for (let j = 0; j < NS; j++) { const q = probe(i / NP, j / (NS - 1) * SMAX); t.M.push(q.moment); t.G.push(q.grip); }
       cache.set(key, t);
     }
