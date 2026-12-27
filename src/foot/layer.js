@@ -1,3 +1,4 @@
+import { plantarShape } from './pads.js';
 import { BufferGeometry, BufferAttribute, DynamicDrawUsage } from 'three';
 const ss = (a, b, x) => { const t = x <= a ? 0 : x >= b ? 1 : (x - a) / (b - a); return t * t * (3 - 2 * t); };
 const POSE = { h: 0.0025 };
@@ -8,7 +9,10 @@ export const bendWeight = (z, mz) => 1 - ss(mz - 0.034, mz + 0.022, z);
 /** A deformable skin or sock surface: CPU skinning + pressure against the last, evaluated in shoe rest space. */
 export class Layer {
   constructor(mesh, head, filter, opt = {}) {
-    let { pos, idx, w, nrm, knit } = mesh; const n = pos.length / 3;
+    // Keep the material coordinates and offset directions from the bake.
+    // finish() rebuilds the rendered normals on the actual deformed surface.
+    let { idx, w, nrm, knit } = mesh;
+    const pos = plantarShape(mesh, head), n = pos.length / 3;
     if (filter) { const t = []; for (let i = 0; i < idx.length; i += 3) if (filter(pos, idx[i] * 3) && filter(pos, idx[i + 1] * 3) && filter(pos, idx[i + 2] * 3)) t.push(idx[i], idx[i + 1], idx[i + 2]); idx = Uint32Array.from(t); }
     this.n = n; this.bind = pos; this.bn = nrm; this.w = w; this.idx = idx; this.knit = knit; this.head = head;
     this.area = new Float32Array(n);       // m^2 per vertex, for contact forces
@@ -21,7 +25,7 @@ export class Layer {
     this.s = new Float32Array(n);
     const g = this.geometry = new BufferGeometry(); const dyn = (a, k) => new BufferAttribute(a, k).setUsage(DynamicDrawUsage);
     g.setAttribute('position', dyn(this.p, 3)); g.setAttribute('normal', dyn(this.nr, 3)); g.setAttribute('aPress', dyn(this.press, 1));
-    g.setAttribute('aS', dyn(this.s, 1)); g.setAttribute('aRest', new BufferAttribute(pos, 3));
+    g.setAttribute('aS', dyn(this.s, 1)); g.setAttribute('aRest', new BufferAttribute(mesh.pos, 3));
     if (knit) { const c = new Float32Array(n * 3); for (let i = 0; i < n; i++) { c[i * 3] = Math.cos(knit[i * 2]); c[i * 3 + 1] = Math.sin(knit[i * 2]); c[i * 3 + 2] = knit[i * 2 + 1]; } g.setAttribute('aKnit', new BufferAttribute(c, 3)); }
     if (mesh.thick) g.setAttribute('aThick', new BufferAttribute(mesh.thick, 1));      // flesh behind each point, metres
     // opt.probe: per vertex [clearance to the shoe (+ gap, - squeezed), distance below the topline (< 0 covered)], metres
@@ -90,6 +94,9 @@ export class Layer {
     const front = leg.rootM.elements, rear = leg.world.elements;
     const pitch = Math.atan2(-front[9],front[5]);
     const pivotY = front[13] + front[9]*mz;
+    // Even a compressed knit separates skin and floor. Projecting both
+    // triangulations onto the same plane creates hundreds of false crossings.
+    const floorY = this === leg.under ? leg.Sock.t * 0.5 : 0;
     for (let i = 0; i < this.n; i++) {
       const a = i*3;
       if (!used[i] || bind[a+1] > .043) continue;
@@ -102,7 +109,7 @@ export class Layer {
       p[a] += floor[a]*pressIn + floor[a+2]*heel;
       const arch = floor[a+1]*(.0018-.0033*weight);
       const dy = arch - .00115*pressIn*(1-b);
-      const depth = Math.max(0, -h-c*dy);
+      const depth = Math.max(0, floorY-h-c*dy);
       p[a+1] += dy + depth/c;
       press[i] = depth;
     }

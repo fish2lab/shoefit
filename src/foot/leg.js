@@ -125,7 +125,7 @@ export class Leg {
     if (lobes && dt > 0) { lobes.forEach((l, i) => { const want = l.toe ? Math.max(0, give(l) - l.rest) : give(l); l.a += (want - l.a) * Math.min(1, dt * 20); this.U.uLobeA.value[i] = l.a; }); this.topline.settle(Math.min(1, dt * 20)); }
     const base = { last, load: ld, spread: 0.0014, dent: 0.0002, topline: this.topline };
     this.outer.update(b, { ...base, lobes, tally: true, relax: this.relax, clear: 0.0003, wrinkle: this.Sock.wrinkle * Math.min(1, dorsi * 2.4) });
-    this.ankleCloth?.(dt); this.under?.update(b, { ...base, lobes: lobes?.map((l) => ({ ...l })), relax: this.relax, clear: 0.0007 });
+    this.ankleCloth?.(dt); this.under?.update(b, { ...base, lobes: lobes?.map((l) => ({ ...l })), relax: this.relax, clear: 0.0007 + (this.Sock.veil ? this.Sock.t : 0) });
     if (!last) {
       const weight = Math.max(0, w);
       this.outer.plant(this, weight, heel);
