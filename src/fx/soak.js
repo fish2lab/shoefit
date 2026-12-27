@@ -22,7 +22,7 @@ const target = (w, h, filter = LinearFilter) => { const t = new WebGLRenderTarge
 const COMMON = /* glsl */`precision highp float; uniform ivec2 uN; ivec2 wrap(ivec2 c){ return ivec2((c.x + uN.x)%uN.x, clamp(c.y, 0, uN.y - 1)); }`;
 
 const STEP = /* glsl */`${COMMON}
-  uniform sampler2D tState, tDrive, tCell, tSmooth; uniform float uDt, uHold, uRise, uK, uSuck, uDry, uInk, uMu, uGamma, uFirst; uniform vec4 uSpot[${SPOTS}]; uniform int uSpots;
+  uniform sampler2D tState, tDrive, tCell, tSmooth; uniform float uDt, uHold, uRise, uK, uSuck, uDry, uInk, uMu, uGamma; uniform vec4 uSpot[${SPOTS}]; uniform int uSpots;
   struct Cell { vec4 s; vec4 m; float P, fine; };                                // m: width and length in m, how well its yarn conducts
   float soft(ivec2 c){ return texelFetch(tSmooth, wrap(c), 0).r*1e-6; }
   Cell cell(ivec2 c){ ivec2 q = wrap(c); Cell k; k.s = texelFetch(tState, q, 0); k.m = texelFetch(tCell, q, 0); k.P = k.fine = 0.;
@@ -55,9 +55,6 @@ const STEP = /* glsl */`${COMMON}
     // the film goes into the knit through its thickness, w = suck sqrt(t), until that is full; what is squeezed out comes back
     float hold = uHold*min(dr.w, 1.), rate = uSuck*uSuck*uDt/(2.*max(s.g, 1.)), into = min(min(s.r, max(hold - s.g, 0.)), rate); if (s.g > hold) { float back = s.g - hold; s.r += back; s.g = hold; s.ba -= min(s.ba, vec2(back*uInk)); } s.r -= into; s.g += into; s.ba += into*uInk;
     float out_ = uDry*uDt; if (dr.w > 1.5) { s.g += min(rate, max(hold - s.g, 0.)); s.r = max(s.r, ${n1(DRAG)}); out_ = 0.; }      // under water: it drinks as fast as its thickness lets it
-    #ifndef FILM
-      out_ += uFirst*dr.z;                                                              // what the floor has just taken
-    #endif
     float off = min(s.r, out_); s.r -= off; s.g = max(0., s.g - (out_ - off));
     gl_FragColor = max(s, 0.); }`;
 
@@ -67,19 +64,19 @@ export class Soak {
     Object.assign(this, { renderer, cols, rows, step, longest: step, reach, film, clock: 0, spots: [], lapse: 1, ink: film ? 1 : 0 }); this.state = [target(cols, rows), target(cols, rows)]; this.drive = target(cols, rows, NearestFilter);
     const N = { value: new Vector2(cols, rows) }, pass = (uniforms, fragmentShader, defines = {}) => new FullScreenQuad(new ShaderMaterial({ depthTest: false, depthWrite: false, defines, vertexShader: VERT, fragmentShader, uniforms: { uN: N, ...uniforms } }));
     this.uniforms = { tSoak: { value: this.state[0].texture }, uSoak: { value: new Vector4(1, 1, 0, 0) }, uInked: { value: this.ink }, tWhere: { value: null }, uGrid: { value: new Vector2(1, 1) }, uWindow: { value: film ? 1 : 0 } };       // hold um, scatter left when wet, cols, rows: for the materials
-    this.main = pass({ tState: { value: null }, tDrive: { value: this.drive.texture }, tCell: { value: null }, tSmooth: { value: null }, uDt: { value: step }, uHold: { value: 1 }, uRise: { value: 1 }, uK: { value: 0 }, uSuck: { value: 0 }, uDry: { value: 0 }, uInk: { value: 1 }, uFirst: { value: 0 }, uMu: { value: INK.mu }, uGamma: { value: INK.gamma }, uSpot: { value: Array.from({ length: SPOTS }, () => new Vector4()) }, uSpots: { value: 0 } }, STEP, { COURSE: '.7', THICK, ...(film ? { FILM: 1 } : {}) });
+    this.main = pass({ tState: { value: null }, tDrive: { value: this.drive.texture }, tCell: { value: null }, tSmooth: { value: null }, uDt: { value: step }, uHold: { value: 1 }, uRise: { value: 1 }, uK: { value: 0 }, uSuck: { value: 0 }, uDry: { value: 0 }, uInk: { value: 1 }, uMu: { value: INK.mu }, uGamma: { value: INK.gamma }, uSpot: { value: Array.from({ length: SPOTS }, () => new Vector4()) }, uSpots: { value: 0 } }, STEP, { COURSE: '.7', THICK, ...(film ? { FILM: 1 } : {}) });
     // Surface tension acts at fourth order and would need steps of microseconds. The film it is read from is blurred just enough to stay stable where it is: sigma^4 = 1.1 gamma M(h) dt, about one cell,
     // half the length of the ridge it shapes (docs/DESIGN-liquid-2026-12-27.md, 1.3)
     if (film) { this.smooth = [target(cols, rows, NearestFilter), target(cols, rows, NearestFilter)]; this.blur = pass({ tState: { value: null }, tCell: { value: null }, uAxis: { value: new Vector2(1, 0) }, tFilm: { value: null }, uSigma: { value: 5e-4 } }, `${COMMON} uniform sampler2D tState, tCell, tFilm; uniform vec2 uAxis; uniform float uSigma; float film(ivec2 c){ return texelFetch(tFilm, wrap(c), 0).r; }
       void main(){ ivec2 c = ivec2(gl_FragCoord.xy), a = ivec2(uAxis); vec2 m = texelFetch(tCell, c, 0).xy; float d = dot(m, uAxis), h = max(film(c), max(max(film(c + ivec2(1, 0)), film(c - ivec2(1, 0))), max(film(c + ivec2(0, 1)), film(c - ivec2(0, 1))))), s = uSigma*pow(clamp(h*1e-6/THICK, .02, 1.), .75), k = .5*d*d/(s*s), sum = 0., n = 0.; for (int i = -4; i <= 4; i++) { float w = exp(-k*float(i*i)); sum += w*texelFetch(tState, wrap(c + a*i), 0).r; n += w; } gl_FragColor = vec4(sum/n, 0., 0., 1.); }`, { THICK }); }
     this.points = new ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: {}, vertexShader: bendGLSL + 'attribute vec2 aCell; attribute float aLoad; varying vec4 vAt; uniform vec2 uGrid; void main(){ vAt = vec4((modelMatrix*vec4(toBend(position, normal), 1.)).xyz, aLoad); gl_PointSize = 1.; gl_Position = vec4((aCell + .5)/uGrid*2. - 1., 0., 1.); }', fragmentShader: 'varying vec4 vAt; void main(){ gl_FragColor = vAt; }' });
-    this.lay = pass({ tWhere: { value: null }, tCell: { value: null }, tPond: { value: null }, tWave: { value: null }, tFloor: { value: null }, uBelt: { value: 0 }, uWater: { value: new Vector4(1, 1, 0, 0) }, uGrid: { value: new Vector2() }, uSquash: { value: new Vector3(9, 0, 1) } }, `${COMMON} uniform sampler2D tWhere, tCell, tPond, tWave, tFloor; uniform vec2 uGrid; uniform vec3 uSquash; uniform vec4 uWater; uniform float uBelt;
+    this.lay = pass({ tWhere: { value: null }, tCell: { value: null }, tPond: { value: null }, tWave: { value: null }, uBelt: { value: 0 }, uWater: { value: new Vector4(1, 1, 0, 0) }, uGrid: { value: new Vector2() }, uSquash: { value: new Vector3(9, 0, 1) } }, `${COMMON} uniform sampler2D tWhere, tCell, tPond, tWave; uniform vec2 uGrid; uniform vec3 uSquash; uniform vec4 uWater; uniform float uBelt;
       void main(){ vec2 n = vec2(uN), q = gl_FragCoord.xy/n, g = 1./uGrid, h = .5/n; vec2 m = texelFetch(tCell, ivec2(gl_FragCoord.xy), 0).xy*n; vec4 here = texture2D(tWhere, q);
         vec2 e = vec2(q.x + h.x, q.x), f = vec2(q.y, min(q.y + h.y, 1.)); float du = texture2D(tWhere, vec2(e.x + g.x, f.x)).y - texture2D(tWhere, vec2(e.x - g.x, f.x)).y, dv = texture2D(tWhere, vec2(q.x, f.y + g.y)).y - texture2D(tWhere, vec2(q.x, f.y - g.y)).y;
         vec3 a = texture2D(tWhere, q + vec2(g.x, 0.)).xyz - texture2D(tWhere, q - vec2(g.x, 0.)).xyz, b = texture2D(tWhere, q + vec2(0., g.y)).xyz - texture2D(tWhere, q - vec2(0., g.y)).xyz, k = cross(a, b);
         float p = max(here.w, 0.), left = clamp(uSquash.x - p*uSquash.y/(uSquash.z + p), 0., 1.), third = SIDE*k.y/max(length(k), 1e-12);      // left: pores under a load against what the free knit holds
         #ifdef WADES
-          vec2 f2 = vec2((here.z + uBelt)/uWater.x, (here.x - uWater.z)/uWater.y + .5); float d = texture2D(tPond, f2).r; if (d > .05 && here.y*1000. < d + texture2D(tWave, f2).r) left = 2.; third = here.y < .0014 ? texture2D(tFloor, f2).g : 0.;
+          vec2 f2 = vec2((here.z + uBelt)/uWater.x, (here.x - uWater.z)/uWater.y + .5); float d = texture2D(tPond, f2).r; if (d > .05 && here.y*1000. < d + texture2D(tWave, f2).r) left = 2.;
         #endif
         gl_FragColor = vec4(clamp(du/(2.*g.x*m.x), -1., 1.), clamp(dv/(2.*g.y*m.y), -1., 1.), third, left); }`, { SIDE: '1.' });
     this.scene = new Scene(); this.cam = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -112,7 +109,7 @@ export class Soak {
     this.uniforms.uSoak.value.set(K.hold * 1e6, knit ? (leg.Sock.veil ? 0.38 : 0.20) : 1, this.cols, this.rows); this.clear(); return this;
   }
   /** stands in this water: fx/water.js */
-  wade(water, belt) { const l = this.lay.material, u = l.uniforms, w = water.uniforms; if (!l.defines.WADES) { l.defines.WADES = 1; l.needsUpdate = true; } u.tPond.value = w.tPond.value; u.tWave.value = w.tWave.value; u.tFloor.value = w.tFilm.value; u.uBelt.value = belt; u.uWater.value.copy(w.uWater.value); }
+  wade(water, belt) { const l = this.lay.material, u = l.uniforms, w = water.uniforms; if (!l.defines.WADES) { l.defines.WADES = 1; l.needsUpdate = true; } u.tPond.value = w.tPond.value; u.tWave.value = w.tWave.value; u.uBelt.value = belt; u.uWater.value.copy(w.uWater.value); }
   /** for fx/underside.js: um a floor gets where it is touched: half the film, for that is how a film between two faces parts, and some of what is in the outer yarn */
   get offered() { return { uniforms: this.uniforms, glsl: 'precision highp sampler2D; ' + soakGLSL + ' float offered(){ vec4 l = soakAt(vec2(0.)); return .5*l.r + ' + n1(TOUCH) + '*min(l.g/uSoak.x, 1.)*min(uSoak.x, 40.); }', offer: 'offered()' }; }
   /** no leg: a plain strip of this knit, width x length m, going down with the given slope; the first rows stand in water if fed. For checking against the closed forms */
@@ -179,13 +176,11 @@ export class Soak {
       if (!s.queued) { s.begin += this.clock; s.end = (s.end ?? dt) + this.clock; s.queued = true; }
     }
     this.clock += this.film ? dt : Math.min(dt, 1 / 20);
-    let first = 1;
     while (this.clock + 1e-12 >= step) {
       this.clock = Math.max(0, this.clock - step);
       if (this.spots.length || u.uSpots.value) this.feed();
-      u.uFirst.value = first; first = 0; this.advance();
+      this.advance();
     }
-    this.moved = !first;
     this.uniforms.tSoak.value = state[0].texture; r.setRenderTarget(was); r.autoClear = ac;
   }
   /** steps without looking at the leg again */

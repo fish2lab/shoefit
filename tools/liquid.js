@@ -51,12 +51,54 @@ const PARTS = {
     const bins = [[0, 1], [1, 2], [2, 3], [3, 5], [5, 99]].map(([p, q]) => ({ mm: `${p}-${q}`, p, q, solved: 0, shader: 0, n: 0 })); let S = 0, T = 0, n = 0; const R = Math.ceil(0.006 / h); for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) if (m[y * nx + x]) { let far = 99; for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) { const X = x + i, Y = y + j; if (X >= 0 && Y >= 0 && X < nx && Y < ny && !m[Y * nx + X]) far = Math.min(far, Math.hypot(i, j)); } const f = 2 * (1 - c[y * nx + x]) * nz, g = gain(b2[y * nx + x]), mm = (far - 0.5) * h * 1000, b = bins.find((o) => mm >= o.p && mm < o.q); b.solved += f; b.shader += g; b.n++; S += f; T += g; n++; }
     return { cells: [nx, ny, nz], cm2: +(n * h * h * 1e4).toFixed(1), mean: { solved: +(S / n).toFixed(3), shader: +(T / n).toFixed(3), off: +((T / S - 1) * 100).toFixed(1) }, bins: bins.filter((b) => b.n).map((b) => ({ mm: b.mm, solved: +(b.solved / b.n).toFixed(2), shader: +(b.shader / b.n).toFixed(2) })) };
   },
+  // Frozen pose and no external sources or sinks. Move only the leg groups,
+  // so the initial contact and its debit cannot silently use different poses.
+  transfer: async (foot) => {
+    const d = shoefit, r = d.renderer, { Color, DataUtils } = d.THREE;
+    d.goto({ scene: 'wet', shoe: 'none', foot, wade: 'stand', phase: 0.1, warm: 1 });
+    const { water: w, soaks } = d.act, out = {}, dt = 1 / 60;
+    w.lapse = 0; w.drops.length = 0; w.pond.image.data.fill(0); w.pond.needsUpdate = true;
+    const total = () => soaks.reduce((v, s) => { const q = s.read(); return v + q.film + q.held; }, 0);
+    const film = () => {
+      const t = w.film[0], u = new Uint16Array(t.width * t.height * 4);
+      r.readRenderTargetPixels(t, 0, 0, t.width, t.height, u);
+      let ml = 0;
+      for (let i = 0; i < u.length; i += 4) ml += DataUtils.fromHalfFloat(u[i]);
+      return ml * (w.length / t.width) * (w.width / t.height);
+    };
+    const color = r.getClearColor(new Color()), alpha = r.getClearAlpha(), was = r.getRenderTarget();
+    const rest = d.legs.map((l) => l.group.position.clone());
+    for (const mode of ['still', 'slide', 'lift']) {
+      for (const t of w.film) w.clear(t);
+      for (const s of soaks) {
+        s.dry = 0; s.clear();
+        r.setRenderTarget(s.state[0]); r.setClearColor(new Color(20, 0, 0), 1); r.clear();
+        r.setRenderTarget(was); r.setClearColor(color, alpha);
+        s.uniforms.tSoak.value = s.state[0].texture;
+      }
+      const before = total();
+      for (let i = 0; i < 12; i++) {
+        d.legs.forEach((l, j) => {
+          l.group.position.copy(rest[j]);
+          if (mode === 'slide') l.group.position.z += i * 0.006;
+          if (mode === 'lift' && i > 0) l.group.position.y += 0.03;
+          l.group.updateMatrixWorld(true);
+          soaks[j].wade(w, 0); soaks[j].update(dt);
+        });
+        w.update(dt, 0);
+      }
+      const lost = before - total(), gained = film(), delta = gained - lost;
+      if (!(gained > 1e-6) || Math.abs(delta) > 0.01 * gained || !Number.isFinite(delta)) throw Error(`unbalanced transfer ${foot} ${mode} ${lost}/${gained}`);
+      out[mode] = { lost, gained, delta, offPct: gained > 1e-6 ? 100 * delta / gained : null };
+    }
+    return { [foot]: out };
+  },
   // a sock that walks out of a puddle: what it loses the stone has; how high the water climbs while it stands
   wade: async (foot) => {
     const d = shoefit, out = {}, h = d.THREE.DataUtils.fromHalfFloat; {
       d.goto({ scene: 'wet', shoe: 'none', foot, wade: 'stand', phase: 0, warm: 1 }); const w = d.act.water, go = (s) => { for (let i = Math.round(s * 60); i > 0; i--) d.step(1 / 60 / 1.4, 1 / 60, false); }, stone = () => { const t = w.film[0], u = new Uint16Array(t.width * t.height * 4); d.renderer.readRenderTargetPixels(t, 0, 0, t.width, t.height, u); let s = 0; for (let j = 0; j < t.height; j++) for (let i = 0; i < t.width; i++) { s += h(u[(j * t.width + i) * 4]); } return s * (w.length / t.width) * (w.width / t.height); }, held = () => d.act.soaks.map((k) => { const r = k.read(); return r.film + r.held; });
       go(13.5); const k = d.act.soaks[0], r = k.read(), o = d.legs[0].outer, T = o.geometry.attributes.aTube.array, a = k.sample(), v = new d.THREE.Vector3(); let top = 0; for (let i = 0; i < o.n; i++) { if (!o.used[i] || T[i * 3 + 2] < 0.01) continue; const c = Math.floor((((Math.atan2(T[i * 3 + 1], T[i * 3]) / 6.2831853) % 1) + 1) % 1 * k.cols), q = Math.min(k.rows - 1, Math.floor(T[i * 3 + 2] * k.rows)); if (a[(q * k.cols + c) * 4 + 1] > 0.2 * k.knit.hold * 1e6) top = Math.max(top, v.set(o.p[i * 3], o.p[i * 3 + 1], o.p[i * 3 + 2]).applyMatrix4(d.legs[0].root.matrixWorld).y * 1000); }
-      w.lapse = 0; d.act.soaks.forEach((s) => { s.dry = 0; }); go(17.1 - 13.5); w.pond.image.data.fill(0); w.pond.needsUpdate = true; go(0.1);      // from here on the stone has no water of its own
+      w.lapse = 0; d.act.soaks.forEach((s) => { s.dry = 0; }); go(17.1 - 13.5); w.pond.image.data.fill(0); w.pond.needsUpdate = true; w.depth = () => 0; w.drops.length = 0; d.act.splash.update = () => {}; go(0.1);      // from here on the stone has no water of its own
       const s0 = stone(), h0 = held(); go(3); const s1 = stone(), h1 = held(), lost = h0[0] + h0[1] - h1[0] - h1[1]; out[foot] = { after13s: { ml: +(r.film + r.held).toFixed(2), topMM: +top.toFixed(1) }, onStone: { sockLostML: +lost.toFixed(4), stoneGotML: +(s1 - s0).toFixed(4), off: +(((s1 - s0) / lost - 1) * 100).toFixed(1) } };
     } return out;
   },
@@ -76,7 +118,7 @@ const PARTS = {
   },
 };
 // a call may take 14 s: the long parts go foot by foot
-const FEET = ['bare', 'thin', 'thick'], names = (A.only || Object.keys(PARTS)).flatMap((n) => (['print', 'wade'].includes(n) ? FEET.map((f) => `${n}:${f}`) : [n])), got = {};
+const FEET = ['bare', 'thin', 'thick'], names = (A.only || Object.keys(PARTS)).flatMap((n) => (['print', 'wade', 'transfer'].includes(n) ? FEET.map((f) => `${n}:${f}`) : [n])), got = {};
 if (!names.length || names.some((name) => !Object.hasOwn(PARTS, name.split(':')[0]))) throw Error('unknown or empty liquid selection');
 const pending = names.slice(), pages = [task.page('p1')];
 async function run(page) {

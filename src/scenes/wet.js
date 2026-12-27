@@ -77,9 +77,8 @@ export default {
           w.value += (0.55 - w.value) * Math.min(1, dt / 9);
           w.value = Math.min(1, w.value + 0.012 * splash.legs[i].hit);
         });
-        let taken = true;
-        if (bare()) this.legs.forEach((l, i) => { const k = soaks[i]; if (l.sock) { l.soleOf.solve(l.lastP, false); k.load.set(l.soleOf.p); k.geometry.attributes.aLoad.needsUpdate = true; } k.wade(water, this.belt); k.update(dt); taken &&= k.moved; });
-        water.update(dt, this.belt, taken);
+        if (bare()) this.legs.forEach((l, i) => { const k = soaks[i]; if (l.sock) { l.soleOf.solve(l.lastP, false); k.load.set(l.soleOf.p); k.geometry.attributes.aLoad.needsUpdate = true; } k.wade(water, this.belt); k.update(dt); });
+        water.update(dt, this.belt);
       },
       /** soaked: water in and on each sock or foot, ml; print: thickest film left on dry stone, um */
       read: () => ({ drops: splash.live.length, soak: +Math.max(...leather.map((w) => w.value)).toFixed(2), leather: bare() ? null : leather.map((w) => +w.value.toFixed(3)), soles: wets.map((w) => +w.value.toFixed(2)), ...(bare() ? { soaked: soaks.map((k) => { const r = k.read(); return +(r.film + r.held).toFixed(3); }) } : {}) }),

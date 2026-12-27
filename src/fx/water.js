@@ -1,3 +1,4 @@
+import { Transfer } from './transfer.js';
 import { DataTexture, DataUtils, HalfFloatType, LinearFilter, RGBAFormat, RedFormat, RepeatWrapping, ShaderMaterial, Vector2, Vector3, Vector4, WebGLRenderTarget, Color } from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { Underside, underGLSL } from './underside.js';
@@ -9,7 +10,7 @@ import { evaporation } from './physics.js';
  * is about to come into view is wiped, so nothing the walker did returns from the front.
  *   pond   still-water depth, mm (baked once)          state  wave height, velocity, volume the soles displace
  *   sole   height of the lowest sole surface, mm, seen from under the floor, with its tread and how wet it is
- *   film   red: water left on dry stone by soles and landed drops, um, evaporating by the law of fx/physics.js; green: what it took from a sock or a foot in the last frame, um
+ *   film   red: water left on dry stone by soles and landed drops, um, evaporating by the law of fx/physics.js; green: fraction of available donor volume transferred this frame
  * Evaporation is sped up by `lapse`, because a wet print on stone really takes minutes; nothing else is.
  */
 const N = [768, 512], FINE = 2, STEP = 1 / 120, SPEED = 0.26, DROPS = 24, KEEPS = 60, SHOE = 40;    // SPEED m/s: slowest ripples on shallow water travel near 0.23. KEEPS um: what this stone can hold as a film; SHOE um: what a soaked rubber sole leaves (estimates)
@@ -40,34 +41,51 @@ export class Water {
         waterUpdate(s, vUv, uCell, uK, pow(mix(.955, .9935, smoothstep(.1, 1.5, d)), uFine)); s.r = clamp(s.r*(1. - .0005*uFine), -d, 1.5*d + .8)*smoothstep(.0, .25, d);
         if (along(vUv) > .5*uSize.x - .10) s = vec4(0.);
         gl_FragColor = s; }`, { uCell: { value: new Vector2(1 / N[0], 1 / N[1]) }, uFine: { value: fine }, uK: { value: 4 * (SPEED * step * N[0] / length) ** 2 }, uFirst: { value: 0 } });
-    this.print = pass(/* glsl */`uniform sampler2D tFilm; uniform float uGone, uAgain; uniform vec4 uOffer; uniform vec2 uFine2;      // uOffer: um per unit of blue, share left between the treads, mm where it touches fully and not at all
+    this.print = pass(/* glsl */`uniform sampler2D tFilm, tStock; uniform float uGone, uPay; uniform vec4 uOffer; uniform vec2 uFine2;      // uOffer: um per unit of blue, share left between the treads, mm where it touches fully and not at all
       void main(){ vec2 was = texture2D(tFilm, vUv).rg; float d = depthAt(vUv), f = was.r; vec4 s = soleAt(vUv);
         // a cell with a dry one beside it loses its vapour sideways too: mean of 1/sqrt(1 - exp(-pi x/layer)) over the first 2.7 mm
         float beside = min(min(texture2D(tFilm, vUv + vec2(uFine2.x, 0.)).r, texture2D(tFilm, vUv - vec2(uFine2.x, 0.)).r), min(texture2D(tFilm, vUv + vec2(0., uFine2.y)).r, texture2D(tFilm, vUv - vec2(0., uFine2.y)).r)), touch = 1. - smoothstep(uOffer.z, uOffer.w, s.r);
         f = max(0., f - uGone*(beside < .05 ? 1.7 : 1.05)*(1. - touch)); float had = f;
-        f = max(f, min(s.b*uOffer.x*mix(uOffer.y, 1., s.g), ${KEEPS.toFixed(1)})*touch); float took = d > .05 ? 0. : f - had;
+        float want = max(0., min(s.b*uOffer.x*mix(uOffer.y, 1., s.g), ${KEEPS.toFixed(1)})*touch - had);
+        float stock = uPay > .5 ? texture2D(tStock, vUv).r : 0.;
+        float took = uPay > .5 ? min(stock, want) : want;
+        f += took;
+        // Puddles replenish the film. Droplets and the moving window are
+        // separate sources and sinks, never charged to the donor.
+        float share = stock > 0. && d <= .05 ? took/stock : 0.;
         for (int i = 0; i < ${DROPS}; i++) { if (i >= uDrops) break; vec2 e = vUv - uDrop[i].xy; e.x -= floor(e.x + .5); f = max(f, ${SHOE.toFixed(1)}*(1. - smoothstep(.75, 1., length(e*uSize.xy)/(uDrop[i].z*1.7)))); }
         if (along(vUv) > .5*uSize.x - .10) f = 0.;
-        gl_FragColor = vec4(f, took + uAgain*was.g, 0., 1.); }`, { uGone: { value: 0 }, uAgain: { value: 0 }, uOffer: { value: new Vector4(SHOE, 0.30, 1.4, 3.0) }, uFine2: { value: new Vector2(1 / N[0] / FINE, 1 / N[1] / FINE) } });
+        gl_FragColor = vec4(f, share, 0., 1.); }`, { uGone: { value: 0 }, uPay: { value: 0 }, tStock: { value: null }, uOffer: { value: new Vector4(SHOE, 0.30, 1.4, 3.0) }, uFine2: { value: new Vector2(1 / N[0] / FINE, 1 / N[1] / FINE) } });
     /** what a floor shader needs to sample the water, see WET_FLOOR */
     this.uniforms = { uTravel: { value: 0 }, tPond: this.u.tPond, tWave: { value: null }, tFilm: this.u.tFilm, uBelt: this.u.uBelt, uWater: { value: new Vector4(length, this.width, center, N[0] / length / 1000) } };
     for (const t of [...this.state, ...this.film]) this.clear(t);
   }
   clear(t) { const { renderer: r } = this, was = r.getRenderTarget(), c = r.getClearColor(new Color()), a = r.getClearAlpha(); r.setRenderTarget(t); r.setClearColor(0, 0); r.clear(); r.setRenderTarget(was); r.setClearColor(c, a); }
   /** legs whose soles touch this water; call after every Leg.build. wet: {value: 0..1} per leg, for shoes; soaks: fx/soak.js per leg, for feet without */
-  wade(legs, wets, soaks) { this.under.wade(legs, wets, soaks); this.print.material.uniforms.uOffer.value.set(...(soaks ? [1, 1, 0.4, 1.4] : [SHOE, 0.30, 1.4, 3.0])); }
+  wade(legs, wets, soaks) {
+    this.under.wade(legs, wets, soaks);
+    this.soaks = soaks;
+    if (soaks) this.transfer ??= new Transfer(this.film[0].width, this.film[0].height, this.u);
+    else { this.transfer?.dispose(); this.transfer = null; }
+    const p = this.print.material.uniforms;
+    p.uOffer.value.set(...(soaks ? [1, 1, 0.4, 1.4] : [SHOE, 0.30, 1.4, 3.0]));
+    p.uPay.value = soaks ? 1 : 0;
+    p.tStock.value = this.transfer?.stock.texture ?? null;
+  }
   /** still depth under a world point, mm */
   at(z, x, belt) { return this.depth((((z + belt) % this.length) + this.length) % this.length, x); }
   /** a drop of radius r (m) landing at world (x, z) with some strength (mm of dent) */
   drop(x, z, belt, r, strength) { if (this.drops.length < DROPS) this.drops.push([(((z + belt) / this.length) % 1 + 1) % 1, (x - this.center) / this.width + 0.5, r, strength]); }
-  /** taken: false if whoever pays for the prints has not yet seen what was taken last time */
-  update(dt, belt, taken = true) {
+  update(dt, belt) {
     const { renderer: r, u, state, film } = this, was = r.getRenderTarget(); this.uniforms.uTravel.value = belt; u.uBelt.value = ((belt % this.length) + this.length) % this.length;
     this.under.render();
     const { step } = this;
     this.time = Math.min(this.time + dt, 4 * STEP); const wet = this.time >= step; u.uDrops.value = wet ? this.drops.length : 0; if (wet) { this.drops.forEach((q, i) => u.uDrop.value[i].set(...q)); this.drops.length = 0; }
     let first = 1; while (this.time >= step) { this.time -= step; this.wave.material.uniforms.uFirst.value = first; first = 0; u.tState.value = state[0].texture; r.setRenderTarget(state[1]); this.wave.render(r); state.reverse(); }
-    const p = this.print.material.uniforms; p.uGone.value = evaporation() * 1e6 * this.lapse * dt; p.uAgain.value = taken ? 0 : 1; u.tFilm.value = film[0].texture; r.setRenderTarget(film[1]); this.print.render(r); film.reverse(); u.tFilm.value = film[0].texture; this.uniforms.tWave.value = state[0].texture; r.setRenderTarget(was);
+    if (this.transfer) { this.clear(this.transfer.stock); this.transfer.collect(r, this.soaks); }
+    const p = this.print.material.uniforms; p.uGone.value = evaporation() * 1e6 * this.lapse * dt; u.tFilm.value = film[0].texture; r.setRenderTarget(film[1]); this.print.render(r); film.reverse(); u.tFilm.value = film[0].texture; this.uniforms.tWave.value = state[0].texture;
+    this.transfer?.pay(r, this.soaks, film[0]);
+    r.setRenderTarget(was);
   }
-  dispose() { this.pond.dispose(); this.under.dispose(); for (const t of [...this.state, ...this.film]) t.dispose(); for (const q of [this.wave, this.print]) { q.material.dispose(); q.dispose(); } }
+  dispose() { this.transfer?.dispose(); this.pond.dispose(); this.under.dispose(); for (const t of [...this.state, ...this.film]) t.dispose(); for (const q of [this.wave, this.print]) { q.material.dispose(); q.dispose(); } }
 }
