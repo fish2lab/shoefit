@@ -25,7 +25,7 @@ export class Film {
   open(id) {
     this.world?.dispose(); const s = this.shot = SHOTS.find((x) => x.id === id), [name, o] = s.world, w = this.world = WORLDS[name]({ stage, head }, { ...o, phase: s.phase - s.warm / CYCLE }); polish(stage.floor, W, H); if (w.act?.mirror) w.act.mirror.plane.target.setSize(W, H);
     Object.assign(key.shadow.camera, name === 'march' ? { left: -2.6, right: 2.6, top: 2.6, bottom: -2.6 } : box); key.shadow.camera.updateProjectionMatrix();
-    const n = Math.round(s.warm * 60); for (let i = 0; i < n; i++) w.go(1 / 60 / CYCLE, 1 / 60); this.belt0 = this.belt; this.t = 0; this.f = 0; this.see(0); return s.frames;
+    const n = Math.round(s.warm * 60); for (let i = 0; i < n; i++) w.go(1 / 60 / CYCLE, 1 / 60); this.belt0 = this.belt; this.t = 0; this.f = 0; this.sampling = null; this.see(0); return s.frames;
   }
   /** metres of floor that have gone by: none where people stand or sit */
   get belt() { const { world: w } = this; return w.act?.belt ?? w.S.phase * 0.94; }
@@ -39,17 +39,36 @@ export class Film {
   light(t) {
     const s = this.shot, L = this.L = { ...LIGHT, ...s.light(t, s.T) }; stage.scene.environmentIntensity = L.env; stage.scene.environmentRotation.set(0, L.turn, 0); key.intensity = L.key; rim.intensity = L.rim; fill.intensity = L.fill; stage.floor.glow.value = L.glow; stage.wall.material.color.copy(wall).multiplyScalar(L.wall);
   }
-  /** walk to frame f without exposing anything */
-  skip(f) { while (this.f < f) { const te = (this.f + 1) / FPS; for (let i = 0; i < 4; i++) this.advance(this.t + (te - this.t) / (4 - i)); this.t = te; this.f++; } }
-  /** next frame, from `n` exposures over a half-open shutter */
-  frame(n = 16, shutter = 0.5) {
-    const { world: w, shot: s, f } = this, t0 = f / FPS; cam.begin(); let line, view;
+  /** An omitted sampling argument can only be inferred at the next exposure.
+   * If that differs, rebuild from the cut, including all stochastic state. */
+  skip(f, n = this.sampling?.n ?? 16, shutter = this.sampling?.shutter ?? 0.5) {
+    if (!Number.isInteger(f) || f < this.f || f > this.shot.frames) throw Error('invalid skip target');
+    if (!Number.isInteger(n) || n < 1 || !(shutter >= 0 && shutter <= 1)) throw Error('invalid exposure');
+    if (this.sampling && (n !== this.sampling.n || shutter !== this.sampling.shutter)) this.open(this.shot.id);
+    this.sampling = { n, shutter };
+    while (this.f < f) this.runFrame(n, shutter, false);
+  }
+  frame(n = this.sampling?.n ?? 16, shutter = this.sampling?.shutter ?? 0.5) {
+    this.skip(this.f, n, shutter);
+    if (this.f >= this.shot.frames) throw Error('end of shot');
+    this.runFrame(n, shutter, true);
+  }
+  /** Both paths visit every exposure and the same six closed-shutter substeps. */
+  runFrame(n, shutter, expose) {
+    const { world: w, shot: s, f } = this, t0 = f / FPS;
+    if (expose) cam.begin(!!w.layers);
+    let line, view;
     for (let i = 0; i < n; i++) {
-      const t = t0 + (i + 0.5) / n * shutter / FPS; this.advance(t); this.light(t); view = this.see(t); view.turn = f * 2.4; cam.aim(view, i, n);
+      const t = t0 + (i + 0.5) / n * shutter / FPS; this.advance(t);
+      if (!expose) continue;
+      this.light(t); view = this.see(t); view.turn = f * 2.4; cam.aim(view, i, n);
       if (w.layers) { const z = s.wipe(t, s.T) + w.shoe; line = this.line(z); for (const k of [0, 1]) if (k ? line[3] : line[4]) { w.layers[k](); cam.expose(1 / n, k); } } else cam.expose(1 / n);
     }
-    const te = (f + 1) / FPS, k = 6; for (let i = 1; i <= k; i++) this.advance(this.t + (te - this.t) * i / k * 0.999); this.t = te;
-    cam.develop({ ...this.L, line, glow: line && line[3] && line[4] ? 1 : 0, seed: (s.start * 21 + f) % 97 * 0.01 }); type.draw(stage.renderer.domElement, s, t0, HEAT); this.f++;
+    const from = this.t, end = (f + 1) / FPS;
+    for (let i = 1; i < 6; i++) this.advance(from + (end - from) * i / 6);
+    this.advance(end); this.f++;
+    if (!expose) return;
+    cam.develop({ ...this.L, line, glow: line && line[3] && line[4] ? 1 : 0, seed: (s.start * 21 + f) % 97 * 0.01 }); type.draw(stage.renderer.domElement, s, t0, HEAT);
   }
   /** screen line where the plane z = const crosses the shoe: [a, b, c, layer 1 is in the picture, layer 0 is], positive on the side already scanned */
   line(z) {
