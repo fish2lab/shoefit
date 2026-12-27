@@ -3,7 +3,7 @@ import { DataTexture, DataUtils, HalfFloatType, LinearFilter, RGBAFormat, RedFor
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { Underside, underGLSL } from './underside.js';
 import { waterStep } from '../vendor/water.js';
-import { evaporation } from './physics.js';
+import { AIR, evaporation } from './physics.js';
 
 /**
  * Standing water on a floor that moves past the walker. State lives in floor coordinates and wraps after `length` metres; the strip that
@@ -18,6 +18,13 @@ const target = (w, h) => { const t = new WebGLRenderTarget(w, h, { type: HalfFlo
 const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
 const FRAME = /* glsl */`varying vec2 vUv; uniform sampler2D tPond; ${underGLSL} uniform vec4 uDrop[${DROPS}]; uniform int uDrops;
   float depthAt(vec2 q){ return texture2D(tPond, q).r; }`;
+
+// Integral mean of 1/sqrt(1 - exp(-pi*x/layer)) from the edge
+// to the first cell boundary. The bulk enhancement remains empirical.
+export function edgeMean(cell) {
+  const x = Math.PI * cell / AIR.layer;
+  return 2 * Math.atanh(Math.sqrt(-Math.expm1(-x))) / x;
+}
 
 export class Water {
   /** depth(z, x) in mm, z periodic in `length`; `center` is the x of the middle of the strip */
@@ -43,9 +50,9 @@ export class Water {
         gl_FragColor = s; }`, { uCell: { value: new Vector2(1 / N[0], 1 / N[1]) }, uFine: { value: fine }, uK: { value: 4 * (SPEED * step * N[0] / length) ** 2 }, uFirst: { value: 0 } });
     this.print = pass(/* glsl */`uniform sampler2D tFilm, tStock; uniform float uGone, uPay; uniform vec4 uOffer; uniform vec2 uFine2;      // uOffer: um per unit of blue, share left between the treads, mm where it touches fully and not at all
       void main(){ vec2 was = texture2D(tFilm, vUv).rg; float d = depthAt(vUv), f = was.r; vec4 s = soleAt(vUv);
-        // a cell with a dry one beside it loses its vapour sideways too: mean of 1/sqrt(1 - exp(-pi x/layer)) over the first 2.7 mm
+        // a cell with a dry one beside it loses its vapour sideways too: average over the actual wet cell
         float beside = min(min(texture2D(tFilm, vUv + vec2(uFine2.x, 0.)).r, texture2D(tFilm, vUv - vec2(uFine2.x, 0.)).r), min(texture2D(tFilm, vUv + vec2(0., uFine2.y)).r, texture2D(tFilm, vUv - vec2(0., uFine2.y)).r)), touch = 1. - smoothstep(uOffer.z, uOffer.w, s.r);
-        f = max(0., f - uGone*(beside < .05 ? 1.7 : 1.05)*(1. - touch)); float had = f;
+        f = max(0., f - uGone*(beside < .05 ? ${edgeMean(length / (FINE * N[0])).toFixed(6)} : 1.05)*(1. - touch)); float had = f;
         float want = max(0., min(s.b*uOffer.x*mix(uOffer.y, 1., s.g), ${KEEPS.toFixed(1)})*touch - had);
         float stock = uPay > .5 ? texture2D(tStock, vUv).r : 0.;
         float took = uPay > .5 ? min(stock, want) : want;

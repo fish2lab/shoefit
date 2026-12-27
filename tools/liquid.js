@@ -41,15 +41,57 @@ const PARTS = {
         for (let n = 0; n < 5; n++) { const a = E.sample(E.heat[0]); let e = 0, m = 0, c = 0; for (let q = 0; q < on.length; q++) if (on[q] > 0.9 && off[q] > 0) { const want = 4.36 * afterglow(on[q] + t - off[q], on[q]); e += a[q * 4]; m += want; c++; } if (c) rows.push({ s: +t.toFixed(1), K: +(e / c).toFixed(2), theory: +(m / c).toFixed(2), cells: c }); for (let k = 0; k < 90; k++) step(false); } out.warmth = rows; }
     } return out;
   },
-  // how much faster each spot of that print dries than a wide wet floor: the blur of the shader against the diffusion equation in the still layer above it, solved in three dimensions
+  // how much faster each spot of that print dries than a wide wet floor: CPU approximation and actual GPU flux against the diffusion equation in the still layer above it, solved in three dimensions
   edge: async () => {
-    const { AIR } = await import('/src/fx/physics.js'), { SIGMA } = await import('/src/fx/damp.js'), d = shoefit; d.goto({ scene: 'tile', shoe: 'none', foot: 'bare', phase: 0, warm: 1 }); for (let i = 0; i < 174; i++) d.step(1 / 60 / 1.4, 1 / 60, false); const D = d.act.damp, W = 2560, H = 384, a = D.sample(), h = 2.4 / W / 2, wet0 = (i, j) => { const q = (((i % W) + W) % W + j * W) * 4; return a[q] + a[q + 1] > 0.02 && a[q] > 0.02; }; let i0 = 1e9, i1 = -1e9, j0 = 1e9, j1 = -1e9; for (let j = H / 2; j < H; j++) for (let i = -130; i < 122; i++) if (wet0(i, j)) { i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
+    const { AIR, evaporation } = await import('/src/fx/physics.js'), { SIGMA } = await import('/src/fx/damp.js'), d = shoefit; d.goto({ scene: 'tile', shoe: 'none', foot: 'bare', phase: 0, warm: 1 }); for (let i = 0; i < 174; i++) d.step(1 / 60 / 1.4, 1 / 60, false); const D = d.act.damp, W = D.state[0].width, H = D.state[0].height, a = D.sample(), h = D.uniforms.uSize.value.x / W / 2, wet0 = (i, j) => { const q = (((i % W) + W) % W + j * W) * 4; return a[q] + a[q + 1] > 0.02 && a[q] > 0.02; }; let i0 = 1e9, i1 = -1e9, j0 = 1e9, j1 = -1e9; for (let j = H / 2; j < H; j++) for (let i = -130; i < 122; i++) if (wet0(i, j)) { i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); }
     const pad = 8, nx = (i1 - i0 + 1 + 2 * pad) * 2, ny = (j1 - j0 + 1 + 2 * pad) * 2, nz = Math.round(AIR.layer / h), m = new Uint8Array(nx * ny); for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) m[y * nx + x] = wet0(i0 - pad + (x >> 1), j0 - pad + (y >> 1)) ? 1 : 0;
     const c = new Float32Array(nx * ny * nz); for (let z = 0; z < nz; z++) for (let q = 0; q < nx * ny; q++) c[z * nx * ny + q] = m[q] * (1 - (z + 0.5) / nz); const N = nx * ny; for (let it = 0; it < 260; it++) for (let red = 0; red < 2; red++) for (let z = 0; z < nz; z++) for (let y = 1; y < ny - 1; y++) for (let x = 1 + ((z + y + red) & 1); x < nx - 1; x += 2) { const q = z * N + y * nx + x; let s = c[q - 1] + c[q + 1] + c[q - nx] + c[q + nx], k = 4; if (z) { s += c[q - N]; k++; } else if (m[q]) { s += 2; k += 2; } if (z < nz - 1) { s += c[q + N]; k++; } else k += 2; c[q] += 1.75 * (s / k - c[q]); }
     const G = Math.ceil(3 * SIGMA / h), w = Array.from({ length: 2 * G + 1 }, (_, i) => Math.exp(-0.5 * ((i - G) * h / SIGMA) ** 2)), sum = w.reduce((p, v) => p + v, 0), b1 = new Float32Array(N), b2 = new Float32Array(N); for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { let s = 0; for (let i = -G; i <= G; i++) { const X = x + i; if (X >= 0 && X < nx) s += w[i + G] * m[y * nx + X]; } b1[y * nx + x] = s / sum; } for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) { let s = 0; for (let i = -G; i <= G; i++) { const Y = y + i; if (Y >= 0 && Y < ny) s += w[i + G] * b1[Y * nx + x]; } b2[y * nx + x] = s / sum; }
     const gain = (C) => { C = Math.min(0.9999, Math.max(0.02, C)); const y = 2 * C - 1, l = Math.log(1 - y * y), t = 4.3308 + 0.5 * l, x = Math.sign(y) * Math.sqrt(Math.sqrt(t * t - l / 0.147) - t) * SIGMA * Math.SQRT2; return 1 / Math.sqrt(1 - Math.exp(-Math.PI / AIR.layer * Math.max(x - 1.8e-4, 2e-4))) * Math.max(1, 0.5 / C); };
-    const bins = [[0, 1], [1, 2], [2, 3], [3, 5], [5, 99]].map(([p, q]) => ({ mm: `${p}-${q}`, p, q, solved: 0, shader: 0, n: 0 })); let S = 0, T = 0, n = 0; const R = Math.ceil(0.006 / h); for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) if (m[y * nx + x]) { let far = 99; for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) { const X = x + i, Y = y + j; if (X >= 0 && Y >= 0 && X < nx && Y < ny && !m[Y * nx + X]) far = Math.min(far, Math.hypot(i, j)); } const f = 2 * (1 - c[y * nx + x]) * nz, g = gain(b2[y * nx + x]), mm = (far - 0.5) * h * 1000, b = bins.find((o) => mm >= o.p && mm < o.q); b.solved += f; b.shader += g; b.n++; S += f; T += g; n++; }
-    return { cells: [nx, ny, nz], cm2: +(n * h * h * 1e4).toFixed(1), mean: { solved: +(S / n).toFixed(3), shader: +(T / n).toFixed(3), off: +((T / S - 1) * 100).toFixed(1) }, bins: bins.filter((b) => b.n).map((b) => ({ mm: b.mm, solved: +(b.solved / b.n).toFixed(2), shader: +(b.shader / b.n).toFixed(2) })) };
+    // Remove the feet for one step. Use the solver's own half-float
+    // blurred mask and the actual film + dew loss, at native resolution.
+    const dt = 1 / 60, half = d.THREE.DataUtils.fromHalfFloat;
+    for (const { o } of D.under.soles) o.visible = false;
+    D.update(dt, D.uniforms.uTravel.value);
+    const after = D.sample(), heat = D.sample(D.heat[0]), mask = new Uint16Array(W * H * 4);
+    d.renderer.readRenderTargetPixels(D.edge[1], 0, 0, W, H, mask);
+    const native = (i, j) => {
+      const x = (i + W) % W, k = (j * W + x) * 4;
+      const at = (u, v) => heat[(Math.floor(v / 2) * W / 2 + Math.floor(((u + W) % W) / 2)) * 4];
+      // Bilinear heat lookup at the centre of the full-resolution cell.
+      const dx = x % 2 ? 1 : -1, dy = j % 2 ? 1 : -1;
+      const T = (9 * at(x, j) + 3 * at(x + dx, j) + 3 * at(x, j + dy) + at(x + dx, j + dy)) / 16;
+      const flux = (a[k] + a[k + 1] - after[k] - after[k + 1]) / dt;
+      return { flux, blur: half(mask[k]), gpu: flux / (1e6 * evaporation(AIR.T + T)) };
+    };
+    const dew = { cells: 0, flux: 0 };
+    for (let j = j0 - pad; j <= j1 + pad; j++) for (let i = i0 - pad; i <= i1 + pad; i++) {
+      const k = (j * W + (i + W) % W) * 4;
+      if (a[k] === 0 && a[k + 1] > 0) { dew.cells++; dew.flux += native(i, j).flux; }
+    }
+    const bins = [[0, 1], [1, 2], [2, 3], [3, 5], [5, 99]].map(([p, q]) => ({ mm: `${p}-${q}`, p, q, n: 0 }));
+    const mean = { n: 0 }, R = Math.ceil(0.006 / h);
+    for (let y = 0; y < ny; y++) for (let x = 0; x < nx; x++) if (m[y * nx + x]) {
+      let far = 99;
+      for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) {
+        const X = x + i, Y = y + j;
+        if (X >= 0 && Y >= 0 && X < nx && Y < ny && !m[Y * nx + X]) far = Math.min(far, Math.hypot(i, j));
+      }
+      const q = y * nx + x, mm = (far - 0.5) * h * 1000;
+      const samples = { solved: 2 * (1 - c[q]) * nz, cpu: gain(b2[q]), ...native(i0 - pad + (x >> 1), j0 - pad + (y >> 1)) };
+      for (const b of [mean, bins.find((o) => mm >= o.p && mm < o.q)]) {
+        b.n++;
+        for (const [k, v] of Object.entries(samples)) b[k] = (b[k] ?? 0) + v;
+      }
+    }
+    if (!mean.n || !(mean.gpu > 0) || d.renderer.getContext().getError()) throw Error('invalid GPU edge measurement');
+    function avg(b) {
+      const result = { mm: b.mm, samples: b.n };
+      for (const k of ['solved', 'cpu', 'blur', 'gpu', 'flux']) result[k] = +(b[k] / b.n).toFixed(4);
+      return result;
+    }
+    return { cells: [nx, ny, nz], cm2: +(mean.n * h * h * 1e4).toFixed(1), fluxUnit: 'µm/s',
+      mean: avg(mean), bins: bins.filter((b) => b.n).map(avg), dewOnly: { cells: dew.cells, flux: dew.cells ? dew.flux / dew.cells : null } };
   },
   // Frozen pose and no external sources or sinks. Move only the leg groups,
   // so the initial contact and its debit cannot silently use different poses.
