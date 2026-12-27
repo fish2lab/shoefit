@@ -55,23 +55,22 @@ export class TakenOffShoes {
     if (!allowed || this.pairs.length < 2) return;
 
     if (sceneId === 'seat' || sceneId === 'ink') {
-      // Neatly kicked off on the floor slightly ahead & right under the swinging seated feet
-      this.pairs[0].position.set(0.24, 0, -0.02);
-      this.pairs[0].rotation.y = -0.26;
-      this.pairs[1].position.set(0.11, 0, -0.14);
-      this.pairs[1].rotation.y = 0.14;
+      // Neatly kicked off on the floor slightly left/ahead of the swinging seated feet (clear of #panel)
+      this.pairs[0].position.set(-0.24, 0, 0.04);
+      this.pairs[0].rotation.y = 0.24;
+      this.pairs[1].position.set(-0.12, 0, -0.08);
+      this.pairs[1].rotation.y = -0.16;
     } else if (sceneId === 'tile' || sceneId === 'foam') {
-      // Resting cleanly off to the side of the stepping strip so feet never collide with them
-      this.pairs[0].position.set(0.32, 0, -0.14);
-      this.pairs[0].rotation.y = -0.35;
-      this.pairs[1].position.set(0.21, 0, -0.24);
-      this.pairs[1].rotation.y = -0.12;
+      // Resting cleanly in clear view on the left side beside the bare/socked stepping strip (never behind #panel)
+      this.pairs[0].position.set(-0.25, 0, 0.04);
+      this.pairs[0].rotation.y = 0.30;
+      this.pairs[1].position.set(-0.16, 0, -0.09);
+      this.pairs[1].rotation.y = 0.06;
     } else {
-      // walk (stationary/beside)
-      this.pairs[0].position.set(0.28, 0, -0.10);
-      this.pairs[0].rotation.y = -0.22;
-      this.pairs[1].position.set(0.16, 0, -0.20);
-      this.pairs[1].rotation.y = 0.08;
+      this.pairs[0].position.set(-0.24, 0, -0.04);
+      this.pairs[0].rotation.y = 0.22;
+      this.pairs[1].position.set(-0.14, 0, -0.15);
+      this.pairs[1].rotation.y = -0.10;
     }
     this.group.updateMatrixWorld(true);
   }

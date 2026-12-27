@@ -9,7 +9,7 @@ import { evalAnchor } from '../fx/strings.js';
 export const TOOLS = {
   orbit:  { name: '浏览', hint: '拖拽旋转 · 双击对焦 · 点搭扣开关' },
   fluid:  { name: '涂液', hint: '按住拖动在腿/脚/鞋上涂抹流体与拉丝' },
-  splat:  { name: '水枪啫喱', hint: '点按滋射或按住扫射细长水枪液柱与飞溅拉丝' },
+  splat:  { name: '水枪液柱', hint: '点击发射一束约 2mL 小液柱（一次一射），命中后润湿并形成流挂与微溅' },
   tickle: { name: '挠痒/拉丝', hint: '轻划脚趾触发卷趾反射，或拖拽拉出粘丝；海绵场景可直接按压' },
   tear:   { name: '撕丝袜', hint: '在薄丝袜上点击或划开自然破洞与抽丝' },
   dryer:  { name: '热风', hint: '按住吹干瓷砖湿痕与腿上液膜，并吹动松开鞋带' },
@@ -280,8 +280,10 @@ export class TactileLab {
     this.stage.still.wake();
 
     if (tool === 'splat') {
-      this._fireGel(hit, 6);
-      this.splatCool = 0.032;
+      if (this.splatCool <= 0) {
+        this._fireGel(hit);
+        this.splatCool = 0.16;
+      }
     } else if (tool === 'fluid') {
       this._dabFluid(hit);
       this.splatCool = 0.07;
@@ -316,9 +318,6 @@ export class TactileLab {
         this.pullPointer.pos.copy(this.stage.camera.position).addScaledVector(this.ray.ray.direction, dist);
       }
       if (hit) this._tickleAt(hit, false);
-    } else if (tool === 'splat' && hit && this.splatCool <= 0) {
-      this._fireGel(hit, 2);
-      this.splatCool = 0.026;
     } else if (tool === 'fluid' && hit && this.splatCool <= 0) {
       this._dabFluid(hit);
       this.splatCool = 0.065;
@@ -343,22 +342,34 @@ export class TactileLab {
     if (act?.mistUniforms) act.mistUniforms.uBlow.value.w = 0;
   }
 
-  _fireGel(hit, count = 4) {
+  _fireGel(hit) {
     const camPos = this.stage.camera.position;
-    // Slight lower-right water-gun nozzle offset from lens so you clearly see the arched gleaming jet stream!
-    const fwd = this.stage.camera.getWorldDirection(_v);
-    const right = _v2.crossVectors(fwd, new Vector3(0, 1, 0)).normalize();
-    const origin = camPos.clone().addScaledVector(fwd, 0.16).addScaledVector(right, 0.065);
-    origin.y -= 0.055;
+    // Launch ~0.36 m from the target along the camera-right-below vector so the ~2 mL arched liquid column
+    // stays cleanly inside the 17.4-deg telephoto frustum and in sharp focal depth with a natural ~2 cm arc!
+    const toTarget = _dir.subVectors(hit.point, camPos);
+    const dist = Math.max(0.18, toTarget.length());
+    toTarget.divideScalar(dist);
+    const right = _v2.crossVectors(toTarget, new Vector3(0, 1, 0));
+    if (right.lengthSq() < 1e-4) right.set(1, 0, 0);
+    else right.normalize();
+    const up = _v.crossVectors(right, toTarget).normalize();
+    const standOff = Math.min(dist * 0.65, 0.36);
+    const origin = hit.point.clone()
+      .addScaledVector(toTarget, -standOff)
+      .addScaledVector(right, 0.11)
+      .addScaledVector(up, -0.045);
     const style = this.S.gel || 'jelly';
+    const st = GEL_STYLES[style] || GEL_STYLES.jelly;
     const act = this.getAct();
+    if (act?.soak && this.S.scene === 'ink' && st.soakId) act.soak.setMedium(st.soakId);
     this.gel.squirt(origin, hit.point, style, {
-      count,
-      speed: 4.8,
-      spread: 0.016,
-      onHit: () => this.audio.splat(0.75),
+      anchor: hit.anchor,
+      hitUv: hit.tube,
+      normal: hit.normal,
+      speed: 2.25,
+      volumeMl: 2.0,
+      onHit: () => this.audio.splat(0.70),
     });
-    if (act?.soak && this.S.scene === 'ink') act.soak.setMedium(style in FLUIDS ? style : 'jelly');
   }
 
   _dabFluid(hit) {

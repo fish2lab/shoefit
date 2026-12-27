@@ -60,11 +60,17 @@ function applyLegLook() {
 }
 
 const light = () => {
-  stage.look.set(def.flat ? 'studio' : S.look, def.clear ? 0 : 1);
   if (def.id === 'windshield') {
-    stage.scene.background.setRGB(0.004, 0.005, 0.011);
-    stage.scene.environmentIntensity = 0.25;
+    stage.look.set('studio', 0);
+    stage.look.name = 'windshield';
+    stage.scene.background.setRGB(0.003, 0.004, 0.009);
+    stage.scene.environmentIntensity = 0.16;
+    stage.lights.key.intensity = 0.24;
+    stage.lights.fill.intensity = 0.14;
+    stage.lights.rim.intensity = 0.35;
+    return;
   }
+  stage.look.set(def.flat ? 'studio' : S.look, def.clear ? 0 : 1);
 };
 
 let dirty = true;
@@ -85,7 +91,7 @@ function enter(id, o) {
   setCam(def.cams[cam] ? cam : def.cam, false);
   panel.sync();
 }
-function setCam(n, glide) { S.cam = n; if (glide) rig.glide(n); else rig.set(n); act.framed?.(n); panel.sync(); }
+function setCam(n, glide) { n = def.cams[n] ? n : def.cam; S.cam = n; if (glide) rig.glide(n); else rig.set(n); act.framed?.(n); panel.sync(); }
 /** change state the way the panel does: rebuilds only what the change needs */
 function set(o) {
   const was = { ...S }, id = o.scene ?? S.scene;

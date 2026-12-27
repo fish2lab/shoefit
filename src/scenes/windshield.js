@@ -15,9 +15,9 @@ const MIST_N = [512, 384];
 const QUAD_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
 
 const cams = {
-  cabin:   { name: '车内视角', from: [0.02, 0.12, -0.56], at: [0.0, 0.275, 0.15] },
-  outside: { name: '窗外透视', from: [0.03, 0.26, 0.48],  at: [0.0, 0.265, 0.16] },
-  macro:   { name: '雾痕特写', from: [0.28, 0.14, -0.26], at: [0.01, 0.295, 0.15] },
+  cabin:   { name: '车内视角', from: [0.02, 0.04, -1.24], at: [0.0, 0.255, 0.16] },
+  outside: { name: '窗外透视', from: [0.06, 0.56, 1.00],  at: [0.0, 0.285, 0.16] },
+  macro:   { name: '雾痕特写', from: [0.32, 0.16, -0.58], at: [0.01, 0.285, 0.16] },
 };
 
 /** Build nighttime city traffic outside the windshield (red taillights, overpass, traffic signals, bokeh). */
@@ -65,37 +65,37 @@ function makeNightTraffic() {
     g.add(m);
   };
 
-  // Right-hand car intense crimson brake lights (signature red glow from the reference clip!)
-  addGlow(0.36, 0.02, 2.02, 0.68, 0.42, [1.0, 0.04, 0.06], 2.8);
-  addGlow(0.36, 0.02, 2.01, 0.24, 0.14, [1.0, 0.35, 0.25], 3.4);
-  addGlow(1.06, 0.02, 2.02, 0.62, 0.38, [1.0, 0.04, 0.06], 2.4);
+  // Right-hand car intense crimson brake lights placed squarely in the lower-right glass beside the ankle!
+  addGlow(0.24, 0.16, 1.35, 0.42, 0.28, [1.0, 0.02, 0.04], 4.5);
+  addGlow(0.24, 0.16, 1.34, 0.16, 0.10, [1.0, 0.34, 0.22], 5.2);
+  addGlow(0.46, 0.15, 1.45, 0.34, 0.22, [1.0, 0.02, 0.05], 3.4);
 
-  // Left-hand car brake lights & pale rear license/reverse light
-  addGlow(-0.52, 0.06, 2.40, 0.56, 0.36, [1.0, 0.05, 0.08], 2.2);
-  addGlow(-1.18, 0.06, 2.40, 0.50, 0.32, [1.0, 0.05, 0.08], 1.8);
-  addGlow(-0.85, 0.04, 2.42, 0.26, 0.14, [0.95, 0.90, 0.78], 1.4);
+  // Left-hand car brake lights & pale rear reverse glow visible on the left side of the windshield!
+  addGlow(-0.28, 0.18, 1.55, 0.38, 0.24, [1.0, 0.03, 0.05], 3.6);
+  addGlow(-0.46, 0.17, 1.60, 0.28, 0.20, [1.0, 0.04, 0.06], 2.4);
+  addGlow(-0.37, 0.17, 1.58, 0.14, 0.08, [0.96, 0.90, 0.76], 1.9);
 
-  // Warm yellowish-white streetlamp / headlight glare right behind the pressed toes (backlights mist!)
-  addGlow(0.03, 0.34, 2.55, 0.95, 0.72, [1.0, 0.84, 0.52], 1.9);
-  addGlow(0.03, 0.34, 2.50, 0.34, 0.28, [1.0, 0.96, 0.82], 2.5);
+  // Warm golden streetlamp / headlight glare right behind the pressed toes (backlights mist!)
+  addGlow(0.03, 0.33, 1.65, 0.56, 0.40, [1.0, 0.84, 0.48], 2.2);
+  addGlow(0.03, 0.33, 1.60, 0.18, 0.15, [1.0, 0.96, 0.82], 2.8);
 
   // Horizontal pair of red traffic signals mounted along the highway overpass
-  addGlow(-0.34, 0.48, 3.2, 0.18, 0.18, [1.0, 0.08, 0.06], 2.4);
-  addGlow(-0.20, 0.48, 3.2, 0.18, 0.18, [1.0, 0.08, 0.06], 2.4);
+  addGlow(-0.20, 0.39, 2.0, 0.10, 0.10, [1.0, 0.06, 0.05], 3.5);
+  addGlow(-0.12, 0.39, 2.0, 0.10, 0.10, [1.0, 0.06, 0.05], 3.5);
 
   // Distant yellow sign & scattered city bokeh lights
-  addGlow(-1.28, 0.36, 3.6, 0.22, 0.22, [1.0, 0.76, 0.12], 2.1);
-  addGlow(0.92, 0.56, 3.5, 0.26, 0.24, [0.85, 0.92, 1.0], 1.3);
-  addGlow(-0.72, 0.74, 3.7, 0.30, 0.26, [1.0, 0.74, 0.42], 1.2);
-  addGlow(0.45, 0.80, 3.7, 0.28, 0.24, [0.90, 0.95, 1.0], 1.1);
+  addGlow(-0.36, 0.35, 2.2, 0.12, 0.12, [1.0, 0.76, 0.12], 2.8);
+  addGlow(0.32, 0.40, 2.2, 0.14, 0.12, [0.85, 0.92, 1.0], 1.7);
+  addGlow(-0.26, 0.46, 2.4, 0.15, 0.13, [1.0, 0.74, 0.42], 1.6);
+  addGlow(0.20, 0.47, 2.4, 0.14, 0.12, [0.90, 0.95, 1.0], 1.5);
 
-  // Dim dark car dashboard edge silhouette at the bottom of the windshield
+  // Dark matte car dashboard silhouette tucked low below the windshield base
   const dash = new Mesh(
-    new BoxGeometry(1.6, 0.16, 0.42),
-    new MeshStandardMaterial({ color: new Color().setRGB(0.020, 0.012, 0.015), roughness: 0.72 }),
+    new BoxGeometry(1.7, 0.14, 0.36),
+    new MeshBasicMaterial({ color: new Color().setRGB(0.008, 0.006, 0.009) }),
   );
-  dash.position.set(0, -0.02, 0.30);
-  dash.rotation.x = 0.14;
+  dash.position.set(0, -0.10, 0.32);
+  dash.rotation.x = 0.12;
   dash.userData.noAO = true;
   g.add(dash);
 
@@ -271,60 +271,54 @@ export default {
         float h2(vec2 p){ vec3 q = fract(p.xyx * vec3(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
         float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3. - 2.*f); return mix(mix(h2(i), h2(i + vec2(1., 0.)), f.x), mix(h2(i + vec2(0., 1.)), h2(i + 1.), f.x), f.y); }
 
-        // Fine realistic raindrop beads & delicate streaks sliding down exterior glass
+        // Subtle sparse micro-raindrops on exterior glass (no repeating grid artifacts)
         float rainLayer(vec2 uv, float scale, float speed) {
-          vec2 st = uv * vec2(scale, scale * 0.38);
+          vec2 st = uv * vec2(scale, scale * 0.55);
           float colId = floor(st.x);
-          float shift = h2(vec2(colId, scale)) * 10.0;
-          st.y += uTime * speed * (0.7 + 0.6 * h2(vec2(colId, 7.1))) + shift;
+          st.y += uTime * speed * (0.6 + 0.7 * h2(vec2(colId, 7.1))) + h2(vec2(colId, scale)) * 13.7;
           vec2 id = floor(st), f = fract(st) - 0.5;
-          float rnd = h2(id + scale);
-          if (rnd < 0.72) return 0.0;
-          float xOff = (h2(id + 3.3) - 0.5) * 0.55;
-          float yDrop = sin(st.y * 0.8 + rnd * 6.28) * 0.18;
-          vec2 d = vec2(f.x - xOff, (f.y - yDrop) * 2.4);
-          float drop = smoothstep(0.11, 0.03, length(d));
-          float trail = smoothstep(0.032, 0.008, abs(f.x - xOff)) * smoothstep(-0.48, yDrop, f.y) * (1.0 - smoothstep(yDrop, yDrop + 0.10, f.y)) * 0.35;
-          return max(drop, trail);
+          float rnd = h2(id + scale * 1.3);
+          if (rnd < 0.88) return 0.0;
+          vec2 off = (vec2(h2(id + 3.3), h2(id + 9.1)) - 0.5) * 0.62;
+          float r = 0.032 + 0.025 * h2(id + 5.5);
+          return smoothstep(r, r * 0.25, length(f - off));
         }
 
         void main() {
           vec3 N = normalize(vWNrm);
           vec3 V = normalize(cameraPosition - vWPos);
-          float fres = 0.06 + 0.94 * pow(1.0 - abs(dot(N, V)), 3.6);
+          float fres = 0.05 + 0.95 * pow(1.0 - abs(dot(N, V)), 3.8);
 
           // Sample live GPU toe-smear (r) & warm breath condensation halo (g) — mirror X to match orthographic view
           vec2 mUv = vec2(1.0 - vUv.x, vUv.y);
           vec2 sm = texture2D(tMist, mUv).rg;
           float grain = vn(vUv * 120.0) * 0.55 + vn(vUv * 360.0) * 0.45;
           float dust = vn(vUv * 26.0) * vn(vUv * 68.0 + 4.1);
-          // Subtle pre-existing dirty windshield film & wiper arc
-          float wiper = smoothstep(0.015, 0.0, abs(length(vUv - vec2(0.55, -0.15)) - 0.72)) * 0.12;
-          float smear = clamp(sm.r * (0.72 + 0.45 * grain) + sm.g * (0.52 + 0.55 * grain) + dust * 0.16 + wiper, 0.0, 1.0);
+          float wiper = smoothstep(0.014, 0.0, abs(length(vUv - vec2(0.55, -0.15)) - 0.72)) * 0.09;
+          float smear = clamp(sm.r * (0.55 + 0.45 * grain) + sm.g * (0.36 + 0.44 * grain) + dust * 0.11 + wiper, 0.0, 0.85);
 
-          // Edge gradient of toe-print smear catches strong streetlamp glare!
+          // Delicate edge gradient of toe-print smear catches streetlamp glare
           vec2 dUv = vec2(1.0 / 256.0, 1.0 / 192.0);
           float gR = texture2D(tMist, mUv + vec2(dUv.x, 0.0)).r + texture2D(tMist, mUv + vec2(dUv.x, 0.0)).g;
           float gU = texture2D(tMist, mUv + vec2(0.0, dUv.y)).r + texture2D(tMist, mUv + vec2(0.0, dUv.y)).g;
-          float edgeRim = clamp(length(vec2(gR - (sm.r + sm.g), gU - (sm.r + sm.g))) * 3.8, 0.0, 1.0);
+          float edgeRim = clamp(length(vec2(gR - (sm.r + sm.g), gU - (sm.r + sm.g))) * 2.6, 0.0, 0.85);
 
-          // Animated exterior raindrops (fine crisp beads)
-          float rain = max(rainLayer(vUv, 42.0, 0.24), rainLayer(vUv + 0.37, 68.0, 0.14) * 0.7);
+          // Animated exterior raindrops (tiny crisp beads)
+          float rain = max(rainLayer(vUv, 46.0, 0.22), rainLayer(vUv + 0.37, 74.0, 0.13) * 0.65);
 
-          // Exterior light scatter through the misty smudges: warm yellow streetlamp center-top + crimson taillights right & left!
-          float yellowHalo = exp(-dot((vUv - vec2(0.51, 0.54)) * vec2(1.6, 2.2), (vUv - vec2(0.51, 0.54)) * vec2(1.6, 2.2)) * 7.5);
-          float redRight   = exp(-dot((vUv - vec2(0.74, 0.24)) * vec2(1.8, 2.4), (vUv - vec2(0.74, 0.24)) * vec2(1.8, 2.4)) * 5.2);
-          float redLeft    = exp(-dot((vUv - vec2(0.24, 0.28)) * vec2(2.0, 2.4), (vUv - vec2(0.24, 0.28)) * vec2(2.0, 2.4)) * 5.8);
-          vec3 lightTint = vec3(0.45, 0.48, 0.56) * 0.24
-                         + vec3(1.0, 0.86, 0.55) * yellowHalo * 1.45
-                         + vec3(1.0, 0.12, 0.16) * (redRight * 1.25 + redLeft * 0.75);
+          // Exterior light scatter through the misty smudges: warm yellow streetlamp center + crimson taillights right & left!
+          float yellowHalo = exp(-dot((vUv - vec2(0.51, 0.54)) * vec2(1.7, 2.2), (vUv - vec2(0.51, 0.54)) * vec2(1.7, 2.2)) * 8.5);
+          float redRight   = exp(-dot((vUv - vec2(0.74, 0.28)) * vec2(1.8, 2.2), (vUv - vec2(0.74, 0.28)) * vec2(1.8, 2.2)) * 5.2);
+          float redLeft    = exp(-dot((vUv - vec2(0.24, 0.30)) * vec2(2.0, 2.4), (vUv - vec2(0.24, 0.30)) * vec2(2.0, 2.4)) * 5.8);
+          vec3 lightTint = vec3(0.38, 0.42, 0.50) * 0.20
+                         + vec3(1.0, 0.85, 0.52) * yellowHalo * 0.95
+                         + vec3(1.0, 0.10, 0.14) * (redRight * 1.15 + redLeft * 0.65);
 
-          // Smudge mist glows vividly where backlit by streetlamp & brake lights; rim streaks sparkle!
-          vec3 col = lightTint * (0.28 + smear * 1.35 + edgeRim * 1.15)
-                   + vec3(1.0, 0.94, 0.84) * rain * (0.35 + 1.1 * yellowHalo + 0.8 * redRight)
-                   + vec3(0.75, 0.82, 0.95) * fres * 0.28;
+          vec3 col = lightTint * (0.20 + smear * 0.72 + edgeRim * 0.68)
+                   + vec3(1.0, 0.94, 0.86) * rain * (0.16 + 0.45 * yellowHalo + 0.40 * redRight)
+                   + vec3(0.68, 0.76, 0.92) * fres * 0.22;
 
-          float alpha = clamp(0.05 + smear * 0.52 + edgeRim * 0.34 + rain * 0.45 + fres * 0.22, 0.04, 0.82);
+          float alpha = clamp(0.035 + smear * 0.38 + edgeRim * 0.24 + rain * 0.16 + fres * 0.16, 0.03, 0.60);
           gl_FragColor = vec4(col, alpha);
         }`,
     });
@@ -340,7 +334,7 @@ export default {
     stage.dress({ floor, wall: false, haze: 0.0085, vignette: 0.65 });
 
     let lastPhase = S.phase;
-    const motions = [new GlassPressMotion(1, 0.212), new GlassPressMotion(-1, 0.212)];
+    const motions = [new GlassPressMotion(1, 0.198), new GlassPressMotion(-1, 0.198)];
 
     const buildDepthScene = () => {
       for (const { o } of depthMeshes) o.material.dispose();

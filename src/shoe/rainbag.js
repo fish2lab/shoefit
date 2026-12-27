@@ -18,42 +18,59 @@ const RAINBAG_FRAG = {
     // Sharp crumpled polyethylene crease facets + vertical pleat folds near the rubber band cinch
     float crinkle(vec3 r){
       vec2 p = vec2(atan(r.x, r.z - .06), r.y*12.);
-      float f1 = abs(rbN(p*vec2(5.5, 2.8)) - .5)*2.;
-      float f2 = abs(rbN(p*vec2(12., 7.) + 4.3) - .5)*2.;
+      float f1 = abs(rbN(p*vec2(5.0, 2.5)) - .5)*2.;
+      float f2 = abs(rbN(p*vec2(10., 6.0) + 4.3) - .5)*2.;
       float pleat = sin(p.x*16. + r.y*14.)*exp(-pow((r.y - .255)/.045, 2.));
       return (1. - f1)*.55 + (1. - f2)*.30 + pleat*.22;
-    }`,
+    }
+    // Subtle clear convex water beads on exterior PE film: returns (slope.x, slope.y, mask) so droplets sparkle like glass, never chalky white dots!
+    vec3 rbDrops(vec2 p, float scale){
+      vec2 q = p*scale, i = floor(q), f = fract(q) - .5;
+      float rnd = rbH(i + scale);
+      if (rnd < .80) return vec3(0.);
+      vec2 c = (vec2(rbH(i + 3.1), rbH(i + 17.7)) - .5)*.52;
+      float rad = .09 + .14*rbH(i + 9.4);
+      vec2 d = (f - c)/rad;
+      float r2 = dot(d, d);
+      if (r2 > 1.) return vec3(0.);
+      return vec3(d, 1. - smoothstep(.78, 1., sqrt(r2)));
+    }
+    float gCr;`,
   color: /* glsl */`
+    gCr = crinkle(vRest);
     diffuseColor.rgb = vec3(.90, .93, .97);`,
-  rough: 'roughnessFactor = mix(.05, .20, crinkle(vRest));',
+  rough: 'roughnessFactor = mix(.045, .18, gCr);',
   normal: /* glsl */`
-    { float h = crinkle(vRest); normal = bumpN(-vViewPosition, normal, h*.0014); }`,
+    normal = bumpN(-vViewPosition, normal, gCr*.0011);`,
   end: /* glsl */`
     {
       vec3 Vv = normalize(vViewPosition);
       vec3 Nv = normalize(normal);
       float ndv = abs(dot(Nv, Vv));
-      float fres = pow(1. - ndv, 2.7);
-      float cr = crinkle(vRest);
+      float fres = pow(1. - ndv, 2.8);
       vec3 wv = inverseTransformDirection(Vv, viewMatrix);
       vec3 wn = inverseTransformDirection(Nv, viewMatrix);
-      vec3 wr = reflect(-wv, wn);
-      // Crisp plastic sheet specular creases + scattered rain droplets outside + warm inner condensation mist trapped inside the bag!
-      float sp1 = pow(max(dot(wr, normalize(vec3(.28, .92, .22))), 0.), 95.)*3.2;
-      float sp2 = pow(max(dot(wr, normalize(vec3(.34, .12, .93))), 0.), 48.)*1.8;
-      float sp3 = pow(max(dot(wr, normalize(vec3(-.65, .55, -.52))), 0.), 36.)*1.1;
-      float dropGrid = rbH(floor(vRest.xz*260. + vRest.y*220.));
-      float wetDrops = smoothstep(.92, .99, dropGrid)*smoothstep(.26, .04, vRest.y);
-      // Warm trapped interior fogging (strongest around warm ankle & lower shin under the rubber band!)
-      float fogBand = smoothstep(.03, .11, vRest.y) * (1. - smoothstep(.21, .265, vRest.y));
-      float fogPatch = .45 + .55*rbN(vec2(atan(vRest.x, vRest.z - .06)*4.5, vRest.y*22.));
-      float fogBeads = .65 + .35*rbN(vec2(atan(vRest.x, vRest.z - .06)*38., vRest.y*180.));
+      // Clear exterior rain beads tilt local reflection normal for tiny crisp specular pinpoints instead of white spots
+      vec2 cylUv = vec2(atan(vRest.x, vRest.z - .06)*0.08, vRest.y);
+      vec3 d1 = rbDrops(cylUv, 130.), d2 = rbDrops(cylUv + .31, 210.);
+      vec3 dr = d1.z > d2.z ? d1 : d2;
+      float dropMask = dr.z * smoothstep(.24, .03, vRest.y);
+      vec3 dn = normalize(wn + vec3(dr.x, dr.y, 0.) * dropMask * 0.55);
+      vec3 wr = reflect(-wv, dn);
+      // Crisp thin polyethylene crease highlights + delicate raindrop glints + subtle warm trapped inner condensation mist
+      float sp1 = pow(max(dot(wr, normalize(vec3(.28, .92, .22))), 0.), mix(110., 200., dropMask))*2.6;
+      float sp2 = pow(max(dot(wr, normalize(vec3(.34, .12, .93))), 0.), 65.)*1.45;
+      float sp3 = pow(max(dot(wr, normalize(vec3(-.65, .55, -.52))), 0.), 45.)*0.90;
+      float dropEdge = dropMask * smoothstep(.45, .95, length(dr.xy)) * 0.28;
+      // Warm trapped interior fogging (soft localized moisture haze around warm ankle & lower shin under the rubber band)
+      float fogBand = smoothstep(.035, .115, vRest.y) * (1. - smoothstep(.205, .260, vRest.y));
+      float fogPatch = .45 + .55*rbN(vec2(atan(vRest.x, vRest.z - .06)*4.2, vRest.y*20.));
+      float fogBeads = .68 + .32*rbN(vec2(atan(vRest.x, vRest.z - .06)*36., vRest.y*160.));
       float innerMist = fogBand * fogPatch * fogBeads * 0.44;
-      // Translucent polyethylene: crystal clear facing center, soft milky trapped condensation mist + silvery crinkled folds!
-      vec3 sheen = vec3(.94, .97, 1.0)*(fres*.85 + sp1 + sp2 + sp3 + wetDrops*.9);
-      vec3 mistCol = vec3(.92, .94, .97) * innerMist * (0.55 + 0.45 * fres);
-      outgoingLight = outgoingLight*.22 + vec3(.86, .90, .95)*(.08 + .32*fres + .16*cr*fres) + mistCol + sheen;
-      diffuseColor.a = clamp(.12 + .64*fres + .14*cr*fres + innerMist*.48 + clamp(sp1 + sp2, 0., 1.)*.55 + wetDrops*.25, .10, .92);
+      vec3 sheen = vec3(.94, .97, 1.0)*(fres*.78 + sp1 + sp2 + sp3 + dropEdge);
+      vec3 mistCol = vec3(.92, .94, .97) * innerMist * (0.50 + 0.50 * fres);
+      outgoingLight = outgoingLight*.20 + vec3(.86, .90, .95)*(.06 + .28*fres + .14*gCr*fres) + mistCol + sheen;
+      diffuseColor.a = clamp(.09 + .58*fres + .12*gCr*fres + innerMist*.44 + clamp(sp1 + sp2, 0., 1.)*.50 + dropEdge*.45, .08, .88);
     }`,
 };
 
@@ -98,17 +115,17 @@ export function buildRainBag(head, U, mtpZ, side = 1) {
       const x = P0[k], y = P0[k + 1], z = P0[k + 2];
       const ang = Math.atan2(x - cx, z - cz);
 
-      // Loose puffy polyethylene bag profile: clears shoe sole & heel below, billows loosely over ankle,
-      // cinches tightly at CINCH_Y under the rubber band, then flares outward into a pleated ruffled cuff!
-      const isFoot = Math.max(0, 1 - y / 0.11);
-      const nearCinch = Math.exp(-(((y - CINCH_Y) / 0.022) ** 2));
+      // Soft polyethylene bag profile: hugs the Mary Jane shoe closely without boxy overhang,
+      // drapes softly around the ankle, cinches tightly under the rubber band at CINCH_Y, then flares into a pleated cuff!
+      const isFoot = Math.max(0, 1 - y / 0.105);
+      const nearCinch = Math.exp(-(((y - CINCH_Y) / 0.020) ** 2));
       const aboveCinch = Math.max(0, (y - CINCH_Y) / (TOP_Y - CINCH_Y));
-      const billow = 0.020 * (1 - nearCinch) * Math.sin(Math.min(1, y / CINCH_Y) * Math.PI);
-      const flare = 0.038 * aboveCinch * aboveCinch;
-      const shoePad = 0.017 * isFoot;
-      // Organic crinkled pleat waves around the circumference
-      const pleat = (0.0032 * Math.sin(ang * 9 + y * 28) + 0.0022 * Math.cos(ang * 15 - y * 42)) * (0.35 + 0.65 * (1 - nearCinch) + 1.2 * aboveCinch);
-      const out = shoePad + billow + flare + pleat + 0.0030;
+      const billow = 0.0115 * (1 - nearCinch) * Math.sin(Math.min(1, y / CINCH_Y) * Math.PI);
+      const flare = 0.030 * aboveCinch * aboveCinch;
+      const shoePad = 0.0085 * isFoot;
+      // Subtle crinkled pleat waves around the circumference
+      const pleat = (0.0020 * Math.sin(ang * 9 + y * 28) + 0.0014 * Math.cos(ang * 15 - y * 42)) * (0.35 + 0.65 * (1 - nearCinch) + 1.15 * aboveCinch);
+      const out = shoePad + billow + flare + pleat + 0.0022;
 
       // Push radially outward from ring centroid (keep sole bottom just above y = 0.001)
       let dx = x - cx, dz = z - cz;
@@ -117,8 +134,8 @@ export function buildRainBag(head, U, mtpZ, side = 1) {
       const nx = N0[k], ny = N0[k + 1], nz = N0[k + 2];
 
       pos[o] = x + dx * out;
-      pos[o + 1] = Math.max(0.0015, y + (isFoot > 0.3 && ny < -0.3 ? -0.003 : ny * out * 0.45));
-      pos[o + 2] = z + dz * out + (z > 0.14 ? 0.020 * isFoot : z < 0.04 ? -0.014 * isFoot : 0);
+      pos[o + 1] = Math.max(0.0015, y + (isFoot > 0.3 && ny < -0.3 ? -0.002 : ny * out * 0.38));
+      pos[o + 2] = z + dz * out + (z > 0.145 ? 0.011 * isFoot : z < 0.03 ? -0.005 * isFoot : 0);
       nrm[o] = nx; nrm[o + 1] = ny; nrm[o + 2] = nz;
 
       // Match rigid-calf GPU skinning (aS = 2 + thigh weight above y = 0.17) and toe-break below!

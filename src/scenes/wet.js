@@ -81,7 +81,7 @@ export default {
           w.value += (0.55 - w.value) * Math.min(1, dt / 9);
           w.value = Math.min(1, w.value + 0.012 * splash.legs[i].hit);
         });
-        if (bare()) this.legs.forEach((l, i) => { const k = soaks[i]; if (l.sock) { l.soleOf.solve(l.lastP, false); k.load.set(l.soleOf.p); k.geometry.attributes.aLoad.needsUpdate = true; } k.wade(water, this.belt); k.update(dt); drips[i].update(dt); });
+        if (bare()) this.legs.forEach((l, i) => { const k = soaks[i]; if (l.sock) { l.soleOf.solve(l.lastP, false); k.load.set(l.soleOf.p); k.geometry.attributes.aLoad.needsUpdate = true; } k.wade(water, this.belt); k.update(dt); drips[i].update(dt, { sync: !!S.manual }); });
         water.update(dt, this.belt);
       },
       /** soaked: water in and on each sock or foot, ml; print: thickest film left on dry stone, um */

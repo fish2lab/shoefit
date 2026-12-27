@@ -99,7 +99,7 @@ export default {
             soak.pour(tip.u, tip.v, med.radius, (s.ml * boost) / s.take, along(s, (a - s.at) / s.take), a - clock + t, b - clock + t);
           }
         }
-        soak.update(t); if (S.shoe === 'none') drip.update(t); brush.visible = !!tip; if (tip) {
+        soak.update(t); if (S.shoe === 'none') drip.update(t, { sync: !!S.manual }); brush.visible = !!tip; if (tip) {
           v.copy(tip.p); if (tip.normal) n.copy(tip.normal); else n.fromArray(near.outer.nr, tip.i * 3);
           near.root.updateWorldMatrix(true, false); v.applyMatrix4(near.root.matrixWorld); n.transformDirection(near.root.matrixWorld);
           if (from && !hand) v.lerpVectors(from, v, on ? 0.7 : 1); from = v.clone();

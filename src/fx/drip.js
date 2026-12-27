@@ -32,9 +32,58 @@ export class Drip {
       void main(){ ivec2 c = ivec2(gl_FragCoord.xy); vec4 s = texelFetch(tState, c, 0); vec2 e = (vec2(c) + .5)/vec2(N) - uAt; e.x -= floor(e.x + .5); e *= texelFetch(tCell, c, 0).xy*vec2(N); s.r *= 1. - uShare*exp(-dot(e, e)/${(REACH * REACH).toExponential(4)}); gl_FragColor = s; }`);
     const ink = material || new MeshPhysicalMaterial({ color: new Color().setRGB(0.003, 0.010, 0.050), roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.03, specularIntensity: 1, envMapIntensity: 1.3 });
     this.balls = new InstancedMesh(new IcosahedronGeometry(1, 3), ink, MAX * 2); this.stains = new InstancedMesh(new LatheGeometry(Array.from({ length: 11 }, (_, i) => { const r = 1 - i / 10; return new Vector2(r, 1 - r * r); }), 40), ink, SPOTS); this.stains.layers.set(NO_REFLECT); this.stains.receiveShadow = true; this.balls.castShadow = !material; if (material) this.balls.renderOrder = 3;
-    for (const m of [this.balls, this.stains]) { m.frustumCulled = false; scene.add(m); } this.reset();
+    for (const m of [this.balls, this.stains]) { m.frustumCulled = false; scene.add(m); }
+    this._pbo = null; this._sync = null; this._filmEst = 0;
+    this.reset();
   }
-  reset() { this.clock = 0; this.hanging = []; this.falling = []; this.floor = []; this.landed = this.shed = 0; this.hits = []; this.rnd = random(11); this.balls.count = this.stains.count = 0; }
+  reset() { this.clock = 0; this.hanging = []; this.falling = []; this.floor = []; this.landed = this.shed = 0; this.hits = []; this.rnd = random(11); this.balls.count = this.stains.count = 0; this._clearAsync(); }
+  _clearAsync() {
+    const gl = this.soak?.renderer?.getContext?.();
+    if (gl && this._sync) { gl.deleteSync(this._sync); this._sync = null; }
+  }
+  /** Non-blocking WebGL2 PBO readback: queues GPU reduction into a PIXEL_PACK_BUFFER and reads back on a subsequent frame once fenced complete (0 ms stall!). */
+  _pollAsync() {
+    const r = this.soak.renderer, gl = r.getContext();
+    if (!(typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext)) return false;
+    if (!this._pbo) {
+      this._pbo = gl.createBuffer();
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this._pbo);
+      gl.bufferData(gl.PIXEL_PACK_BUFFER, this.data.byteLength, gl.STREAM_READ);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    }
+    if (this._sync) {
+      const status = gl.clientWaitSync(this._sync, 0, 0);
+      if (status === gl.WAIT_FAILED) { gl.deleteSync(this._sync); this._sync = null; return false; }
+      if (status !== gl.ALREADY_SIGNALED && status !== gl.CONDITION_SATISFIED) return false;
+      gl.deleteSync(this._sync); this._sync = null;
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this._pbo);
+      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, this.data);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      let V = 0; for (let i = 0; i < N[0] * N[1]; i++) V += this.data[i * 4];
+      this._filmEst = V * 1e-9;
+      return true;
+    }
+    return false;
+  }
+  _kickAsync() {
+    const { soak, sum } = this, r = soak.renderer, gl = r.getContext();
+    if (!(typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext) || this._sync) return false;
+    if (!this._pbo) {
+      this._pbo = gl.createBuffer();
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this._pbo);
+      gl.bufferData(gl.PIXEL_PACK_BUFFER, this.data.byteLength, gl.STREAM_READ);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    }
+    const u = sum.material.uniforms, was = r.getRenderTarget();
+    u.tState.value = soak.state[0].texture; u.tCell.value = soak.cell; u.tWhere.value = soak.where.texture;
+    r.setRenderTarget(this.sums); sum.render(r);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this._pbo);
+    gl.readPixels(0, 0, N[0], N[1] * 2, gl.RGBA, gl.FLOAT, 0);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    this._sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    r.setRenderTarget(was);
+    return true;
+  }
   /** m3 of film on the leg; fills this.data */
   measure() {
     const { soak, sum, data } = this, { renderer: r } = soak, u = sum.material.uniforms, was = r.getRenderTarget(); u.tState.value = soak.state[0].texture; u.tCell.value = soak.cell; u.tWhere.value = soak.where.texture;
@@ -66,15 +115,29 @@ export class Drip {
     // where two stains touch they pull together into one
     for (let i = 0; i < floor.length; i++) { const o = floor[i]; if (o === one || (Math.hypot(o.x - one.x, o.z - one.z) > (cap(o.V).R + cap(one.V).R) * 0.92 && floor.length <= SPOTS)) continue; const [a, b] = o.V > one.V ? [o, one] : [one, o], k = b.V / (a.V + b.V); a.x += (b.x - a.x) * k; a.z += (b.z - a.z) * k; a.V += b.V; floor.splice(floor.indexOf(b), 1); one = a; i = -1; }
   }
-  update(dt) {
+  update(dt, { sync = false } = {}) {
     const { hanging, falling, rnd, HANG, onto } = this, under = (p) => (onto ? onto.at(p) : 0); this.hits.length = 0; if (!(dt > 0)) dt = 0; this.clock += dt;
-    if (this.clock >= TICK && (onto || this.soak.poured > 0)) {
-      this.clock %= TICK; let film = this.measure(); const at = this.places(); for (const h of hanging) h.want = 0;
+    const active = onto || this.soak.poured > 0;
+    let readyFilm = null;
+    if (active) {
+      if (sync) {
+        if (this.clock >= TICK) { this.clock %= TICK; readyFilm = this.measure(); }
+      } else {
+        if (this._pollAsync()) readyFilm = this._filmEst;
+        if (this.clock >= TICK && !this._sync) { this.clock %= TICK; if (!this._kickAsync()) readyFilm = this.measure(); }
+      }
+    }
+    if (readyFilm !== null) {
+      let film = readyFilm; const at = this.places(); for (const h of hanging) h.want = 0;
       for (const o of at) {
         const i = this.root(o); if (i < 0) continue; this.spot(i, o.p); if (o.p.y < under(o.p) + ROOM) continue;
         let h = hanging.find((q) => !q.want && q.p.distanceTo(o.p) < 0.012); if (!h) { if (hanging.length >= MAX) continue; hanging.push(h = { p: o.p.clone(), off: new Vector3(), V: 0, v: new Vector3() }); } h.off.subVectors(h.p, o.p).projectOnPlane(this.out(i, o.p));      // moves over along the surface, not through the air
-         if (h.i !== i) h.last = null; h.i = i; h.want = o.V;
-        if (o.V > HANG * 1.15) { const V = this.shedAt(o, film); film -= V; if (V > 0) { this.shed += V; falling.push({ p: h.p.clone().setY(h.p.y - radius(V) * 1.5), v: h.v.clone(), V }); h.V = 0; h.want = Math.max(1e-12, o.V - V); } }
+        if (h.i !== i) h.last = null; h.i = i; h.want = o.V;
+        if (o.V > HANG * 1.15) {
+          const V = sync ? this.shedAt(o, film) : this.shedAtFast(o);
+          film -= V;
+          if (V > 0) { this.shed += V; falling.push({ p: h.p.clone().setY(h.p.y - radius(V) * 1.5), v: h.v.clone(), V }); h.V = 0; h.want = Math.max(1e-12, o.V - V); }
+        }
       }
     }
     const ease = 1 - Math.exp(-dt / 0.12), gone = 1 - Math.exp(-dt / 0.04), foot = new Vector3(); for (let i = hanging.length - 1; i >= 0; i--) { const h = hanging[i]; h.V += (Math.max(0, h.want - HANG * 0.25) - h.V) * (h.want ? ease : gone); h.p.copy(this.spot(h.i, foot)).add(h.off.multiplyScalar(1 - gone)); if (dt) { h.v.subVectors(foot, h.last || foot).divideScalar(dt); (h.last ||= new Vector3()).copy(foot); } if (!h.want && h.V < HANG * 0.01) hanging.splice(i, 1); }
@@ -96,5 +159,18 @@ export class Drip {
   }
   /** ml: left the leg, still in the air, on the floor */
   read() { const ml = (v) => +(v * 1e6).toFixed(4); return { shed: ml(this.shed), air: ml(this.falling.reduce((a, o) => a + o.V, 0)), floor: ml(this.landed), stains: this.floor.length }; }
-  dispose() { this.sums.dispose(); for (const p of [this.sum, this.take]) { p.material.dispose(); p.dispose(); } for (const m of [this.balls, this.stains]) { this.scene.remove(m); m.geometry.dispose(); m.dispose(); } this.balls.material.dispose(); }
+  /** non-blocking drop break-off for interactive frame pacing (avoids synchronous readPixels stall) */
+  shedAtFast(o) {
+    const { soak, take } = this, { renderer: r, state } = soak, u = take.material.uniforms, was = r.getRenderTarget();
+    const share = Math.min(0.9, this.HANG / o.V);
+    u.tState.value = state[0].texture; u.tCell.value = soak.cell; u.uAt.value.set(o.u - Math.floor(o.u), o.v); u.uShare.value = share;
+    r.setRenderTarget(state[1]); take.render(r); r.setRenderTarget(was); state.reverse(); soak.uniforms.tSoak.value = state[0].texture;
+    return o.V * share * 0.85;
+  }
+  dispose() {
+    this._clearAsync();
+    const gl = this.soak?.renderer?.getContext?.();
+    if (gl && this._pbo) { gl.deleteBuffer(this._pbo); this._pbo = null; }
+    this.sums.dispose(); for (const p of [this.sum, this.take]) { p.material.dispose(); p.dispose(); } for (const m of [this.balls, this.stains]) { this.scene.remove(m); m.geometry.dispose(); m.dispose(); } this.balls.material.dispose();
+  }
 }
