@@ -20,7 +20,7 @@ const wall = stage.wall.material.color.clone().multiplyScalar(2.3);
 const v = new Vector3(), q = new Vector3();
 
 export class Film {
-  constructor() { this.shots = SHOTS; this.size = [W, H]; }
+  constructor() { this.shots = SHOTS; this.size = [W, H]; this.parts = { stage, cam, type }; }
   /** build a shot's world and walk it up to the cut in */
   open(id) {
     this.world?.dispose(); const s = this.shot = SHOTS.find((x) => x.id === id), [name, o] = s.world, w = this.world = WORLDS[name]({ stage, head }, { ...o, phase: s.phase - s.warm / CYCLE }); polish(stage.floor, W, H); if (w.act?.mirror) w.act.mirror.plane.target.setSize(W, H);

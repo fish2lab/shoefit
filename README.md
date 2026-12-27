@@ -171,7 +171,7 @@ M5 Pro，ego lite，WebGL2 / ANGLE Metal，Vite 生产构建。每帧含仿真�
 pnpm build && pnpm exec vite preview --port 5188  # 生产构建的检查与性能测试
 # 另开终端，先运行 ego-browser skill
 ego-browser nodejs < tools/check.js     # 接触、带子、场景切换与资源释放
-ego-browser nodejs < tools/bench.js     # 耗时，单独跑
+ego-browser nodejs < tools/bench.js     # 全部场景的整帧、求解、逐 pass 消融和提交量，另测一个 4K 镜头；单独跑，4K 镜头需要 pnpm dev
 node tools/readings.mjs  # 独立生成 18 组步态采样、4 组整周期贴合和鞋底接触对照，JSON 写到标准输出
 node tools/measure.mjs --frames 21 --toes rest,curl,lift   # 不开浏览器：三角形相交、穿出、压入、CPU 耗时，按搭配和趾姿
 # 液体检查和截图依赖源码，以下改用 pnpm dev --port 5188
