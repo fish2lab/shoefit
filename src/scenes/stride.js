@@ -11,10 +11,10 @@ export const STRIDE_CAMS = {
 };
 const wrap = (p) => ((p % 1) + 1) % 1;
 
-/** Two legs half a cycle apart on a moving belt, and a camera that follows the near one. Any walking scene is this plus its own surroundings. */
+/** Two legs half a cycle apart on a moving belt, and a camera that follows the near one. look: materials, or a function of the leg's number. Any walking scene is this plus its own surroundings. */
 export class Stride {
   constructor({ stage, head, S }, { look, cams = STRIDE_CAMS, both = false } = {}) { this.both = both; this.stage = stage; this.S = S; this.look = look; this.cams = cams; this.legs = [new Leg(head, 1), new Leg(head, -1)]; for (const l of this.legs) stage.scene.add(l.group); }
-  build() { const { S, legs } = this; legs[0].build(S.foot, S.shoe, this.look); legs[1].build(S.foot, S.pair === 'one' && !this.both ? 'none' : S.shoe, this.look); this.clasp(); legs.forEach((l, i) => l.pose(wrap(S.phase + i * 0.5))); }
+  build() { const { S, legs } = this; const look = (i) => (typeof this.look === 'function' ? this.look(i) : this.look); legs[0].build(S.foot, S.shoe, look(0)); legs[1].build(S.foot, S.pair === 'one' && !this.both ? 'none' : S.shoe, look(1)); this.clasp(); legs.forEach((l, i) => l.pose(wrap(S.phase + i * 0.5))); }
   clasp() { for (const l of this.legs) if (l.strap) { l.strap.closed = !this.S.open; if (!this.S.open) l.strap.reset(); } }
   aim(name, out) {
     const l = this.legs[0]; out.set(...this.cams[name].at); if (this.cams[name].path) { out.z += l.zc * 0.90; out.x += 0.036; return out; }

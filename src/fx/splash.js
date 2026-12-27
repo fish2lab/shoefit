@@ -5,10 +5,11 @@ const MAX = 420, RIM = 28, G = 9.8, Y = new Vector3(0, 1, 0);
 /** small seeded generator, so that a scripted capture replays */
 const random = (a) => () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 
-/** outline of what a shoe stands on, rest space: the outermost downward-facing vertex in each direction from the long axis. The arch, and the sole above a heel, never touch */
+/** outline of what a shoe, a sock or a foot stands on, rest space: the outermost downward-facing vertex in each direction from the long axis. The arch, and the sole above a heel, never touch */
 function rim(leg) {
   const best = Array.from({ length: RIM }, () => ({ d: -1 }));
-  for (const k of ['sole', 'heel']) { const { pos: P, nrm: Q } = leg.head.meshes[`${leg.shoe}.${k}`]; for (let i = 0; i < P.length; i += 3) { if (Q[i + 1] > -0.7 || P[i + 1] > 0.009) continue; const x = P[i] + 0.004, z = P[i + 2] - 0.112, a = Math.atan2(x * 2.4, z), b = best[Math.floor((a / (2 * Math.PI) + 0.5) * RIM) % RIM], d = Math.hypot(x * 2.4, z); if (d > b.d) Object.assign(b, { d, p: new Vector3(P[i], P[i + 1], P[i + 2]), out: new Vector3(x, 0, z * 0.45).normalize() }); } }
+  const skins = leg.info ? ['sole', 'heel'].map((k) => leg.head.meshes[`${leg.shoe}.${k}`]) : [{ pos: leg.outer.base.pos, nrm: leg.outer.bn }];
+  for (const { pos: P, nrm: Q } of skins) { for (let i = 0; i < P.length; i += 3) { if (Q[i + 1] > -0.7 || P[i + 1] > 0.009) continue; const x = P[i] + 0.004, z = P[i + 2] - 0.112, a = Math.atan2(x * 2.4, z), b = best[Math.floor((a / (2 * Math.PI) + 0.5) * RIM) % RIM], d = Math.hypot(x * 2.4, z); if (d > b.d) Object.assign(b, { d, p: new Vector3(P[i], P[i + 1], P[i + 2]), out: new Vector3(x, 0, z * 0.45).normalize() }); } }
   return best.filter((b) => b.p).map((b) => ({ ...b, w: bendWeight(b.p.z, leg.M.z), now: new Vector3(), was: null }));
 }
 
@@ -20,7 +21,7 @@ export class Splash {
     this.mesh = new InstancedMesh(new IcosahedronGeometry(1, 2), mat, MAX); this.mesh.instanceMatrix.setUsage(DynamicDrawUsage); this.mesh.frustumCulled = false; this.mesh.count = 0; this.mesh.renderOrder = 3; scene.add(this.mesh);
   }
   /** follow these shoes; call after every Leg.build. update() writes how wet each sole is into wets[i].value */
-  wade(legs, wets) { this.legs = legs.map((leg, i) => ({ leg, wet: wets[i], rim: leg.info ? rim(leg) : [], hit: 0 })); }
+  wade(legs, wets) { this.legs = legs.map((leg, i) => ({ leg, wet: wets[i], rim: rim(leg), hit: 0 })); }
   throw(p, v, r) { if (this.live.length < MAX) this.live.push({ p: p.clone(), v, r }); }
   update(dt, belt, speed) {
     const { water, rnd, live } = this, side = () => rnd() * 2 - 1; if (!(dt > 0)) return 0; let struck = 0;

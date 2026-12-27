@@ -10,10 +10,10 @@ export class Underside {
     // looking straight up through the floor: z to the right, -x up
     const W = width / 2, L = length / 2, cam = this.cam = new OrthographicCamera(-L, L, W, -W, 0.5, 1.6); cam.position.set(center, -1, 0); cam.up.set(-1, 0, 0); cam.lookAt(center, 0, 0); cam.updateMatrixWorld(); this.scene = new Scene(); this.soles = [];
   }
-  /** call after every Leg.build. wets: {value} per leg */
-  wade(legs, wets) {
+  /** call after every Leg.build. wets: {value} per leg; soaks: fx/soak.js per leg, for feet without shoes */
+  wade(legs, wets, soaks = []) {
     for (const { o } of this.soles) o.material.dispose(); this.scene.clear();
-    this.soles = legs.flatMap((l, i) => { const shod = ['sole', 'heel'].filter((k) => l.parts[k]).map((k) => l.parts[k]); return (shod.length ? shod : l.root.children.filter((m) => m.geometry === l.outer.geometry)).map((src) => { const o = new Mesh(src.geometry, soleHeightMaterial(l.U, wets[i], !shod.length)); o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false; o.frustumCulled = false; this.scene.add(o); return { src, o }; }); });
+    this.soles = legs.flatMap((l, i) => { const shod = ['sole', 'heel'].filter((k) => l.parts[k]).map((k) => l.parts[k]); return (shod.length ? shod : l.root.children.filter((m) => m.geometry === l.outer.geometry)).map((src) => { const o = new Mesh(src.geometry, soleHeightMaterial(l.U, wets[i], !shod.length, !shod.length && soaks[i] ? soaks[i].offered : null)); o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false; o.frustumCulled = false; this.scene.add(o); return { src, o }; }); });
   }
   render() {
     const { renderer: r } = this, was = r.getRenderTarget(), c = r.getClearColor(new Color()), a = r.getClearAlpha(), shadows = r.shadowMap.autoUpdate, ac = r.autoClear;

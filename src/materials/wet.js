@@ -7,7 +7,7 @@ import { soakGLSL } from '../fx/soak.js';
  *  - A film hides the stitches and shines like water: smooth, 2 % at normal incidence, its slope from the solved thickness
  */
 const PARS = /* glsl */`${soakGLSL} const vec3 INK_A = vec3(.046, .025, .0050), INK_B = vec3(.013, .0026, .0070);      // a blue that clings to the fibre and a yellow-green that runs ahead: 1/um
-  uniform float uInked; vec4 lq; float sat, film; vec3 dyed(vec2 m){ return INK_A*m.x + INK_B*m.y; }
+  uniform float uInked, uWindow; vec4 lq; float sat, film; vec3 dyed(vec2 m){ return INK_A*m.x + INK_B*m.y; }
   // what a tall window beside the lens throws back off the film: the lamps are overhead, and a film on an upright leg never faces them
   float window(vec3 r){ vec3 z = normalize(vec3(.34, .10, .94)), x = normalize(cross(vec3(0., 1., 0.), z)); vec2 a = vec2(dot(r, x), r.y - z.y)/vec2(.055, .26); a *= a; return dot(r, z) > 0. ? exp(-a.x*a.x - a.y*a.y) : 0.; }`;
 const FETCH = /* glsl */` lq = soakAt(vec2(0.)); sat = clamp(lq.g/uSoak.x, 0., 1.); film = smoothstep(6., 45., lq.r); vec3 ink = dyed(lq.ba) + uInked*(INK_A + INK_B)*lq.r;`;
@@ -15,7 +15,7 @@ const FETCH = /* glsl */` lq = soakAt(vec2(0.)); sat = clamp(lq.g/uSoak.x, 0., 1
 const NORMAL = /* glsl */`if (lq.r > 2.) { vec2 q = tubeAt(), o = vec2(1., 0.); vec2 g = 1.5*uGrid; vec3 a = (textureLod(tWhere, q + vec2(g.x, 0.), 0.).xyz - textureLod(tWhere, q - vec2(g.x, 0.), 0.).xyz)/(2.*g.x), b = (textureLod(tWhere, q + vec2(0., g.y), 0.).xyz - textureLod(tWhere, q - vec2(0., g.y), 0.).xyz)/(2.*g.y);      // m per turn, per length
   vec2 s = vec2(soakAt(o).r - soakAt(-o).r, soakAt(o.yx).r - soakAt(-o.yx).r)*.5e-6*uSoak.zw; vec3 lean = (viewMatrix*vec4(a*s.x/max(dot(a, a), 1e-9) + b*s.y/max(dot(b, b), 1e-9), 0.)).xyz; float l = length(lean); lean *= min(1., .8/max(l, 1e-6));
   vec3 up = normalize((viewMatrix*vec4(cross(b, a), 0.)).xyz); up *= sign(dot(up, nonPerturbedNormal)); normal = normalize(mix(normal, normalize(up - lean), film)); }`;
-const SHINE = /* glsl */`{ vec3 wv = inverseTransformDirection(normalize(vViewPosition), viewMatrix), wr = reflect(-wv, inverseTransformDirection(normal, viewMatrix)); outgoingLight += vec3(.95, .98, 1.)*(film*(.02 + .98*pow(1. - max(dot(normal, normalize(vViewPosition)), 0.), 5.))*window(wr)*9.); }`;
+const SHINE = /* glsl */`{ vec3 wv = inverseTransformDirection(normalize(vViewPosition), viewMatrix), wr = reflect(-wv, inverseTransformDirection(normal, viewMatrix)); outgoingLight += vec3(.95, .98, 1.)*(film*(.02 + .98*pow(1. - max(dot(normal, normalize(vViewPosition)), 0.), 5.))*window(wr)*9.*uWindow); }`;
 const ROUGH = 'roughnessFactor = mix(mix(roughnessFactor, roughnessFactor*.72, sat), .075, film);', PHYS = 'material.sheenColor *= 1. - .85*max(sat, film);';
 /** adds liquid to the options of patch(). kind: skin, thin, thick */
 export function wetted(o, soak, kind) {

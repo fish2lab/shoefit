@@ -3,8 +3,10 @@ import { makeFloor } from '../env/floor.js';
 import { wetFinish } from '../env/wetfloor.js';
 import { Water } from '../fx/water.js';
 import { Splash } from '../fx/splash.js';
-import { shoeMaterials } from '../materials/index.js';
+import { Soak } from '../fx/soak.js';
+import { makeSkin, shoeMaterials } from '../materials/index.js';
 import { PERIOD, STRIDE } from '../foot/gait.js';
+import { Stand } from './stand.js';
 import { Stride, STRIDE_CAMS } from './stride.js';
 
 const cams = {
@@ -12,14 +14,21 @@ const cams = {
   low: { name: '贴地', from: [0.80, 0.105, 0.30], at: [0, 0.050, 0.130], path: true },
   upper: { name: '鞋面', from: [0.26, 0.17, 0.30], at: [0.006, 0.050, 0.150] },
   prints: { name: '水印', from: [1.02, 0.66, -0.42], at: [0.0, 0, -0.20], path: true },
+  wick: { name: '袜面', from: [0.52, 0.135, 0.22], at: [0.055, 0.040, 0.015], path: true },
+  out: { name: '走出去', from: [1.12, 0.78, 0.30], at: [0.0, 0, 0.44], path: true },
 };
+// stands in the water while it climbs, walks out on dry stone, waits there while the prints dry, and comes back
+const OUT = [{ leg: 0, at: 14, take: 1.3, dz: 0.36 }, { leg: 1, at: 15.4, take: 1.4, dz: 0.64 }, { leg: 0, at: 16.9, take: 1.4, dz: 0.56 }, { leg: 0, at: 29, take: 1.5, dz: -0.56 }, { leg: 1, at: 30.6, take: 1.5, dz: -0.64 }, { leg: 0, at: 32.2, take: 1.4, dz: -0.36 }], LOOP = 36;
 const LENGTH = 3 * STRIDE;                            // three strides, so the walk loops together with the floor
 
-/** depth of the standing water, mm. One long puddle the walker crosses in two steps, a shallow one further on, the rest scattered beside the path. z0 = where the near foot first lands */
-function ponds(z0) {
+/** puddles as [z, x, half length, half width, how full]. One long one the walker crosses in two steps, a shallow one further on, the rest scattered beside the path. z0 = where the near foot first lands */
+const crossing = (z0) => [[z0 + 0.30, 0.02, 0.56, 0.34, 1.25], [z0 + 2.02, 0.10, 0.24, 0.20, 0.85], [z0 + 1.30, -0.62, 0.42, 0.24, 1.1], [z0 + 2.40, -0.95, 0.60, 0.22, 1.1], [z0 + 0.45, -0.98, 0.35, 0.16, 1.0]];
+/** one to stand in, with dry stone in front of it */
+const ROUND = [[-0.05, 0.0, 0.31, 0.36, 1.35], [0.25, -0.72, 0.42, 0.24, 1.1], [1.25, -0.95, 0.60, 0.22, 1.1]];
+/** depth of the standing water, mm */
+function ponds(blob) {
   const hash = (i, j) => { const s = Math.sin(i * 127.1 + j * 311.7) * 43758.5453; return s - Math.floor(s); }, S = (t) => t * t * (3 - 2 * t);
   const noise = (z, x, f) => { const n = Math.round(LENGTH * f), u = z / LENGTH * n, v = x * f, i = Math.floor(u), j = Math.floor(v), a = S(u - i), b = S(v - j), h = (p, q) => hash(((p % n) + n) % n, q); return (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) + (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b; };
-  const blob = [[z0 + 0.30, 0.02, 0.56, 0.34, 1.25], [z0 + 2.02, 0.10, 0.24, 0.20, 0.85], [z0 + 1.30, -0.62, 0.42, 0.24, 1.1], [z0 + 2.40, -0.95, 0.60, 0.22, 1.1], [z0 + 0.45, -0.98, 0.35, 0.16, 1.0]];
   return (z, x) => {
     let f = 0; for (const [c, cx, rz, rx, k] of blob) { let d = z - c; d -= Math.round(d / LENGTH) * LENGTH; f = Math.max(f, k * (1 - Math.hypot(d / rz, (x - cx) / rx))); }
     f += 0.30 * (noise(z, x, 6) - 0.5) + 0.16 * (noise(z, x, 17) - 0.5) + 0.05 * (noise(z, x, 48) - 0.5); return Math.max(0, Math.min(1, (f - 0.12) * 2.6)) * 3.2;
@@ -33,21 +42,27 @@ function lights() {
 }
 
 export default {
-  id: 'wet', name: '湿地面', cams, cam: 'hero', panel: ['wet'], shod: true,
+  id: 'wet', name: '湿地面', cams, cam: 'hero', panel: ['wet', 'shoe-off'],
   create(ctx) {
-    const { stage, head, S, step } = ctx, soak = { value: 0.75 }, wets = [{ value: 0 }, { value: 0 }], walk = new Stride(ctx, { cams, both: true, look: { shoe: (n, U) => shoeMaterials(n, U, soak) } });
-    walk.build(); const near = walk.legs[0].pose(0.25), z0 = ((near.zc + 0.25 * STRIDE) % LENGTH + LENGTH) % LENGTH;
-    const water = new Water(stage.renderer, { length: LENGTH, center: -0.35, depth: ponds(z0), step }), splash = new Splash(stage.scene, water), floor = makeFloor(wetFinish(water)), row = lights(); floor.glow.value = 0.8; stage.scene.add(row); stage.dress({ floor });
-    let from = null; const wade = () => { water.wade(walk.legs, wets); splash.wade(walk.legs, wets); };
+    const { stage, S, step } = ctx, leather = { value: 0.75 }, wets = [{ value: 0 }, { value: 0 }], bare = () => S.shoe === 'none', still = S.wade === 'stand'; let soaks = null;
+    // without shoes the sock or the skin itself gets wet: its water is solved, and what it leaves on the stone it no longer has
+    const look = (i) => (bare() ? { sock: (U, cuff, sock) => sock.material(U, cuff, soaks[i].uniforms), skin: (U, veiled, back) => makeSkin(U, veiled, back, S.foot === 'bare' ? soaks[i].uniforms : null) } : { shoe: (n, U) => shoeMaterials(n, U, leather) }), walk = still ? new Stand(ctx, { cams, steps: OUT, loop: LOOP, look }) : new Stride(ctx, { cams, both: true, look }), Kind = Object.getPrototypeOf(walk);
+    const dress = () => { if (bare()) soaks ||= [0, 1].map(() => new Soak(stage.renderer, { reach: 0.30 })); Kind.build.call(walk); if (bare()) walk.legs.forEach((l, i) => soaks[i].wear(l)); };
+    dress(); const near = still ? null : walk.legs[0].pose(0.25), z0 = near && ((near.zc + 0.25 * STRIDE) % LENGTH + LENGTH) % LENGTH;
+    const water = new Water(stage.renderer, { length: LENGTH, center: -0.35, depth: ponds(still ? ROUND : crossing(z0)), step }), splash = new Splash(stage.scene, water), floor = makeFloor(wetFinish(water)), row = lights(); floor.glow.value = 0.8; stage.scene.add(row); stage.dress({ floor });
+    let from = null; const wade = () => { water.wade(walk.legs, wets, bare() ? soaks : undefined); splash.wade(walk.legs, wets); };
     return Object.assign(walk, {
-      water, splash, build() { Stride.prototype.build.call(this); wade(); },
+      water, splash, get soaks() { return bare() ? soaks : null; }, build() { dress(); wade(); },
       update(dt) {
-        Stride.prototype.update.call(this, dt); for (const l of this.legs) l.group.updateMatrixWorld(true);
+        Kind.update.call(this, dt); for (const l of this.legs) l.group.updateMatrixWorld(true);
         const moved = from === null ? 0 : this.belt - from; from = this.belt; if (Math.abs(moved) > 0.2 || moved < -1e-6) splash.reset();
-        const hit = splash.update(dt, this.belt, moved / dt); soak.value += (0.55 - soak.value) * Math.min(1, dt / 9); soak.value = Math.min(1, soak.value + 0.012 * hit); water.update(dt, this.belt);
+        const hit = splash.update(dt, this.belt, moved / dt); leather.value += (0.55 - leather.value) * Math.min(1, dt / 9); leather.value = Math.min(1, leather.value + 0.012 * hit); let taken = true;
+        if (bare()) this.legs.forEach((l, i) => { const k = soaks[i]; if (l.sock) { l.soleOf.solve(l.lastP); k.load.set(l.soleOf.p); k.geometry.attributes.aLoad.needsUpdate = true; } k.wade(water, this.belt); k.update(dt); taken &&= k.moved; });
+        water.update(dt, this.belt, taken);
       },
-      read: () => ({ drops: splash.live.length, soak: +soak.value.toFixed(2), soles: wets.map((w) => +w.value.toFixed(2)) }),
-      dispose() { Stride.prototype.dispose.call(this); water.dispose(); splash.dispose(); floor.dispose(); stage.scene.remove(row); row.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); },
+      /** soaked: water in and on each sock or foot, ml; print: thickest film left on dry stone, um */
+      read: () => ({ drops: splash.live.length, soak: +leather.value.toFixed(2), soles: wets.map((w) => +w.value.toFixed(2)), ...(bare() ? { soaked: soaks.map((k) => { const r = k.read(); return +(r.film + r.held).toFixed(3); }) } : {}) }),
+      dispose() { Kind.dispose.call(this); soaks?.forEach((k) => k.dispose()); water.dispose(); splash.dispose(); floor.dispose(); stage.scene.remove(row); row.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); },
     });
   },
 };
