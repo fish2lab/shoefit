@@ -3,7 +3,7 @@
 const { writeFileSync, mkdirSync, existsSync, readFileSync, renameSync, readdirSync, statSync } = await import('node:fs');
 const { createHash } = await import('node:crypto'), { homedir } = await import('node:os');
 const A = globalThis.ARGS, { out, root = homedir() + '/Project/shoefit', space = 'shoefit-film', reel = '', n = 16, shutter = 0.5, w = 960, h = 540, dpr = 1, pages = 1 } = A;
-if (![w, h, n, pages].every((v) => Number.isInteger(v) && v > 0) || !(dpr > 0 && dpr <= 2 && shutter >= 0 && shutter <= 1) || !['', 'closeup', 'study'].includes(reel)) throw Error('invalid render settings');
+if (![w, h, n, pages].every((v) => Number.isInteger(v) && v > 0) || !(dpr > 0 && dpr <= 2 && shutter >= 0 && shutter <= 1) || !['', 'closeup', 'study', 'lab'].includes(reel)) throw Error('invalid render settings');
 mkdirSync(out, { recursive: true });
 const stop = () => existsSync(out + '/STOP'), t0 = Date.now();
 function digest(paths) {
