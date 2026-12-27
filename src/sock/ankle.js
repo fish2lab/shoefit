@@ -2,7 +2,8 @@ import { clothGrid, springForces } from '../vendor/cloth.js';
 
 // Only the ankle of the thick sock has spare material. Solve in the local
 // normal direction so global leg acceleration cannot pull yarn off the skin.
-export function ankleCloth(layer, cols) {
+// stiff(i): the knit's stiffness against its shaft, see ribs() in index.js.
+export function ankleCloth(layer, cols, stiff) {
   const rows = 25, start = 42*cols, count = rows*cols;
   const edges = [], lengths = [], p = layer.bind;
   function edge(i,j) {
@@ -19,6 +20,7 @@ export function ankleCloth(layer, cols) {
   const ids = Uint16Array.from(edges), rest = Float32Array.from(lengths);
   const x = layer.p.subarray(start*3,(start+count)*3), n = layer.sn.subarray(start*3);
   const forces = new Float32Array(x.length), offset = new Float32Array(count), velocity = offset.slice();
+  const hold = offset.map((_,i) => stiff(i+start));
   const mask = offset.map((_,i) => Math.sin(Math.PI*Math.floor(i/cols)/(rows-1))**2);
   let elapsed = 0;
   return dt => {
@@ -30,7 +32,7 @@ export function ankleCloth(layer, cols) {
       for (let i=0; i<count; i++) {
         const a = 3*i;
         const f = forces[a]*n[a]+forces[a+1]*n[a+1]+forces[a+2]*n[a+2];
-        const v = velocity[i]*.96 + f*mask[i] - .12*offset[i];
+        const v = velocity[i]*.96 + f*mask[i] - .12*hold[i]*offset[i];
         const limit = .0005*mask[i];
         const d = Math.max(-limit, Math.min(limit,offset[i]+v))-offset[i];
         offset[i] += d;

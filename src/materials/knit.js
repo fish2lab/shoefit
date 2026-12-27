@@ -25,8 +25,12 @@ const THICK = {
   normal: /* glsl */`{ vec2 m = textureGrad(tNor, kuv, kx, ky).xy*2.-1.; normal = mapN(-vViewPosition, normal, kx, ky, m*.75);
   normal = bumpN(-vViewPosition, normal, kh*.00018*kfade + .00016*rib - welt*.0006); }`,
 };
+// Opacity, gloss and rim light from the stretch at each vertex: idea and signs from 790395245/stocking-tension (MIT), numbers fitted to this look.
 const THIN = {
-  pars: KNIT_PARS,
+  pars: KNIT_PARS + `varying vec2 vStretch; uniform vec4 uRun[3];
+  // x: 1 inside a ladder, y: the loops curled up along its edge
+  vec2 ladder(float a, float v, float px){ vec2 o = vec2(0.); for (int i = 0; i < 3; i++) { vec4 r = uRun[i]; if (r.w <= 0.) continue; float q = (v - .5*(r.y + r.z))/(.5*(r.z - r.y)); if (abs(q) > 1.) continue;
+    float d = abs(fract(a - r.x + .5) - .5)*232., w = r.w*sqrt(1. - q*q)*(.86 + .14*sin(v*900.)), s = max(.5, px); o = max(o, vec2(1. - smoothstep(w - s, w + s, d), exp(-pow((d - w - .3)/(.55 + .5*px), 2.))/(1. + px))); } return o; }`,
   color: /* glsl */`
   ${knitUv('5.', '.050')}
   float ku = ang()*232., kr = vKnit.z/.00079, kgap;
@@ -39,22 +43,26 @@ const THIN = {
   float seam = (1.-smoothstep(.0003,.0011,abs(distal-.186)));
   float heel = 1.-smoothstep(.022,.041,length(vRest.yz-vec2(.012,.007)));
   kfade *= 1.-smoothstep(.194,.220,distal);
+  float give = vStretch.x > .01 ? clamp(vStretch.x, .6, 2.) : 1., wide = max(vStretch.y, .5);      // area against as worn; stitch size against its neighbours
+  float open = max(0., give - 1.); vec2 run = ladder(ang(), vKnit.z, kfw*232.);
+  float rung = mix(.30, smoothstep(.55, .95, abs(cos(3.14159265*kr))), course(fwidth(kr)));
   diffuseColor.rgb *= 1. + .45*(kgap - .62)*kfade + .055*cos(6.2831853*kr)*kfade;`,
-  rough: 'roughnessFactor = clamp(roughnessFactor*mix(.75, 1.2, textureGrad(tRgh, kuv, kx, ky).r), .25, 1.);',
+  rough: 'roughnessFactor = clamp(roughnessFactor*mix(.75, 1.2, textureGrad(tRgh, kuv, kx, ky).r) - .30*open, .25, 1.);',
   normal: /* glsl */`{ vec2 m = textureGrad(tNor, kuv, kx, ky).xy*2.-1.; normal = mapN(-vViewPosition, normal, kx, ky, m*.52);
-  normal = bumpN(-vViewPosition, normal, kh*.000039*kfade + seam*.00016); }`,
+  normal = bumpN(-vViewPosition, normal, kh*.000039*kfade*(1.-run.x) + seam*.00016 + run.y*.00012); }`,
   end: /* glsl */`
   { // Beer-Lambert through the yarn: longer path at grazing angles gives the whiter silhouette, stretched knit over the calf is sheerer than on the foot
     float nv = max(abs(dot(nonPerturbedNormal, normalize(vViewPosition))), .13);
     // A soft silvery grazing lobe, strongest along the stretched ankle.
-    float nap = pow(1.-nv,2.)*(1.-.68*toe);
+    float nap = pow(1.-nv,2.)*(1.-.68*toe)*(1.+1.4*open)*(1.-.8*run.x);
     outgoingLight += vec3(.103,.114,.139)*nap;
     float body = mix(.81,.42,smoothstep(.050,.17,vRest.y)) + 1.94*toe + .63*heel + inCuff*1.6 + seam*.84;
-    float tau = uDenier*(body - .14*smoothstep(.0,.0025,vPress))*mix(1., mix(.57,1.36,kgap),kfade);
+    float tau = uDenier*(body - .14*smoothstep(.0,.0025,vPress))*mix(1., mix(.57-.5*open,1.36+.4*open,kgap),kfade)/(pow(give,1.35)*pow(wide,.8));
+    tau = mix(tau, uDenier*.95*rung, run.x) + uDenier*.75*run.y;
     diffuseColor.a = 1.-exp(-tau/pow(nv,.78));
     float fiber = smoothstep(.72,.99,h13(vec3(floor(ku),floor(kr),3.)));
     outgoingLight += vec3(.44,.45,.49)*smoothstep(.03,.34,dot(outgoingLight,vec3(.3333)))*fiber*pow(1.-nv,1.5)*kfade*mix(1., .5*pow(clamp(kh/1.15,0.,1.),4.), 1.-smoothstep(.04,.22,max(kfw*232.,fwidth(kr)))); }`,
 };
 
 export const makeThick = (U, cuff) => patch(P({ color: rgb(0.80, 0.79, 0.785), roughness: 0.95, specularIntensity: 0.25, sheen: 0.6, sheenRoughness: 0.65, sheenColor: rgb(0.45, 0.45, 0.48) }), U, { dyn: true, knit: true, sss: [0.20, 0.18, 0.17], frag: THICK, key: 'thick', uniforms: { uCuff: { value: cuff }, uDenier: { value: 0 }, tNor: T.jersey_melange_nor_gl, tDet: T.jersey_melange_diff, tRgh: T.cotton_jersey_rough } });
-export const makeThin = (U, cuff) => patch(P({ color: rgb(.745, .711, .674), roughness: .54, specularIntensity: 0.45, sheen: 0.45, sheenRoughness: 0.38, sheenColor: rgb(0.62, 0.62, 0.68), transparent: true, depthWrite: true }), U, { dyn: true, knit: true, sss: [0.24, 0.19, 0.17], frag: THIN, key: 'thin', uniforms: { uCuff: { value: cuff }, uDenier: { value: 0.50 }, tNor: T.crepe_satin_nor_gl, tDet: T.cotton_jersey_diff, tRgh: T.crepe_satin_rough } });
+export const makeThin = (U, cuff) => patch(P({ color: rgb(.745, .711, .674), roughness: .54, specularIntensity: 0.45, sheen: 0.45, sheenRoughness: 0.38, sheenColor: rgb(0.62, 0.62, 0.68), transparent: true, depthWrite: true }), U, { dyn: true, knit: true, sss: [0.24, 0.19, 0.17], vert: { pars: 'attribute vec2 aStretch; varying vec2 vStretch;', main: 'vStretch = aStretch;' }, frag: THIN, key: 'thin', uniforms: { uCuff: { value: cuff }, uDenier: { value: 0.50 }, tNor: T.crepe_satin_nor_gl, tDet: T.cotton_jersey_diff, tRgh: T.crepe_satin_rough } });

@@ -18,6 +18,7 @@ export function makePanel({ S, set, scene, act, stat, stage }) {
   $('#play').onclick = () => { S.playing = !S.playing; sync(); };
   $('#blur').onclick = () => { S.blur = !S.blur; sync(); };
   $('#unbuckle').onclick = () => set({ open: !S.open });
+  $('#snag').onclick = () => set({ runs: (S.runs + 1) % 4 });
   const cycle = (d) => set(COMBOS[(COMBOS.findIndex((c) => c.shoe === S.shoe && c.foot === S.foot) + d + COMBOS.length) % COMBOS.length]);
   $('#prev').onclick = () => cycle(-1); $('#next').onclick = () => cycle(1);
   $('#toggle').onclick = () => { const hidden = document.body.classList.toggle('immersive'); $('#toggle').textContent = hidden ? '控制台' : '隐藏'; $('#toggle').setAttribute('aria-expanded', String(!hidden)); };
@@ -30,7 +31,7 @@ export function makePanel({ S, set, scene, act, stat, stage }) {
       for (const e of document.querySelectorAll('[data-in]')) e.hidden = !e.dataset.in.split(' ').some(has); for (const e of document.querySelectorAll('[data-out]')) e.hidden = e.dataset.out.split(' ').some(has); $('#blur').hidden = !!d.flat;
     }
     for (const g of document.querySelectorAll('[data-group]')) for (const b of g.children) b.classList.toggle('on', String(S[g.dataset.group]) === b.value);
-    $('#play').textContent = S.playing ? '暂停' : '播放'; $('#unbuckle').textContent = S.open ? '扣上搭扣' : '解开搭扣'; $('#unbuckle').disabled = $('#slack').disabled = !SHOES[S.shoe].strap; const off = S.shoe === 'none' && !has('grid'); $('#slip').disabled = off || S.fit === 'force'; $('#mu').disabled = off || S.fit === 'curve'; $('#speed').value = S.speed;
+    $('#play').textContent = S.playing ? '暂停' : '播放'; $('#unbuckle').textContent = S.open ? '扣上搭扣' : '解开搭扣'; $('#unbuckle').disabled = $('#slack').disabled = !SHOES[S.shoe].strap; $('#snag').disabled = !SOCKS[S.foot].veil; $('#snag').textContent = S.runs === 3 ? '换新袜' : '勾丝'; const off = S.shoe === 'none' && !has('grid'); $('#slip').disabled = off || S.fit === 'force'; $('#mu').disabled = off || S.fit === 'curve'; $('#speed').value = S.speed;
     $('#blur').textContent = `背景虚化 ${S.blur ? 'ON' : 'OFF'}`; $('#blur').classList.toggle('on', S.blur); $('#name').textContent = has('grid') ? '' : `${SOCKS[S.foot].name} · ${SHOES[S.shoe].name}`;
   }
   /** section through the near shoe: insole vs. underside of the foot, true scale */
@@ -44,6 +45,7 @@ export function makePanel({ S, set, scene, act, stat, stage }) {
     if (S.playing) $('#phase').value = S.phase % 1; act().hud?.(); $('#fps').textContent = `${(1000 / stage.ms).toFixed(0)} fps / ${stat.cpu.toFixed(1)} ms`; if (scene().panel.includes('grid')) return;
     const l = act().legs[0], s = l.strap, mm = (v) => (v * 1000).toFixed(1) + ' mm'; if ($('#more').open) section(l);
     $('#gap').textContent = l.last ? mm(l.heelGap()) : '–'; $('#buckle').textContent = s ? mm(s.travel()) : '–'; $('#tension').textContent = s ? Math.round(s.tension * 100) + ' %' : '–'; const b = S.fit === 'force' && l.slipModel?.last; $('#moment').textContent = b ? `${b.open.toFixed(2)} / ${b.close.toFixed(2)} / ±${b.grip.toFixed(2)} N·m` : '–'; $('#press').textContent = l.last ? mm(l.outer.maxPen) : '–'; const t = l.toes.read(); $('#bend').textContent = `${t.toe.join(' ')}° / ${t.fold.toFixed(1)} mm`;
+    const k = l.sockRead(); $('#band').textContent = k.band ? `${k.band.kPa.toFixed(1)} kPa / ${k.band.back.toFixed(1)}·${k.band.front.toFixed(1)} mm` : '–'; $('#knit').textContent = k.stretch ? `小腿 ${k.stretch.calf}% 踝 ${k.stretch.ankle}%，动作 ${k.stretch.least}~+${k.stretch.most}%` : k.wall ? `${k.wall.loose.toFixed(1)} mm，最薄 ${k.wall.least.toFixed(1)} mm` : '–';
   }
   return { sync, hud };
 }

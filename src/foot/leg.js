@@ -3,7 +3,9 @@ import { Layer } from './layer.js';
 import { HeelSlip } from './slip.js';
 import { Toes, ToeSkin, poseOf } from './toes.js';
 import { rootPose, heelSlip, heelLoad, load, shankLean, thighLean, lateral, onSpot } from './gait.js';
-import { SOCKS, skinOffset } from '../sock/index.js';
+import { SOCKS, skinOffset, biteOf, ribs } from '../sock/index.js';
+import { Tension, Ladders } from '../sock/tension.js';
+import { Shell } from '../sock/shell.js';
 import { SHOES, partGeometry, lobesOf } from '../shoe/index.js';
 import { Last } from '../shoe/last.js';
 import { Strap } from '../shoe/strap.js';
@@ -25,7 +27,7 @@ export const LOOK = { skin: makeSkin, sock: (U, cuff, sock) => sock.material(U, 
  *   build(foot, shoe, look)  names from SOCKS and SHOES, look overrides LOOK
  *   update(p, dt, o)  solve gait phase p. o: {fit: 'force' | 'curve', mu: friction of the upper, slip: scale of the preset curve, slack: strap,
  *                    tick: solve the strap in steps of exactly this long, for callers whose dt varies: where it settles depends on the step
- *                    toes: a pose by name or {toe: [5] -1 lifted .. 1 curled, fan}, see foot/toes.js}
+ *                    toes: a pose by name or {toe: [5] -1 lifted .. 1 curled, fan}, see foot/toes.js; runs: ladders in a sheer sock}
  *   anchor  null: walks on the belt; {x, z}: steps in place there; with {dx, dz, yaw, turn} too: stands there, and a cycle carries it dx, dz further and turns it
  *   motion  replaces the walk: {root(leg, ankle), shank, thigh, yaw, open(leg), felt}, see swing.js
  *   sway    extra lean of the shank, rad
@@ -40,12 +42,14 @@ export class Leg {
     U.uHinge.value.set(on ? info.h0 : 0, this.M.z); this.geo = { ...(on ? { zb: info.zb, zt: info.zt, zPivot: this.M.z + 0.030, toeY: info.toeY } : { zb: 0, zt: head.len, zPivot: head.len - 0.035, toeY: 0.004 }), pitch: K.pitch, bend: K.bend, hy: U.uHinge.value.x, hz: this.M.z };
     const add = (geom, mat, shoeSign = 0, cast = true) => { const o = new Mesh(geom, mat); o.frustumCulled = false; o.castShadow = cast; o.receiveShadow = true; o.customDepthMaterial = depthMaterial(U, shoeSign); this.root.add(o); return o; };
     // ---- skin and sock layers
-    this.skin = null; this.sock = null; this.ankleCloth = null;
-    if (look.under || !S.mesh) { this.skin = new Layer(m.skin, head, S.skinAbove ? (p, i) => p[i + 1] > S.skinAbove : null, { rigidCalf: true, probe: look.probe && !S.mesh }); add(this.skin.geometry, look.skin(U, !!S.veil, S.veil && !on ? 0.0015 : 0), 0, look.calf); this.skin.bakeOffsets(skinOffset(S, this.skin.bind, on)); if (S.veil) this.skin.shrink(); }
+    this.skin = null; this.sock = null; this.ankleCloth = null; this.tension = null; this.ladders = null; this.shell = null; const bite = this.bite = biteOf(S, m.skin.pos);
+    if (look.under || !S.mesh) { this.skin = new Layer(m.skin, head, S.skinAbove ? (p, i) => p[i + 1] > S.skinAbove : null, { rigidCalf: true, probe: look.probe && !S.mesh }); add(this.skin.geometry, look.skin(U, !!S.veil, S.veil && !on ? 0.0015 : 0), 0, look.calf); this.skin.bakeOffsets(skinOffset(S, this.skin.bind, on, bite)); if (S.veil) this.skin.shrink(); }
     if (S.mesh) {
       const q = m[S.mesh]; this.sock = new Layer(q, head, null, { rigidCalf: !!S.rigidCalf, probe: look.probe }); const { bind, knit } = this.sock;
       const mesh = add(this.sock.geometry, look.sock(U, q.cuff, S), 0, look.calf); if (S.veil) mesh.renderOrder = 2;
-      this.sock.bakeOffsets(S.offset({ cols: q.cols, cuff: q.cuff, t: S.t, y: (i) => bind[i * 3 + 1], along: (i) => knit[i * 2 + 1] })); this.ankleCloth = S.cloth?.(this.sock, q.cols) || null;
+      this.sock.bakeOffsets(S.offset({ cols: q.cols, cuff: q.cuff, t: S.t, y: (i) => bind[i * 3 + 1], along: (i) => knit[i * 2 + 1], bite: (i) => bite.at(bind[i * 3], bind[i * 3 + 1], bind[i * 3 + 2]) }));
+      if (S.veil) { this.tension = new Tension(this.sock, q); this.ladders = new Ladders(this.tension, U); }
+      if (S.cloth) { const zone = (i) => ribs(knit[i * 2 + 1], bind[i * 3 + 1], q.cuff); this.ankleCloth = S.cloth(this.sock, q.cols, (i) => zone(i).stiff); this.shell = new Shell(this.sock, { cols: q.cols, thickness: Float32Array.from({ length: this.sock.n }, (_, i) => S.t * zone(i).wall) }); add(this.shell.geometry, look.sock(U, q.cuff, S), 0, false); }
     }
     this.outer = this.sock || this.skin; this.under = this.sock ? this.skin : null;
     if (!on) { this.outer.bindFloor(); this.under?.bindFloor(); }
@@ -118,17 +122,24 @@ export class Leg {
     }
   }
   surfaceFinish() { this.outer.finish(); this.under?.finish(); }
+  /** what the knit does once the surface is final */
+  knit(dt, { runs = 0 }) { this.tension?.update(this.beta, this.U.uHinge.value); if (this.ladders) { const l = this.ladders; if (l.list.length > runs) l.clear(); while (l.list.length < Math.min(3, runs)) l.snag(); l.update(dt); } this.shell?.update(); }
   update(p, dt, o) {
     // a scrubbed phase teleports the foot: put the strap back in its fitted pose and walk it to the new phase instead of letting it be run over
     const jump = (q) => q - Math.round(q); if (this.strap && dt > 0 && Math.abs(jump(p - (this.lastP ?? p))) > 0.045) { this.strap.reset(); const d = jump(p - 0.15); for (let k = 0; k < 8; k++) { this.lastP = 0.15 + d * k / 8; this.update(((this.lastP % 1) + 1) % 1, 1 / 60, o); } }
     this.lastP = p;
-    this.surface(p, dt, o); if (!this.strap) this.surfaceFinish();   // with a strap, normals are rebuilt once, after its imprint
+    this.surface(p, dt, o); if (!this.strap) { this.surfaceFinish(); this.knit(dt, o); }   // with a strap, normals are rebuilt once, after its imprint
     if (this.strap) {
       const s = this.strap; s.slack = o.slack || 0; const felt = this.motion?.felt || DOWN, g = felt.clone().transformDirection(this.world.clone().invert()).multiplyScalar(felt.length()), { outer, under } = this;
       if (o.tick) { for (this.clock = Math.min((this.clock || 0) + dt, 4 * o.tick); this.clock >= o.tick; this.clock -= o.tick) s.step(o.tick, g); } else if (dt > 0) s.step(Math.min(dt, 1 / 40), g);
-      s.dentLayer(outer, s.dent, 0, 0.0100); outer.finish(); if (this.Sock.veil && under) s.dentLayer(under, this.skinDent, 0.0010, 0.0100); under?.finish();
+      s.dentLayer(outer, s.dent, 0, 0.0100); outer.finish(); if (this.Sock.veil && under) s.dentLayer(under, this.skinDent, 0.0010, 0.0100); under?.finish(); this.knit(dt, o);
       s.render(this.buckle, this.keeper); this.strapHole.value = s.hole; this.bucklePivot.matrix.copy(about(this.beta, new Vector3(0, this.U.uHinge.value.x, this.M.z))); this.bucklePivot.matrixWorldNeedsUpdate = true;
     }
+  }
+  /** what the sock reports: knit stretch in %, the band's pressure and dents, the wall of a thick sock where the shoe presses hardest */
+  sockRead() {
+    const { bite, tension, shell, ladders, sock, Sock } = this, mm = (v) => +(v * 1000).toFixed(2), r = {}; if (bite) r.band = { kPa: +(bite.pressure / 1000).toFixed(2), back: mm(bite.back), front: mm(bite.front) }; if (tension) { r.stretch = tension.read(); if (ladders.length) r.ladder = mm(ladders.length); }
+    if (shell) { let thin = 1; for (let i = sock.cols * 4; i < sock.rows * sock.cols; i++) thin = Math.min(thin, shell.wall(i)); r.wall = { loose: mm(Sock.t), least: mm(thin) }; } return r;
   }
   /** mid-line section inside the shoe: [z, underside of foot or sock, insole] in rest space, metres */
   section() { const q = this.outer.p, lo = new Map(); for (let i = 0; i < q.length; i += 3) if (Math.abs(q[i]) < 0.009 && q[i + 1] < 0.11) { const k = Math.round(q[i + 2] / 0.005); if (!(lo.get(k) < q[i + 1])) lo.set(k, q[i + 1]); } return [...lo].sort((a, b) => a[0] - b[0]).map(([k, y]) => [k * 0.005, y, this.last.insole(k * 0.005)]); }

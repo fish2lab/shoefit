@@ -3,7 +3,8 @@ import { MeshPhysicalMaterial, MeshDepthMaterial, RGBADepthPacking, ShaderChunk,
 const five = () => Array.from({ length: 5 }, () => new Vector4());
 /** uniforms shared by everything that lives in one shoe's rest space */
 export const footUniforms = () => ({ uCut: { value: 0 }, uBeta: { value: 0 }, uHinge: { value: new Vector2() }, uLobe: { value: [new Vector4(), new Vector4(), new Vector4()] }, uLobeA: { value: [0, 0, 0] }, uCrease: { value: 0 },
-  uToe: { value: five() }, uRay: { value: five() }, uKnuckle: { value: five() } });      // toes: see Toes.uniforms and Leg.build
+  uToe: { value: five() }, uRay: { value: five() }, uKnuckle: { value: five() },
+  uRun: { value: [new Vector4(), new Vector4(), new Vector4()] } });      // ladders in a sheer knit, sock/tension.js
 
 // ---------------------------------------------------------------- deformation shared by all layers of one shoe
 const VERT_PARS = /* glsl */`
