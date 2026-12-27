@@ -12,7 +12,7 @@ export class Layer {
     // Keep the material coordinates and offset directions from the bake.
     // finish() rebuilds the rendered normals on the actual deformed surface.
     let { idx, w, nrm, knit } = mesh;
-    const pos = plantarShape(mesh, head), n = pos.length / 3;
+    const pos = plantarShape(mesh, head, opt.thickness), n = pos.length / 3;
     if (filter) { const t = []; for (let i = 0; i < idx.length; i += 3) if (filter(pos, idx[i] * 3) && filter(pos, idx[i + 1] * 3) && filter(pos, idx[i + 2] * 3)) t.push(idx[i], idx[i + 1], idx[i + 2]); idx = Uint32Array.from(t); }
     this.n = n; this.bind = pos; this.bn = nrm; this.w = w; this.idx = idx; this.knit = knit; this.head = head;
     this.area = new Float32Array(n);       // m^2 per vertex, for contact forces

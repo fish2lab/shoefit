@@ -5,8 +5,9 @@ const bell = (t) => Math.exp(-t * t);
 const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const shaped = new WeakMap();
 
-export function plantarShape(mesh, head) {
-  if (shaped.has(mesh)) return shaped.get(mesh);
+export function plantarShape(mesh, head, thickness = 0) {
+  const cached = shaped.get(mesh);
+  if (cached?.head === head && cached.thickness === thickness) return cached.pos;
   const size = head.len * 1000, pos = mesh.pos.slice();
   const digits = head.toes.map(({ tip, joints, dir }, digit) => {
     const length = tip[2] - joints.at(-1)[2];
@@ -25,6 +26,9 @@ export function plantarShape(mesh, head) {
   });
   // Compress the space between adjacent pads with one smooth field.
   // Each flank approaches the seam from its own side. Leave the web mobile.
+  // A thick fabric bridges a cleft narrower than its wall. Keep the
+  // broad pad curvature, attenuate only the local motion into the cleft.
+  const detail = 1 - smooth((thickness / head.len - 0.0015) / 0.008);
   const seams = digits.slice(1).map((b, i) => {
     const a = digits[i], z = Math.min(a.z, b.z), r = Math.min(a.r, b.r);
     const x = (a.x + a.r + (z - a.z) * a.slope + b.x - b.r + (z - b.z) * b.slope) / 2;
@@ -52,8 +56,8 @@ export function plantarShape(mesh, head) {
     // The bake is weight-bearing. Preserve the contact patch and its tangent,
     // bringing out the contours only where the surface rolls away from it.
     const side = smooth((y / size - 0.012) / 0.024);
-    pos[j] += side * (dx * (1 - smooth(y / (size * 0.13))) + closure * (1 - smooth((y / size - 0.04) / 0.045))) / 1000;
+    pos[j] += side * (dx * (1 - smooth(y / (size * 0.13))) + detail * closure * (1 - smooth((y / size - 0.04) / 0.045))) / 1000;
     pos[j + 1] += side * dy * (1 - smooth(y / (size * 0.085))) / 1000;
   }
-  shaped.set(mesh, pos); return pos;
+  shaped.set(mesh, { head, thickness, pos }); return pos;
 }

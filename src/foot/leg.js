@@ -47,7 +47,7 @@ export class Leg {
     this.skin = null; this.sock = null; this.ankleCloth = null; this.tension = null; this.ladders = null; this.shell = null; this.pressure = null; const bite = this.bite = biteOf(S, m.skin.pos);
     if (look.under || !S.mesh) { this.skin = new Layer(m.skin, head, S.skinAbove ? (p, i) => p[i + 1] > S.skinAbove : null, { rigidCalf: true, probe: look.probe && !S.mesh }); add(this.skin.geometry, look.skin(U, !!S.veil, S.veil && !on ? 0.0015 : 0), 0, look.calf); this.skin.bakeOffsets(skinOffset(S, this.skin.bind, on, bite)); if (S.veil) this.skin.shrink(); }
     if (S.mesh) {
-      const q = m[S.mesh]; this.sock = new Layer(q, head, null, { rigidCalf: !!S.rigidCalf, probe: look.probe }); const { bind, knit } = this.sock;
+      const q = m[S.mesh]; this.sock = new Layer(q, head, null, { thickness: S.t, rigidCalf: !!S.rigidCalf, probe: look.probe }); const { bind, knit } = this.sock;
       const mesh = add(this.sock.geometry, look.sock(U, q.cuff, S), 0, look.calf); if (S.veil) mesh.renderOrder = 2;
       this.sock.bakeOffsets(S.offset({ cols: q.cols, cuff: q.cuff, t: S.t, y: (i) => bind[i * 3 + 1], along: (i) => knit[i * 2 + 1], bite: (i) => bite.at(bind[i * 3], bind[i * 3 + 1], bind[i * 3 + 2]) }));
       if (S.veil) { this.tension = new Tension(this.sock, q); this.ladders = new Ladders(this.tension, U); }
