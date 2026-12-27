@@ -67,6 +67,8 @@ def weights(p):
     # ankle crease: plane tilted so the heel follows the foot and the achilles follows the shin
     s = (p[:, 1] - ANKLE[1]) + .30 * (p[:, 2] - ANKLE[2])* -1
     shin = sstep(-.026, .078, s)
+    # in front there is bone under the skin: above the ankle it goes with the shin at once, or a pointed foot bows the shin in. Behind, the tendon keeps the long way
+    shin = 1 - (1 - shin) * (1 - sstep(-.004, .022, p[:, 2] - ANKLE[2]) * sstep(0, .062, s))
     thigh = sstep(KNEE[1] - .045, KNEE[1] + .045, p[:, 1])
     w = np.stack([thigh * shin, (1 - thigh) * shin, (1 - shin) * (1 - toe), (1 - shin) * toe], 1)
     return w / w.sum(1, keepdims=True)
@@ -84,6 +86,15 @@ dz = np.array([0, skin_v[:, 1].min(), skin_v[skin_v[:, 1] < .06][:, 2].min()]); 
 print('HBM length, ball, heel, instep (mm)', dimensions(skin_v))
 skin_v, hi_v = shape34(skin_v, skin_f), shape34(hi_v, hi_f)
 print('34 length, ball, heel, instep (mm)', dimensions(skin_v))
+def straight_shin(*bodies, lo=.115, hi=.345):
+    """the body bows about 3 mm in above the ankle; a shin does not. Its front edge is filled up to its own convex outline, nothing else moves"""
+    v = bodies[0]; ys = np.arange(lo, hi + .001, .005); sec = [v[abs(v[:, 1] - y) < .004] for y in ys]; zf = gaussian_filter1d(np.array([q[:, 2].max() for q in sec]), 1.); zc = np.array([(q[:, 2].max() + q[:, 2].min()) / 2 for q in sec]); hull = [0]
+    for i in range(1, len(ys)):
+        while len(hull) > 1 and (zf[hull[-1]] - zf[hull[-2]]) * (ys[i] - ys[hull[-2]]) <= (zf[i] - zf[hull[-2]]) * (ys[hull[-1]] - ys[hull[-2]]): hull.pop()
+        hull.append(i)
+    fill = gaussian_filter1d(np.interp(ys, ys[hull], zf[hull]) - zf, 1.5) * sstep(lo, lo + .02, ys) * sstep(hi, hi - .02, ys); print('shin filled by up to mm', fill.max() * 1000)
+    for b in bodies: y = b[:, 1]; t = (b[:, 2] - np.interp(y, ys, zc)) / np.interp(y, ys, zf - zc); b[:, 2] += np.interp(y, ys, fill, left=0, right=0) * sstep(.1, .9, t)
+straight_shin(skin_v, hi_v)
 LEN = skin_v[skin_v[:, 1] < .06][:, 2].max(); print('levelled', bottom(skin_v, .015, .06), bottom(skin_v, .14, .175), LEN, ANKLE)
 
 # ---------------------------------------------------------------- distance fields
