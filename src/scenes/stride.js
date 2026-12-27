@@ -23,6 +23,6 @@ export class Stride {
   advance(dt) { this.S.phase += dt * this.S.speed / PERIOD; }
   /** belt travel, m: anything lying on the floor sits at z - belt */
   get belt() { return this.S.phase * STRIDE; }
-  update(dt) { const { S, legs } = this; legs.forEach((l, i) => l.update(wrap(S.phase + i * 0.5), dt, S)); legs[0].U.uCut.value = this.cams[S.cam].cut ? 1 : 0; }
+  update(dt) { const { S, legs } = this; legs[0].U.uCut.value = this.cams[S.cam].cut ? 1 : 0; legs.forEach((l, i) => l.update(wrap(S.phase + i * 0.5), dt, S)); }
   dispose() { for (const l of this.legs) { l.dispose(); l.group.removeFromParent(); } }
 }

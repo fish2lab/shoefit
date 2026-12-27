@@ -1,26 +1,30 @@
-import { MeshPhysicalMaterial, MeshDepthMaterial, RGBADepthPacking, ShaderChunk, ShaderMaterial, Color, Vector2, Vector4, DoubleSide } from 'three';
+import { MeshPhysicalMaterial, MeshDepthMaterial, RGBADepthPacking, ShaderChunk, ShaderMaterial, Color, Matrix4, Vector2, Vector4, DoubleSide } from 'three';
 
 const five = () => Array.from({ length: 5 }, () => new Vector4());
 /** uniforms shared by everything that lives in one shoe's rest space */
 export const footUniforms = () => ({ uCut: { value: 0 }, uBeta: { value: 0 }, uHinge: { value: new Vector2() }, uLobe: { value: five().slice(1) }, uLobeA: { value: [0, 0, 0, 0] }, uCrease: { value: 0 },
-  uToe: { value: five() }, uRay: { value: five() }, uKnuckle: { value: five() },
+  uToe: { value: five() }, uRay: { value: five() }, uLeg: { value: [new Matrix4(), new Matrix4()] }, uKnuckle: { value: five() },
   uRun: { value: [new Vector4(), new Vector4(), new Vector4()] } });      // ladders in a sheer knit, sock/tension.js
 
 // ---------------------------------------------------------------- deformation shared by all layers of one shoe
 export const VERT_PARS = /* glsl */`
-attribute float aS; uniform float uBeta; uniform vec2 uHinge; uniform vec4 uLobe[4]; uniform float uLobeA[4]; uniform float uCrease; uniform float uShoe;
+attribute float aS; uniform float uBeta; uniform vec2 uHinge; uniform vec4 uLobe[4]; uniform float uLobeA[4]; uniform float uCrease; uniform float uShoe; uniform mat4 uLeg[2];
+/* aS above 1: the leg above the ankle, which foot/layer.js leaves to its two bones, thigh and shin */
+vec3 legged(vec3 v, float w){ float t = aS - 2.; return aS > 1.5 ? (t*(uLeg[0]*vec4(v, w)) + (1. - t)*(uLeg[1]*vec4(v, w))).xyz : v; }
 vec2 rot2(vec2 v, float a){ float c = cos(a), s = sin(a); return vec2(c*v.x - s*v.y, s*v.x + c*v.y); }
 void creaseH(vec3 p, out float h, out float dz){ h = 0.; dz = 0.; for (int i = 0; i < 3; i++){ float c = uHinge.y + .013 - .0085*float(i) + p.x*(i==1?-.10:.08), w = .0019; float e = (p.z - c)/w; float g = exp(-e*e)*(i==1?1.:.7); h -= g; dz += g*2.*e/w; } }
 vec3 toBend(vec3 p, vec3 n){
+  p = legged(p, 1.);
   if (uShoe != 0.) {
     vec3 d = normalize(vec3(p.x, p.y - uHinge.x - .012, 0.) + 1e-5);
     for (int i = 0; i < 4; i++) { vec3 q = p - uLobe[i].xyz; p += d * uLobeA[i] * exp(-dot(q, q) / uLobe[i].w); }
     float h, dz; creaseH(p, h, dz); float m = uCrease * smoothstep(uHinge.x + .012, uHinge.x + .026, p.y); p += d * h * m;
   }
-  p.yz = rot2(p.yz - uHinge, uBeta * aS) + uHinge; return p; }
+  p.yz = rot2(p.yz - uHinge, uBeta * min(aS, 1.)) + uHinge; return p; }
 vec3 toBendN(vec3 p, vec3 n){
+  n = legged(n, 0.);
   if (uShoe != 0.) { float h, dz; creaseH(p, h, dz); n = normalize(n - sign(uShoe) * vec3(0., 0., dz * uCrease * smoothstep(uHinge.x + .012, uHinge.x + .026, p.y))); }
-  n.yz = rot2(n.yz, uBeta * aS); return n; }
+  n.yz = rot2(n.yz, uBeta * min(aS, 1.)); return n; }
 `;
 
 const FRAG_PARS = /* glsl */`
@@ -56,7 +60,7 @@ export function patchVertex(s, o) {
   s.vertexShader = s.vertexShader
     .replace('#include <common>', '#include <common>\n' + VERT_PARS + '\nvarying float vSeat; varying vec3 vRest; varying vec3 vNr; varying float vPress; varying vec3 vKnit; varying vec2 vSeam;' + attr + (o.vert?.pars || ''))
     .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = toBendN(position, objectNormal);')
-    .replace('#include <begin_vertex>', `vec3 transformed = toBend(position, normal); vSeat = normal.y; vNr = normal; vRest = ${o.dyn ? 'aRest' : 'position'}; vPress = ${o.dyn ? 'aPress' : '0.'}; vKnit = ${o.knit ? 'aKnit' : 'vec3(0.)'}; vSeam = ${o.seam ? 'aSeam' : o.band ? 'uv' : 'vec2(0.)'};` + (o.vert?.main || ''));
+    .replace('#include <begin_vertex>', `vec3 transformed = toBend(position, normal); vNr = aS > 1.5 ? normalize(legged(normal, 0.)) : normal; vSeat = vNr.y; vRest = ${o.dyn ? 'aRest' : 'position'}; vPress = ${o.dyn ? 'aPress' : '0.'}; vKnit = ${o.knit ? 'aKnit' : 'vec3(0.)'}; vSeam = ${o.seam ? 'aSeam' : o.band ? 'uv' : 'vec2(0.)'};` + (o.vert?.main || ''));
   if (o.back) s.vertexShader = s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\n{ vec4 q = projectionMatrix*(mvPosition - vec4(0., 0., ${o.back.toFixed(5)}, 0.)); gl_Position.z = q.z/q.w*gl_Position.w; }`);
 }
 

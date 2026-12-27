@@ -185,16 +185,16 @@ export class Strap {
 
   /** press the strap footprint into a skin / sock surface; `under` = cloth between strap and this layer */
   dentLayer(layer, list, under, falloff) {
-    const P = layer.p, S = layer.press, last = this.closed ? ROWS : this.iB - 1, F = this.rows ||= this.frames(); let gap = 0; for (let o = 36; o < last * 12; o += 12) gap = Math.max(gap, Math.hypot(F[o] - F[o - 12], F[o + 1] - F[o - 11], F[o + 2] - F[o - 10]));
+    const P = layer.p, S = layer.press, last = this.closed ? ROWS : this.iB - 1, F = this.rows ||= this.frames(); const rows = (last - 2) * 3, C = this.mid ||= new Float64Array(ROWS * 3); for (let i = 2; i < last; i++) for (let q = 0; q < 3; q++) C[(i - 2) * 3 + q] = F[i * 12 + q];
     for (let k = 0; k < list.length; k++) {
-      const q = list[k] * 3, X = P[q], Y = P[q + 1], Z = P[q + 2]; let bd = 1, m = 0;
-      for (let i = 2; i < last;) { const o = i * 12, d = (F[o] - X) ** 2 + (F[o + 1] - Y) ** 2 + (F[o + 2] - Z) ** 2; if (d < bd) { bd = d; m = o; i++; } else i += Math.max(1, Math.floor((Math.sqrt(d) - Math.sqrt(bd)) / gap - 1e-4)); }      // rows are at most `gap` apart: the next few cannot be nearer
+      const q = list[k] * 3, X = P[q], Y = P[q + 1], Z = P[q + 2], ct = Math.max(0, Math.min(1, (this.last.rim(X, Y, Z) + 0.001) / 0.005)); if (!ct) continue; let bd = 1, m = 0;      // the upper, not the strap, presses inside the shoe
+      for (let j = 0; j < rows; j += 3) { const x = C[j] - X, y = C[j + 1] - Y, z = C[j + 2] - Z, d = x * x + y * y + z * z; if (d < bd) { bd = d; m = j; } } m = m * 4 + 24;      // a plain scan of 40 rows is faster than any test that skips some
       if (bd > 0.022 ** 2) continue;
       const along = (X - F[m]) * F[m + 3] + (Y - F[m + 1]) * F[m + 4] + (Z - F[m + 2]) * F[m + 5]; if (Math.abs(along) > 0.0045) continue;     // past the end of the strip, not beside it
       // blend with the neighbouring row: a per-row frame would leave a fan of facets next to the strap
       const nb = m + (along > 0 ? 12 : -12), o = nb >= 24 && nb < last * 12 ? nb : m, w = Math.min(1, Math.abs(along) / this.ds), L = (k) => F[m + k] + (F[o + k] - F[m + k]) * w;
       const dx = X - L(0), dy = Y - L(1), dz = Z - L(2), lat = Math.abs(dx * L(6) + dy * L(7) + dz * L(8)), nx = L(9), ny = L(10), nz = L(11), h = dx * nx + dy * ny + dz * nz + HALF + under + 0.0001; if (h < -0.005 || h > 0.012) continue;
-      const e = Math.max(0, lat - WIDTH / 2 - 0.0006), c = this.last.rim(X, Y, Z), ct = Math.max(0, Math.min(1, (c + 0.001) / 0.005)), ease = ct * ct * (3 - 2 * ct), f = Math.exp(-((e / falloff) ** 2)) * ease;
+      const e = Math.max(0, lat - WIDTH / 2 - 0.0006), ease = ct * ct * (3 - 2 * ct), f = Math.exp(-((e / falloff) ** 2)) * ease;
       const dep = Math.max(0, h) * f;
       P[q] -= nx * dep; P[q + 1] -= ny * dep; P[q + 2] -= nz * dep; S[list[k]] = Math.max(S[list[k]], Math.min(dep, 0.004) + 0.0008 * this.squeeze * f);
     }

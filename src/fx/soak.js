@@ -84,7 +84,7 @@ export class Soak {
   }
   /** follow this leg; call after Leg.build */
   wear(leg) {
-    this.unwear(); this.leg = leg; const { head, side, outer } = leg, knit = !!leg.sock, name = leg.Sock.mesh || 'sockThin', q = head.meshes[name], C = q.cols, all = q.rows, v = (r) => q.knit[r * C * 2 + 1]; let r0 = 0; while (v(all - 1) - v(r0) > this.reach) r0++; const R = all - r0; this.grid = { C, R, r0, v0: v(r0), v1: v(all - 1) };
+    this.unwear(); this.leg = leg; leg.outer.whole(); const { head, side, outer } = leg, knit = !!leg.sock, name = leg.Sock.mesh || 'sockThin', q = head.meshes[name], C = q.cols, all = q.rows, v = (r) => q.knit[r * C * 2 + 1]; let r0 = 0; while (v(all - 1) - v(r0) > this.reach) r0++; const R = all - r0; this.grid = { C, R, r0, v0: v(r0), v1: v(all - 1) };
     // cells of the tube against vertices of the surface: the sock's own, or for skin the nearest ones
     this.map = null; if (!knit) this.map = nearest(q.pos, r0 * C, all * C, outer);
     const tube = new Float32Array(outer.n * 3), put = (i, c, r) => { const a = (c + 0.5) / C * 2 * Math.PI; tube[i * 3] = Math.cos(a); tube[i * 3 + 1] = Math.sin(a); tube[i * 3 + 2] = (r - r0 + 0.5) / R; };

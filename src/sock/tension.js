@@ -8,6 +8,7 @@ import { BufferAttribute, DynamicDrawUsage } from 'three';
  * here the tube is carried by the solved foot, so it is measured instead.
  */
 const GARMENT = [[0.000, 0.205], [0.120, 0.170], [0.260, 0.170], [0.400, 0.128], [0.470, 0.128], [0.600, 0.132], [0.700, 0.120]];      // girth of the unstretched tube by distance from the band, m: a usual size S stocking, assumed
+const FOLD = Math.PI / 45;      // rad, 4 degrees
 const girthAt = (v) => { let k = 0; while (k < GARMENT.length - 2 && GARMENT[k + 1][0] < v) k++; const [a, p] = GARMENT[k], [b, q] = GARMENT[k + 1]; return p + (q - p) * Math.max(0, Math.min(1, (v - a) / (b - a))); };
 
 export class Tension {
@@ -16,20 +17,29 @@ export class Tension {
     layer.geometry.setAttribute('aStretch', this.attr = new BufferAttribute(this.a, 2).setUsage(DynamicDrawUsage)); this.measure(B, null, 0, null, this.area0);
     // a course that one bone carries whole, away from shoe and toes, never changes
     this.live = new Uint8Array(rows); for (let r = this.from; r < this.to; r++) for (let c = 0; c < cols && !this.live[r]; c += 3) { const i = r * cols + c, w = layer.w; if (B[i * 3 + 1] < 0.17 || Math.max(w[i * 4], w[i * 4 + 1], w[i * 4 + 2], w[i * 4 + 3]) < 0.999) this.live[r] = 1; }
+    // the courses at the knee are bent by the angle between two bones alone: their stretch is looked up, not solved
+    this.bent = []; for (let r = this.from; r < this.to; r++) if (this.live[r] && B[r * cols * 3 + 1] >= 0.17) { this.live[r] = 0; this.bent.push(r); } this.folds = new Map();
     // the girth of a course against the garment's: its stretch as worn
     for (let r = 0; r < rows; r++) { let g = 0; for (let c = 0; c < cols; c++) { const i = (r * cols + c) * 3, j = (r * cols + (c + 1) % cols) * 3; g += Math.hypot(B[i] - B[j], B[i + 1] - B[j + 1], B[i + 2] - B[j + 2]); } this.worn[r] = g / girthAt(knit[r * cols * 2 + 1]); }
     for (let i = this.from * cols; i < this.to * cols; i++) { const r = i / cols | 0; let m = 0, k = 0; for (let q = -10; q <= 10; q++) { m += this.area0[r * cols + (i % cols + q + cols) % cols]; k++; } this.a[i * 2 + 1] = Math.max(0.75, Math.min(1.35, Math.sqrt(this.area0[i] * k / m))); }
   }
   /** area spanned by the two grid directions at each vertex. s, beta, hinge: the toe break, which only the vertex shader applies */
-  measure(P, s, beta, hinge, out) {
-    const { cols, from, to } = this, C = cols * 3;
-    for (let r = from; r < to; r++) if (s === null || this.live[r]) for (let c = 0; c < cols; c++) {
+  measure(P, s, beta, hinge, out, first = this.from, end = this.to) {
+    const { cols } = this, C = cols * 3;
+    for (let r = first; r < end; r++) if (s === null || this.live[r]) for (let c = 0; c < cols; c++) {
       const i = r * cols + c, a = i * 3, l = c ? a - 3 : a + C - 3, q = c < cols - 1 ? a + 3 : a - C + 3, u = a - C, d = a + C; let hx = P[q] - P[l], hy = P[q + 1] - P[l + 1], hz = P[q + 2] - P[l + 2], ax = P[d] - P[u], ay = P[d + 1] - P[u + 1], az = P[d + 2] - P[u + 2];
       if (beta && s[i - cols] !== s[i + cols]) { const da = beta * (s[i + cols] - s[i - cols]); ay -= da * (P[a + 2] - hinge.y); az += da * (P[a + 1] - hinge.x); }      // first order: the two rows are turned by angles that differ by da
       const x = hy * az - hz * ay, y = hz * ax - hx * az, z = hx * ay - hy * ax; out[i] = Math.sqrt(x * x + y * y + z * z);
     }
   }
-  update(beta, hinge) {
+  /** stretch at the knee with the thigh turned by k steps of FOLD against the shin */
+  fold(k) {
+    const { layer: { base: { pos: B, nrm: N }, o0, w, n, head: { knee: K } }, cols, bent, area0 } = this; if (this.folds.has(k)) return this.folds.get(k); const lo = bent[0], hi = bent.at(-1) + 1, P = this.pose ||= new Float32Array(n * 3), out = this.now ||= new Float32Array(n), c = Math.cos(k * FOLD), s = Math.sin(k * FOLD);
+    for (let i = (lo - 1) * cols; i < (hi + 1) * cols; i++) { const a = i * 3, x = B[a] + N[a] * o0[i], y = B[a + 1] + N[a + 1] * o0[i], z = B[a + 2] + N[a + 2] * o0[i], u = y - K[1], v = z - K[2], t = w[i * 4]; P[a] = x; P[a + 1] = y + t * (c * u - s * v - u); P[a + 2] = z + t * (s * u + c * v - v); }
+    this.measure(P, null, 0, null, out, lo, hi); const f = new Float32Array((hi - lo) * cols); for (let i = 0; i < f.length; i++) f[i] = out[lo * cols + i] / area0[lo * cols + i]; this.folds.set(k, f); return f;
+  }
+  update(beta, hinge, knee = 0) {
+    if (this.bent.length && knee !== this.knee) { this.knee = knee; const { a, cols, bent } = this, u = knee / FOLD, k = Math.floor(u), t = u - k, A = this.fold(k), B = this.fold(k + 1), o = bent[0] * cols; for (let i = 0; i < A.length; i++) a[(o + i) * 2] = Math.max(0.6, Math.min(2.2, A[i] + (B[i] - A[i]) * t)); }
     const { layer, a, area0, from, to, cols } = this, now = this.now ||= new Float32Array(layer.n); this.measure(layer.p, layer.s, beta, hinge, now); for (let r = from; r < to; r++) if (this.live[r]) for (let i = r * cols; i < (r + 1) * cols; i++) { const k = now[i] / area0[i]; a[i * 2] = k > 2.2 ? 2.2 : k < 0.6 ? 0.6 : k; } this.attr.needsUpdate = true;
   }
   /** stretch of the course nearest to height y (as worn) and the largest and smallest change by moving, over the foot and ankle */

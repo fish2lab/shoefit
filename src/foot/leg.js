@@ -14,6 +14,7 @@ import { buckleGeometry, keeperGeometry } from '../shoe/hardware.js';
 import { footUniforms, makeSkin, shoeMaterials, makeMetal, depthMaterial } from '../materials/index.js';
 
 const give = (l) => (l.cnt ? Math.min(0.006, 0.83 * l.sum / l.cnt) : 0);      // the upper takes most of the overlap, the foot the rest
+const BURIED = 0.015, SPARE = 0.03;      // m below the topline, rad of heel lift (4 mm at the heel)
 const row = (m) => { const e = m.elements; return [e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14]]; };
 const MM = new Vector4(1000, 1000, 1, 1), DOWN = new Vector3(0, -9.8, 0);
 const about = (ang, p) => new Matrix4().makeTranslation(p.x, p.y, p.z).multiply(new Matrix4().makeRotationX(ang)).multiply(new Matrix4().makeTranslation(-p.x, -p.y, -p.z));
@@ -69,7 +70,10 @@ export class Leg {
   }
   /** one quiet cycle: how hard a resting big toe already presses on the upper. Leaves the leg as it was */
   learn() {
-    const toe = this.lobes.find((l) => l.toe); toe.rest = 1; let rest = 0; for (let k = 0; k <= 14; k++) { this.surface((0.15 + k / 14) % 1, 1 / 20, {}); rest = Math.max(rest, give(toe)); } toe.rest = rest + 0.0002;
+    const toe = this.lobes.find((l) => l.toe), skin = this.Sock.veil && this.under, open = skin && new Float32Array(skin.n).fill(-1); toe.rest = 1; let rest = 0, slip = 0;
+    for (let k = 0; k <= 14; k++) { this.surface((0.15 + k / 14) % 1, 1 / 20, {}); rest = Math.max(rest, give(toe)); slip = Math.max(slip, this.slip); if (skin) for (const i of skin.live) open[i] = Math.max(open[i], this.last.rim(skin.p[i * 3], skin.p[i * 3 + 1], skin.p[i * 3 + 2])); } toe.rest = rest + 0.0002;
+    // skin that stays this far below the topline is never seen through the sock; with the heel further out than here, all of it is drawn
+    if (skin) { this.seen = slip + SPARE; skin.bury(Uint8Array.from(open, (c, i) => (skin.held[i] && c < -BURIED ? 1 : 0))); if (this.skinDent) this.skinDent = this.skinDent.filter((i) => !skin.deep[i]); }
     for (const l of this.lobes) l.a = 0; this.topline.v.fill(0); this.topline.force = 0; this.slipModel.s = 0; this.slipModel.p = 0.15; this.slip = 0; this.toeTime = 0; this.surface(0.15, 0, {}); this.surfaceFinish();
   }
   buildStrap(add, mats) {
@@ -97,7 +101,7 @@ export class Leg {
     const pose = motion ? motion.root(this, A.clone().applyMatrix4(foot)) : rootPose(p, this.geo, new Matrix4()), beta = pose.beta, root = pose.m; this.beta = beta; const hinge = new Vector3(0, this.U.uHinge.value.x, M.z), Bend = about(beta, hinge);
     const zc = root.elements[14]; root.elements[14] = 0; this.zc = zc;
     const world = root.clone().multiply(Bend), ank = A.clone().applyMatrix4(foot), wa = ank.clone().applyMatrix4(world);
-    const aS = (motion ? motion.shank : shankLean(p)) + this.sway - Math.atan2(K.z - A.z, K.y - A.y), aT = motion ? motion.thigh : thighLean(p);
+    const aS = (motion ? motion.shank : shankLean(p)) + this.sway - Math.atan2(K.z - A.z, K.y - A.y), aT = motion ? motion.thigh : thighLean(p); this.knee = aT - aS;
     const mk = (pw, ang, pb) => new Matrix4().makeTranslation(pw.x, pw.y, pw.z).multiply(new Matrix4().makeRotationX(ang)).multiply(new Matrix4().makeTranslation(-pb.x, -pb.y, -pb.z));
     const inv = world.clone().invert(), shinW = mk(wa, aS, A), kW = K.clone().applyMatrix4(shinW), thighW = mk(kW, aT, K);
     this.bones = [row(inv.clone().multiply(thighW)), row(inv.clone().multiply(shinW)), row(foot), row(up)];
@@ -124,7 +128,8 @@ export class Leg {
     const sink = 0.0016 * ld; const b = this.bones.map((q) => q.slice()); for (const k of [0, 1, 2]) b[k][7] -= sink;
     if (lobes && dt > 0) { lobes.forEach((l, i) => { const want = l.toe ? Math.max(0, give(l) - l.rest) : give(l); l.a += (want - l.a) * Math.min(1, dt * 20); this.U.uLobeA.value[i] = l.a; }); this.topline.settle(Math.min(1, dt * 20)); }
     const base = { last, load: ld, spread: 0.0014, dent: 0.0002, topline: this.topline };
-    this.outer.update(b, { ...base, lobes, tally: true, relax: this.relax, clear: 0.0003, wrinkle: this.Sock.wrinkle * Math.min(1, dorsi * 2.4) });
+    for (const k of [0, 1]) this.U.uLeg.value[k].set(...b[k], 0, 0, 0, 1);
+    this.under?.bare(this.U.uCut.value > 0.5 || this.slip > this.seen); this.outer.update(b, { ...base, lobes, tally: true, relax: this.relax, clear: 0.0003, wrinkle: this.Sock.wrinkle * Math.min(1, dorsi * 2.4) });
     this.ankleCloth?.(dt); this.under?.update(b, { ...base, lobes: lobes?.map((l) => ({ ...l })), relax: this.relax, clear: 0.0007 + (this.Sock.veil ? this.Sock.t : 0) });
     if (!last) {
       const weight = Math.max(0, w);
@@ -134,7 +139,7 @@ export class Leg {
   }
   surfaceFinish() { this.outer.finish(); this.under?.finish(); }
   /** what the knit does once the surface is final */
-  knit(dt, { runs = 0 }) { this.tension?.update(this.beta, this.U.uHinge.value); if (this.ladders) { const l = this.ladders; if (l.list.length > runs) l.clear(); while (l.list.length < Math.min(3, runs)) l.snag(); l.update(dt); } this.shell?.update(); this.cling?.update(); }
+  knit(dt, { runs = 0 }) { this.tension?.update(this.beta, this.U.uHinge.value, this.knee); if (this.ladders) { const l = this.ladders; if (l.list.length > runs) l.clear(); while (l.list.length < Math.min(3, runs)) l.snag(); l.update(dt); } this.shell?.update(); this.cling?.update(); }
   update(p, dt, o) {
     // a scrubbed phase teleports the foot: put the strap back in its fitted pose and walk it to the new phase instead of letting it be run over
     const jump = (q) => q - Math.round(q); if (this.strap && dt > 0 && Math.abs(jump(p - (this.lastP ?? p))) > phaseLimit(dt)) { this.strap.reset(); const d = jump(p - 0.15); for (let k = 0; k < 8; k++) { this.lastP = 0.15 + d * k / 8; this.update(((this.lastP % 1) + 1) % 1, 1 / 60, o); } }

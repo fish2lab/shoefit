@@ -2,8 +2,10 @@
 export class Last {
   constructor(info) {
     this.info = info; const s = info.sdf; [this.nx, this.ny, this.nz] = s.n; [this.lx, this.ly, this.lz] = s.lo; this.ih = 1 / s.h; this.F = s.data;
+    this.z0 = info.top.z0; this.dz = info.top.dz; this.throat = Float64Array.from(info.throat);
     this.g = new Float32Array(3); this.top = Float32Array.from(info.top.y); this.seat = Float32Array.from(info.insole);
     this.high = Math.max(...info.top.y) + 0.026 + info.throat[3] / 4;      // above this nothing is within reach of the topline (see rim)
+    this.low = Math.max(...info.insole) + 0.031;      // above this the insole is out of reach of a loaded pad
     this.frontY = info.rim.reduce((a, b) => (b[2] > a[2] ? b : a))[1];      // top of the throat edge: a shin leaning over the vamp is above the shoe, not in it
   }
   /** signed distance (negative inside); gradient goes to this.g */
@@ -20,10 +22,10 @@ export class Last {
     const l = 1 / (Math.sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]) || 1); g[0] *= l; g[1] *= l; g[2] *= l;
     return d0 + (d1 - d0) * a;
   }
-  lut(T, z) { const u = (z - this.info.top.z0) / this.info.top.dz, i = Math.max(0, Math.min(T.length - 2, u | 0)); return T[i] + (T[i + 1] - T[i]) * Math.max(0, Math.min(1, u - i)); }
+  lut(T, z) { const u = (z - this.z0) / this.dz, n = T.length - 2; if (!(u > 0)) return T[0]; if (u >= n + 1) return T[n + 1]; const i = u | 0; return T[i] + (T[i + 1] - T[i]) * (u - i); }
   /** <0 where the upper covers the foot; same smooth-min as bake.py */
   rim(x, y, z) {
-    const t = this.info.throat, a = y - this.lut(this.top, z), b = Math.max(t[0] - t[1] * (x - t[2]) ** 2 - z, y - this.frontY), k = t[3];
+    const t = this.throat, u = x - t[2], a = y - this.lut(this.top, z), b = Math.max(t[0] - t[1] * (u * u) - z, y - this.frontY), k = t[3];
     const h = Math.max(0, Math.min(1, 0.5 + 0.5 * (b - a) / k)); return b * (1 - h) + a * h - k * h * (1 - h);
   }
   insole(z) { return this.lut(this.seat, z); }

@@ -33,7 +33,10 @@ export class Layer {
     if (opt.probe) { this.fit = new Float32Array(n * 2); g.setAttribute('aFit', dyn(this.fit, 2)); }
     g.setIndex(new BufferAttribute(idx, 1));
     // the calf is nearly rigid: only triangles near the foot need their normals rebuilt (thick socks keep all, their cuff is a real step)
-    this.calf = opt.rigidCalf ? 0.2 : 9; const lo = []; for (let i = 0; i < idx.length; i += 3) if (Math.min(pos[idx[i] * 3 + 1], pos[idx[i + 1] * 3 + 1], pos[idx[i + 2] * 3 + 1]) < this.calf) lo.push(idx[i], idx[i + 1], idx[i + 2]); this.nidx = Uint32Array.from(lo);
+    this.calf = opt.rigidCalf ? 0.17 : 9; const lo = []; for (let i = 0; i < idx.length; i += 3) if (Math.min(pos[idx[i] * 3 + 1], pos[idx[i + 1] * 3 + 1], pos[idx[i + 2] * 3 + 1]) < this.calf) lo.push(idx[i], idx[i + 1], idx[i + 2]); this.nidx = Uint32Array.from(lo);
+    // above that nothing touches the leg: two bones carry it, and the vertex shader can do that (toBend in materials/patch.js).
+    const held = this.held = new Uint8Array(n); for (let i = 0; i < n; i++) held[i] = pos[i * 3 + 1] < this.calf; for (const i of this.nidx) held[i] = 1;
+    this.deep = null; this.shown = idx.length; this.all = false; this.sort();
     // per-vertex static wrinkle field for socks: front of the ankle and behind the achilles
     if (knit) {
       this.wr = new Float32Array(n);
@@ -43,6 +46,26 @@ export class Layer {
         const v = y - 0.35 * z + 0.004 * Math.sin(x * 90 + 1) + 0.003 * Math.sin(x * 210); this.wr[i] = front * (Math.sin(v * 620) + 0.45 * Math.sin(v * 1130 + x * 60));
       }
     }
+  }
+  /** which vertices are solved here: `live`; `far` are left to the vertex shader */
+  sort() {
+    const { n, used, held, all, deep, idx } = this, on = deep && !this.bared ? new Uint8Array(n) : used, live = [], far = []; if (on !== used) for (let t = 0; t < this.shown; t++) on[idx[t]] = 1;
+    for (let i = 0; i < n; i++) if (used[i]) { if (!all && !held[i]) far.push(i); else if (on[i]) live.push(i); } this.live = Uint32Array.from(live); this.far = Uint32Array.from(far); this.laid = null;
+    this.solid = on === used ? this.nidx : this.nidx.filter((_, k, I) => { const t = k - k % 3; return on[I[t]] && on[I[t + 1]] && on[I[t + 2]]; });
+  }
+  /** solve every vertex here from now on: for whoever reads the calf, or the skin inside a shoe, off this.p */
+  whole() { if (!this.all) { this.all = true; this.bare(true); this.sort(); } return this; }
+  /** deep[i]: vertex i is never seen, being well inside a shoe. Triangles of such points only go last in the index, and are neither solved nor drawn */
+  bury(deep) {
+    const { idx } = this, seen = [], rest = []; for (let t = 0; t < idx.length; t += 3) (deep[idx[t]] && deep[idx[t + 1]] && deep[idx[t + 2]] ? rest : seen).push(idx[t], idx[t + 1], idx[t + 2]);
+    this.idx = Uint32Array.from(seen.concat(rest)); this.shown = seen.length; this.deep = deep; this.bared = this.all; this.geometry.setIndex(new BufferAttribute(this.idx, 1)); this.geometry.setDrawRange(0, this.bared ? Infinity : this.shown); this.sort();
+  }
+  /** draw and solve the buried part too, or not */
+  bare(on) { on ||= this.all; if (!this.deep || on === this.bared) return; this.bared = on; this.geometry.setDrawRange(0, on ? Infinity : this.shown); this.sort(); }
+  /** the far part, once: as worn, before the bones; aS = 2 + the thigh's share tells the shader */
+  lay() {
+    const { far, p: P, nr: R, s, base: { pos: B, nrm: N }, o0, w } = this; for (const i of far) { const a = i * 3; for (let k = 0; k < 3; k++) { P[a + k] = B[a + k] + N[a + k] * o0[i]; R[a + k] = N[a + k]; } s[i] = 2 + w[i * 4]; if (this.fit) this.fit[i * 2 + 1] = 1; }
+    this.laid = B; let lo = Infinity, hi = 0; for (const i of this.live) { lo = Math.min(lo, i); hi = Math.max(hi, i); } this.range = [lo, hi - lo + 1];      // the first upload is always whole, later ones are this stretch
   }
   /** static thickness / squeeze per vertex, plus the shape change of an unloaded sole (heel pad rounds out, arch lifts off the insole) */
   bakeOffsets(off) {
@@ -133,11 +156,10 @@ export class Layer {
    * o: {last, relax, clear, soft, heelLoad, flex, strap}
    */
   update(bones, o) {
-    const { n, w: W, p: P, press: S, s: BS, sn: SN, used, head, span } = this, mz = head.mtp[2], last = o.last, F = this.fit, room = !last || (this.room && (this.moulded || this.roomAt === this.posed?.version)) ? this.room : this.measureRoom(), fixed = this.moulded, M = bones, O0 = this.o0, SO = this.sole, WR = o.wrinkle ? this.wr : null, wrk = o.wrinkle || 0, rlx = o.relax, brim = o.topline, tally = o.tally, high = last ? last.high : 0; let maxPen = 0;
-    const { pos: B, nrm: N } = this.posed || this.base, lobes = o.lobes, shin = M[1], foot = M[2], [ta, tb, strain] = pointed(Math.atan2(foot[9], foot[5]) - Math.atan2(shin[9], shin[5])), TD = strain > 0 ? (this.taut ||= tendons(head, this.bind, W)) : null, TK = ANGLES.length; this.along = TD ? [shin[6], shin[10]] : null; if (TD) this.shift ||= new Float32Array(n); if (lobes) for (const l of lobes) { l.sum = 0; l.cnt = 0; }
-    for (let i = 0; i < n; i++) {
-      if (!used[i]) continue;
-      const a = i * 3, b = i * 4; let x = B[a], y = B[a + 1], z = B[a + 2]; let nx = N[a], ny = N[a + 1], nz = N[a + 2];
+    if (this.laid !== this.base.pos) this.lay(); const { n, live, w: W, p: P, press: S, s: BS, sn: SN, head, span } = this, mz = head.mtp[2], last = o.last, F = this.fit, room = !last || (this.room && (this.moulded || this.roomAt === this.posed?.version)) ? this.room : this.measureRoom(), fixed = this.moulded, M = bones, O0 = this.o0, SO = this.sole, WR = o.wrinkle ? this.wr : null, wrk = o.wrinkle || 0, rlx = o.relax, brim = o.topline, tally = o.tally, high = last ? last.high : 0, low = last ? last.low : 0, { clear, dent, force: f } = o; let maxPen = 0;
+    const { pos: B, nrm: N } = this.posed || this.base, lobes = o.lobes, shin = M[1], foot = M[2], [ta, tb, strain] = pointed(Math.atan2(foot[9], foot[5]) - Math.atan2(shin[9], shin[5])), TD = strain > 0 ? (this.taut ||= tendons(head, this.bind, W)) : null, TK = ANGLES.length; this.along = TD ? [shin[6], shin[10]] : null; if (TD) this.shift ||= new Float32Array(n); const L = lobes ? lobes.length * 5 : 0, LB = this.lob ||= new Float64Array(40), up = lobes?.some((l) => l.a !== 0); if (lobes) lobes.forEach((l, k) => { l.sum = 0; l.cnt = 0; LB[k * 5] = l.x; LB[k * 5 + 1] = l.y; LB[k * 5 + 2] = l.z; LB[k * 5 + 3] = l.r2; LB[k * 5 + 4] = l.a; });
+    for (let j = 0; j < live.length; j++) {
+      const i = live[j], a = i * 3, b = i * 4; let x = B[a], y = B[a + 1], z = B[a + 2]; let nx = N[a], ny = N[a + 1], nz = N[a + 2];
       const t = O0[i] + SO[i] * rlx + (WR ? WR[i] * wrk : 0); x += nx * t; y += ny * t; z += nz * t;
       let X = 0, Y = 0, Z = 0, U = 0, V = 0, Q = 0;
       for (let k = span[i * 2], e = span[i * 2 + 1]; k < e; k++) { const wt = W[b + k]; if (wt < 1e-4) continue; const m = M[k];
@@ -145,11 +167,11 @@ export class Layer {
         U += wt * (m[0] * nx + m[1] * ny + m[2] * nz); V += wt * (m[4] * nx + m[5] * ny + m[6] * nz); Q += wt * (m[8] * nx + m[9] * ny + m[10] * nz); }
       let pr = 0, out = 1; if (F) { F[i * 2] = 0; F[i * 2 + 1] = 1; }
       if (last && Y < high && W[b + 2] + W[b + 3] > 0.01) {
-        const c = last.rim(X, Y, Z); out = ss(0, 0.012, c);
+        const c = last.rim(X, Y, Z); if (TD) out = ss(0, 0.012, c);
         if (c < 0.026) {
           const d = last.sample(X, Y, Z), g = last.g; let lift = 0;
-          if (lobes) for (const l of lobes) { if (l.a === 0) continue; const q = ((X - l.x) ** 2 + (Y - l.y) ** 2 + (Z - l.z) ** 2) / l.r2; if (q < 6) lift += l.a * Math.exp(-q); }
-          const edge = c / 0.0035, lim = lift - o.clear - o.dent * Math.exp(-edge * edge), pen = d - lim; if (F) { F[i * 2] = -pen; F[i * 2 + 1] = c; }
+          if (up) for (let k = 0; k < L; k += 5) { const u = X - LB[k], v = Y - LB[k + 1], w = Z - LB[k + 2], d2 = u * u + v * v + w * w; if (d2 < 6 * LB[k + 3] && LB[k + 4] !== 0) lift += LB[k + 4] * Math.exp(-d2 / LB[k + 3]); }
+          const edge = c / 0.0035, lim = lift - clear - (edge < -7 ? 0 : dent * Math.exp(-edge * edge)), pen = d - lim; if (F) { F[i * 2] = -pen; F[i * 2 + 1] = c; }
           if (pen > 0) {
             // A hard projection collapses neighbouring points of a curled pad
             // onto the same plane. Retain depth order within 50 µm of the
@@ -157,31 +179,31 @@ export class Layer {
             const give = 0.00005 * ss(mz, mz + 0.025, Z) / (0.001 + pen);
             const inside = 1 - ss(-0.002, 0.024, c), m = pen * (1 - give) * inside * (fixed ? 1 - fixed[i] : 1); X -= g[0] * m; Y -= g[1] * m; Z -= g[2] * m;
             // pressure = stiffness x overlap (taken before the upper gives way); the insole is left out, it only stops the heel at zero
-            const f = o.force; if (f && Z < f.z && g[1] > -0.6) { const q = (pen + lift) * inside * this.area[i], ry = Y - f.y, rz = Z - f.z; f.moment -= (ry * g[2] - rz * g[1]) * q; f.grip += Math.hypot(ry, rz) * q; }
+            if (f && Z < f.z && g[1] > -0.6) { const q = (pen + lift) * inside * this.area[i], ry = Y - f.y, rz = Z - f.z; f.moment -= (ry * g[2] - rz * g[1]) * q; f.grip += Math.hypot(ry, rz) * q; }
             pr = pen * inside; if (m > maxPen && g[1] > -0.5) { maxPen = m; this.maxAt = [X, Y, Z]; }
-            if (lobes) for (const l of lobes) { const q = ((X - l.x) ** 2 + (Y - l.y) ** 2 + (Z - l.z) ** 2) / l.r2; if (q < 1.5 && c < 0 && (!l.toe || g[1] > 0.35)) { l.sum += pen + lift; l.cnt++; } }
+            if (c < 0) for (let k = 0; k < L; k += 5) { const u = X - LB[k], v = Y - LB[k + 1], w = Z - LB[k + 2]; if (u * u + v * v + w * w >= 1.5 * LB[k + 3]) continue; const l = lobes[k / 5]; if ((!l.toe || g[1] > 0.35)) { l.sum += pen + lift; l.cnt++; } }
           }
           if (brim) { if (c > 0 && c < 0.014) { const e = brim.rise(X, Z, c); X += U * e; Y += V * e; Z += Q * e; } else if (tally && pen > 0 && c < 0 && c > -0.010) brim.add(X, Z, pen + lift, this.area[i]); }
           // heel pad / ball spread sideways under load
-          const seat = o.load > 0 ? Y - last.insole(Z) : 1; if (seat < 0.03) { const e = o.load * o.spread * Math.exp(-(((seat - 0.012) / 0.008) ** 2)) * (1 - Math.abs(V)) * (d < -0.0004 ? Math.min(1, -d / 0.001) : 0) * room[i] * (fixed ? 1 - fixed[i] : 1); X += U * e; Y += V * e; Z += Q * e; }
+          const seat = o.load > 0 && Y < low ? Y - last.insole(Z) : 1; if (seat < 0.03) { const e = o.load * o.spread * Math.exp(-(((seat - 0.012) / 0.008) ** 2)) * (1 - Math.abs(V)) * (d < -0.0004 ? Math.min(1, -d / 0.001) : 0) * room[i] * (fixed ? 1 - fixed[i] : 1); X += U * e; Y += V * e; Z += Q * e; }
         }
       }
       if (TD) { const q = i * TK + ta, e = this.shift[i] = out * strain * (TD[q] + (TD[q + 1] - TD[q]) * tb); Y += shin[6] * e; Z += shin[10] * e; }      // the shoe, not the tendon, shapes what is inside it
       P[a] = X; P[a + 1] = Y; P[a + 2] = Z; S[i] = pr; SN[a] = U; SN[a + 1] = V; SN[a + 2] = Q;
-      BS[i] = Math.max(bendWeight(Z, mz), W[b] + W[b + 1]);   // same function of position as the shoe, so bending cannot create penetration
+      BS[i] = Z <= mz - 0.034 ? 1 : Math.max(bendWeight(Z, mz), W[b] + W[b + 1]);   // same function of position as the shoe, so bending cannot create penetration
     }
     this.maxPen = maxPen;
   }
   finish() {
-    const { p: P, nr: N, nidx: I, bind: B, sn: SN, calf } = this; N.fill(0);
+    const { p: P, nr: N, solid: I, live, bind: B, sn: SN, calf } = this; for (let j = 0; j < live.length; j++) { const a = live[j] * 3; N[a] = N[a + 1] = N[a + 2] = 0; }
     for (let t = 0; t < I.length; t += 3) {
       const a = I[t] * 3, b = I[t + 1] * 3, c = I[t + 2] * 3, ax = P[a], ay = P[a + 1], az = P[a + 2];
       const ux = P[b] - ax, uy = P[b + 1] - ay, uz = P[b + 2] - az, vx = P[c] - ax, vy = P[c + 1] - ay, vz = P[c + 2] - az;
       const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
       N[a] += x; N[a + 1] += y; N[a + 2] += z; N[b] += x; N[b + 1] += y; N[b + 2] += z; N[c] += x; N[c + 1] += y; N[c + 2] += z;
     }
-    for (let i = 0; i < N.length; i += 3) { if (B[i + 1] >= calf) { N[i] = SN[i]; N[i + 1] = SN[i + 1]; N[i + 2] = SN[i + 2]; } const l = 1 / (Math.sqrt(N[i] * N[i] + N[i + 1] * N[i + 1] + N[i + 2] * N[i + 2]) || 1); N[i] *= l; N[i + 1] *= l; N[i + 2] *= l; }
-    const A = this.geometry.attributes; A.position.needsUpdate = A.normal.needsUpdate = A.aPress.needsUpdate = A.aS.needsUpdate = true; if (this.fit) A.aFit.needsUpdate = true;
+    for (let j = 0; j < live.length; j++) { const i = live[j] * 3; if (B[i + 1] >= calf) { N[i] = SN[i]; N[i + 1] = SN[i + 1]; N[i + 2] = SN[i + 2]; } const l = 1 / (Math.sqrt(N[i] * N[i] + N[i + 1] * N[i + 1] + N[i + 2] * N[i + 2]) || 1); N[i] *= l; N[i + 1] *= l; N[i + 2] *= l; }
+    const A = this.geometry.attributes, [from, count] = this.range; for (const q of [A.position, A.normal, A.aPress, A.aS, A.aFit]) if (q) { q.clearUpdateRanges(); q.addUpdateRange(from * q.itemSize, count * q.itemSize); q.needsUpdate = true; }
   }
 }
 export { ss, POSE };

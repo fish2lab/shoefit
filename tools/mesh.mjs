@@ -42,7 +42,7 @@ export function bend(P, S, beta, hy, hz, out = new Float32Array(P.length)) {
 /** One grid for both layers in their final bent pose. Cross-layer triangle
  * pairs are a geometric diagnostic, not a measure of visible defects. */
 export function layerProbe(leg, low) {
-  const layers = [leg.skin, leg.sock].filter(Boolean), split = layers[0].n;
+  const layers = [leg.skin, leg.sock].filter(Boolean).map((l) => l.whole()), split = layers[0].n;
   const P = new Float32Array(layers.reduce((n, l) => n + l.p.length, 0));
   const I = new Uint32Array(layers.reduce((n, l) => n + l.idx.length, 0));
   const keep = new Uint8Array(P.length / 3);
