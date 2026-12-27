@@ -34,7 +34,7 @@ function set(o) {
   const was = { ...S }, id = o.scene ?? S.scene;
   if (id !== S.scene || ['move', 'wade'].some((k) => k in o && o[k] !== S[k])) return enter(id, o);
   if (!Object.hasOwn(SOCKS, o.foot ?? S.foot) || !Object.hasOwn(SHOES, o.shoe ?? S.shoe)) throw Error('unknown shoe or sock');
-  Object.assign(S, o);
+  Object.assign(S, o); stage.still.wake();
   dirty ||= Object.keys(o).some((k) => !['playing', 'observe', 'blur', 'cam', 'focus'].includes(k) && was[k] !== S[k]);
   if (['foot', 'shoe', 'pair'].some((k) => S[k] !== was[k])) act.build(); else if (S.open !== was.open) act.clasp?.();
   if (S.phase !== was.phase) act.seek?.();
@@ -44,16 +44,18 @@ const panel = makePanel({ S, set, scene: () => def, act: () => act, stat, stage 
 enter(S.scene, Object.fromEntries(Object.entries(S).filter(([k]) => q.has(k)))); addEventListener('resize', () => stage.resize());
 
 function sim(dt) { dirty = false; const t0 = performance.now(); act.update(dt); stat.sim += (performance.now() - t0 - stat.sim) * 0.1; rig.follow(); }
-function draw() { rig.controls.update(); act.draw?.(); stage.draw(rig.controls.target, S.blur && !def.flat); }
+const soft = () => S.blur && !def.flat;
+function draw() { rig.controls.update(); act.draw?.(); stage.draw(rig.controls.target, soft()); }
 
 let last = performance.now(), hud = 0;
 function frame(t) {
-  requestAnimationFrame(frame); if (S.manual) return; const dt = Math.min(0.05, Math.max(0.001, (t - last) / 1000)); last = t; stage.adapt(t);
+  requestAnimationFrame(frame); if (S.manual) return; const dt = Math.min(0.05, Math.max(0.001, (t - last) / 1000)); last = t;
   if (S.playing) act.advance(dt);
   const c0 = performance.now();
-  if (S.playing || S.observe) sim(dt);
-  else if (dirty) sim(1 / 60);
-  draw(); stat.cpu += (performance.now() - c0 - stat.cpu) * 0.05;
+  const busy = S.playing || S.observe || dirty; if (S.playing || S.observe) sim(dt); else if (dirty) sim(1 / 60);
+  if (busy) stage.still.wake(); else rig.controls.update();
+  if (busy || !stage.still.next(rig.controls.target, soft())) { stage.adapt(t); draw(); } else stage.last = t;
+  stat.cpu += (performance.now() - c0 - stat.cpu) * 0.05;
   if ((hud += dt) > 0.05) { hud = 0; panel.hud(); }
 }
 requestAnimationFrame(frame);
@@ -65,6 +67,8 @@ window.shoefit = { THREE, S, stat, stage, rig, SCENES, set, draw, get act() { re
     S.manual = true; S.playing = S.observe = false; set(o); act.seek?.(); for (let i = warm; i >= 0; i--) { S.phase = phase - i / 84; sim(1 / 60); }
     setCam(S.cam); if (view) rig.view(view); draw(); return this.read();
   },
+  /** the picture a page at rest arrives at */
+  settle() { stage.still.settle(rig.controls.target, soft()); },
   step(dp, dt, show = true) { S.phase += dp; sim(dt); if (show) draw(); },
   read() { const l = act.legs[0], s = l.strap, mm = (v, d = 2) => +(v * 1000).toFixed(d); return { gap: mm(l.heelGap()), tension: s ? +s.tension.toFixed(2) : null, buckle: s ? mm(s.travel()) : null, press: mm(l.outer.maxPen), lobes: l.lobes?.map((k) => mm(k.a)), ...l.toes.read(), ...l.sockRead(), ...l.loadRead(l.lastP), sim: +stat.sim.toFixed(2), ...act.read?.() }; } };
 document.body.dataset.ready = '1';

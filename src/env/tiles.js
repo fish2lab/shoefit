@@ -20,7 +20,7 @@ export const tileFinish = (damp, { size = 0.150, joint = 0.0024, dark = [0.0085,
     for (int k = 0; k < 9; k++) { vec2 o = vec2(float(k%3), float(k/3)) - 1., c = i + o; vec2 d = q - c - .5 - .7*(vec2(h2(c), h2(c + 17.3)) - .5); float r = (.24 + .36*h2(c + 5.1))*pow(clamp(w*(1.5 - h2(c + 9.7)), 0., 1.), .3333), l = length(d); if (l < r) { cover = 1. - smoothstep(r*.82, r, l); best = d/r; } }
     return vec3(best, cover); }`,
   shade: /* glsl */`
-  { vec2 b = vR.xy/vR.w, st = vec2(vW.x, vW.z + uTravel), t = st/${size.toFixed(4)}, id = floor(t), f = fract(t) - .5; vec3 eye = normalize(vW - cameraPosition); float D = length(vW - cameraPosition), j = hh(gl_FragCoord.xy)*6.2831, px = max(length(dFdx(st)), length(dFdy(st)));
+  { vec2 b = vR.xy/vR.w, st = vec2(vW.x, vW.z + uTravel), t = st/${size.toFixed(4)}, id = floor(t), f = fract(t) - .5; vec3 eye = normalize(vW - cameraPosition); float D = length(vW - cameraPosition), j = hh(gl_FragCoord.xy)*6.2831 + uTurn, px = max(length(dFdx(st)), length(dFdy(st)));
     // distance to the edge of the tile with slightly rounded corners, m
     vec2 e2 = .5 - abs(f); vec2 em = e2*${size.toFixed(4)} - ${(joint / 2).toFixed(5)}; float rc = .0022, edge = (em.x < rc && em.y < rc) ? rc - length(rc - em) : min(em.x, em.y);
     float tile = mix(smoothstep(-.5*px - .00012, .5*px + .00012, edge), .97, smoothstep(.004, .012, px)), black = .5 - .5*chess(st, vec2(length(vec2(dFdx(st.x), dFdy(st.x))), length(vec2(dFdx(st.y), dFdy(st.y))))), r1 = h2(id + 3.7), r2 = h2(id + 11.9), r3 = h2(id + 29.1);

@@ -10,7 +10,7 @@ export const wetFinish = (water) => ({
   float surf(vec2 q){ float d = texture2D(tPond, q).r; return texture2D(tWave, q).r + .55*smoothstep(0., .9, d); }
   vec3 lamp(vec3 r, vec3 dir, float size){ float c = max(dot(r, normalize(dir)), 0.); return vec3(exp((c - 1.)/size)); }`,
   shade: /* glsl */`
-  { vec2 b = vR.xy/vR.w, q = onFloor(vW); vec3 eye = normalize(vW - cameraPosition), flatR = vec3(eye.x, -eye.y, eye.z); float D = length(vW - cameraPosition), j = hh(gl_FragCoord.xy)*6.2831;
+  { vec2 b = vR.xy/vR.w, q = onFloor(vW); vec3 eye = normalize(vW - cameraPosition), flatR = vec3(eye.x, -eye.y, eye.z); float D = length(vW - cameraPosition), j = hh(gl_FragCoord.xy)*6.2831 + uTurn;
     float depth = texture2D(tPond, q).r, pool = smoothstep(.02, .35, depth), film = min(texture2D(tFilm, q).r/12., 1.)*(1. - pool); vec2 st = vec2(vW.z + uTravel, vW.x);      // belt coordinates, m
     // the stone itself: broad tone, fine grain, a few pits that hold damp longer
     float tone = v2(st*7.)*.5 + v2(st*23.)*.3 + v2(st*71.)*.2, grain = v2(st*520.)*.6 + v2(st*1300.)*.4, px = fwidth(st.x*520.); grain = mix(grain, .5, clamp(px*1.2, 0., 1.));

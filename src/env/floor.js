@@ -3,7 +3,7 @@ import { planar, planarGLSL } from './planar.js';
 export { NO_REFLECT } from './planar.js';
 /** dry finish: one even polish */
 const POLISHED = { key: 'polished', shade: /* glsl */`
-        { vec2 b = vR.xy/vR.w; vec3 eye = normalize(vW - cameraPosition), rr = vec3(eye.x, -eye.y, eye.z); float D = length(vW - cameraPosition), j = hh(gl_FragCoord.xy)*6.2831, foc = uFoc;
+        { vec2 b = vR.xy/vR.w; vec3 eye = normalize(vW - cameraPosition), rr = vec3(eye.x, -eye.y, eye.z); float D = length(vW - cameraPosition), j = hh(gl_FragCoord.xy)*6.2831 + uTurn, foc = uFoc;
           float L = 0., n = 0.; for (int i = 0; i < 8; i++) { float r = sqrt((float(i)+.5)/8.)*.030, a = float(i)*2.39996 + j; vec2 q = b + vec2(cos(a)*.6, sin(a)*1.4)*r; float d = texture2D(tReflD, q).r; if (d < 1.) { L += hitAt(q, d); n += 1.; } }
           L = n > 0. ? L/n : 0.; float rad = clamp(.040*L/(D + L)*foc, .0006, .05); vec3 acc = vec3(0.);
           for (int i = 0; i < 28; i++){ float r = sqrt((float(i)+.5)/28.), a = float(i)*2.39996 + j; vec2 o = vec2(cos(a)*.75, sin(a)*1.9)*r*rad, q = b + o;

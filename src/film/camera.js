@@ -1,24 +1,11 @@
-import { AdditiveBlending, FloatType, HalfFloatType, NearestFilter, LinearFilter, RawShaderMaterial, ShaderChunk, ShaderMaterial, Vector2, Vector3, WebGLRenderTarget } from 'three';
-import { FullScreenQuad, Pass } from 'three/addons/postprocessing/Pass.js';
+import { AdditiveBlending, FloatType, LinearFilter, RawShaderMaterial, ShaderChunk, ShaderMaterial, Vector2, Vector3, WebGLRenderTarget } from 'three';
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { GapPass, VERT, shift } from '../core/aperture.js';
 
-const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }', X = new Vector3(), Y = new Vector3();
-const R = (i, k) => { const g = [0.7548776662466927, 0.5698402909980532, 0.6180339887498949][k]; return ((i + 0.5) * g) % 1; };
 /** Noise that is fixed to the pixel does not average out over the samples of a frame: move it with the lens, which every material can see as cameraPosition. */
 const SEED = 'floor(fract(cameraPosition.xz*7919.)*64.)';
 export const seedNoise = (glsl) => glsl.replaceAll('gl_FragCoord.xy', `(gl_FragCoord.xy + ${SEED})`);
-
-/** Fills the space between neighbouring lens samples: a disc 1/sqrt(samples) the size of the real circle of confusion, so a few dozen samples look like a continuous blur. */
-class GapPass extends Pass {
-  constructor(depthOf, camera) { super(); this.depthOf = depthOf; this.camera = camera; this.u = { tDiffuse: { value: null }, tDepth: { value: null }, uNF: { value: new Vector2() }, uAspect: { value: 1 }, uFocus: { value: 1 }, uK: { value: 0 }, uTurn: { value: 0 } };
-    this.quad = new FullScreenQuad(new ShaderMaterial({ uniforms: this.u, vertexShader: VERT, fragmentShader: /* glsl */`
-      varying vec2 vUv; uniform sampler2D tDiffuse, tDepth; uniform vec2 uNF; uniform float uAspect, uFocus, uK, uTurn;
-      float coc(vec2 p){ float z = uNF.x*uNF.y/(uNF.y - texture2D(tDepth, p).r*(uNF.y - uNF.x)); return min(uK*abs(z - uFocus)/z, .03); }
-      void main(){ float c = coc(vUv), w = 1.; vec3 a = min(texture2D(tDiffuse, vUv).rgb, vec3(24.));
-        if (c > .0003) for (int i = 0; i < 14; i++) { float r = sqrt((float(i) + .5)/14.)*c, t = float(i)*2.39996 + uTurn; vec2 q = vUv + vec2(cos(t)/uAspect, sin(t))*r; float k = smoothstep(r*.4, r, coc(q) + .0002); a += min(texture2D(tDiffuse, q).rgb, vec3(24.))*k; w += k; }
-        gl_FragColor = vec4(a/w, 1.); }` })); }
-  render(renderer, write, read) { const u = this.u; u.tDiffuse.value = read.texture; u.tDepth.value = this.depthOf(); u.uNF.value.set(this.camera.near, this.camera.far); renderer.setRenderTarget(write); this.quad.render(renderer); }
-}
 
 /**
  * Film camera for offline frames. A frame is many full renders of the scene: each at its own moment of the open shutter, from its own point
@@ -49,11 +36,9 @@ export class FilmCamera {
   }
   /** sample i of n. view: {p, at, fov, roll, ap (mm), rack (m added to the focus distance)} in world space */
   aim(view, i, n) {
-    const { stage: { camera: c, floor }, size: [w, h], gap } = this, k = (i * 7) % n, a = Math.sqrt((k + 0.5) / n) * view.ap / 1000, th = k * 2.399963 + view.turn, focus = Math.hypot(...view.p.map((v, j) => v - view.at[j])) + (view.rack || 0);
+    const { stage: { camera: c, floor }, size: [w, h], gap } = this, { ap, fov, turn } = view, focus = Math.hypot(...view.p.map((v, j) => v - view.at[j])) + (view.rack || 0);
     c.fov = view.fov; c.updateProjectionMatrix(); c.up.set(0, 1, 0); if (Math.abs(view.p[0] - view.at[0]) + Math.abs(view.p[2] - view.at[2]) < 1e-4) c.up.set(-1, 0, 0); c.position.set(...view.p); c.lookAt(...view.at); if (view.roll) c.rotateZ(view.roll * Math.PI / 180); c.updateMatrixWorld();
-    const ox = Math.cos(th) * a, oy = Math.sin(th) * a, e = c.projectionMatrix.elements; X.setFromMatrixColumn(c.matrixWorld, 0); Y.setFromMatrixColumn(c.matrixWorld, 1); c.position.addScaledVector(X, ox).addScaledVector(Y, oy); c.updateMatrixWorld();
-    e[8] = -e[0] * ox / focus + (R(i, 0) - 0.5) * 2 / w; e[9] = -e[5] * oy / focus + (R(i, 1) - 0.5) * 2 / h; c.projectionMatrixInverse.copy(c.projectionMatrix).invert(); if (floor) floor.foc.value = e[5] / 2;
-    gap.u.uFocus.value = focus; gap.u.uK.value = view.ap / 1000 / (2 * focus * Math.tan(view.fov * Math.PI / 360)) * 1.45 / Math.sqrt(n); gap.u.uTurn.value = i * 1.7;
+    shift(c, i, n, { ap, turn, focus, w, h }); if (floor) floor.foc.value = c.projectionMatrix.elements[5] / 2; gap.aim(i, n, { ap, focus, fov });
   }
   begin(layers) {
     const r = this.stage.renderer;

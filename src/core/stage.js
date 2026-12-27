@@ -6,6 +6,7 @@ import { N8AOPass } from 'n8ao';
 import { studioEnvironment, studioLights, makeProps } from '../env/studio.js';
 import { NO_REFLECT } from '../env/floor.js';
 import { LensPass } from './lens.js';
+import { Still } from './still.js';
 import { installPCSS } from '../vendor/pcss.js';
 
 const FOV = 17.4;
@@ -20,7 +21,7 @@ export class Stage {
     const wall = this.wall = new THREE.Mesh(new THREE.PlaneGeometry(16, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.0235, 0.0262, 0.0275) })); wall.position.set(-1.52, 3, -0.55); wall.rotation.y = Math.PI / 2 - 0.19; wall.layers.set(NO_REFLECT); s.add(wall);
     const composer = this.composer = new EffectComposer(r), ao = new N8AOPass(s, camera, 4, 4);
     Object.assign(ao.configuration, { aoRadius: 0.035, distanceFalloff: 0.6, intensity: 2.4, halfRes: true, depthAwareUpsampling: true, gammaCorrection: false, transparencyAware: false }); ao.setQualityMode('Medium');
-    this.lens = new LensPass(() => ao.beautyRenderTarget.depthTexture, camera); for (const p of [ao, this.lens, new OutputPass(), new SMAAPass()]) composer.addPass(p);
+    this.lens = new LensPass(() => ao.beautyRenderTarget.depthTexture, camera); for (const p of [ao, this.lens, new OutputPass(), new SMAAPass()]) composer.addPass(p); this.still = new Still(this);
     s.environment = studioEnvironment(r); s.environmentIntensity = 0.62; this.ms = 16; this.last = performance.now(); this.lastAdapt = this.last + 2000;
   }
   async load() { this.props = await makeProps(); this.scene.add(this.props.group); }
@@ -30,6 +31,7 @@ export class Stage {
     this.props.group.visible = props; this.wall.visible = wall; this.renderer.toneMapping = tone; const u = this.lens.material.uniforms; u.uHaze.value = haze; u.uVignette.value = vignette; this.resize();
   }
   resize() {
+    this.still.wake();
     const w = innerWidth, h = innerHeight, { renderer: r, composer, camera } = this; r.setSize(w, h, false); composer.setPixelRatio(r.getPixelRatio()); composer.setSize(w, h);
     camera.aspect = w / h; camera.fov = FOV * Math.max(1, 1.45 / camera.aspect); camera.updateProjectionMatrix(); if (this.floor) this.floor.foc.value = camera.projectionMatrix.elements[5] / 2;
   }
@@ -38,5 +40,6 @@ export class Stage {
     this.ms += ((t - this.last) - this.ms) * 0.05; this.last = t; if (t - this.lastAdapt < 1500) return; this.lastAdapt = t; const pr = this.renderer.getPixelRatio();
     if (this.ms > 21 && pr > 1 && document.hasFocus()) { this.renderer.setPixelRatio(Math.max(1, pr - 0.25)); this.resize(); }
   }
-  draw(focus, blur) { const u = this.lens.material.uniforms; u.uMax.value = blur ? 0.017 : 0; u.uFocus.value = this.camera.position.distanceTo(focus); this.composer.render(); }
+  focus(at, blur) { const u = this.lens.material.uniforms; u.uMax.value = blur ? 0.017 : 0; u.uFocus.value = this.camera.position.distanceTo(at); }
+  draw(at, blur) { this.focus(at, blur); this.composer.render(); }
 }
