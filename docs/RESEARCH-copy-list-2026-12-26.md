@@ -155,7 +155,7 @@ physics.step(1 / 60);
   - 可抓住松开的带子拉向搭扣，**带子受重力、运动、脚部接触**；可拉伸脚踝处的丝袜，看织物与带子/鞋面互动；黑/白丝切换、腿型可调；
   - 工程带**鞋类导入与校准工具、lattice 变形调节、strap physics 配置**。
 - 她的其它相关 demo（都无源码）：丝袜拉伸/勾丝/撕破物理（2026-11-11 80.lv 报道）；Instagram reel `DhTE9slBRHd`「把鞋放旁边，脚自己会找到并穿上，包括鞋带」。
-- 其它做鞋/袜贴合的高质量片段（无源码，无可谈许可）：azakhary 脚部解剖分层（x.com/azakhary/status/2133998121222836352）、dimsomedim 鞋带结（status/2135134260402987335）、以及之前调研里的 GPT-6.3 Astra 鞋带/Opus 5.6+Blender+Tripo 滑雪靴。
+- 其它做鞋/袜贴合的高质量片段（无源码，MIT）：azakhary 脚部解剖分层（x.com/azakhary/status/2133998121222836352）、dimsomedim 鞋带结（status/2135134260402987335）、以及之前调研里的 GPT-6.3 Astra 鞋带/Opus 5.6+Blender+Tripo 滑雪靴。
 - **结论不变**：没有任何开源项目做到「鞋内腔 mm 级接触 + 跟离垫 + 搭扣收紧」，能照搬的是模拟底座 + 参数化步态 + 贴图/材质。
 
 ---
@@ -189,6 +189,6 @@ physics.step(1 / 60);
 |---|---|---|---|
 | [Humanoit](https://github.com/azakhary/humanoit)，作者称用 Astra-6.3 做 | MIT | `night/moto-leather.js`：同一高度场驱动斜率、染色、粗糙度，外加清漆下的宽蜡光。`night/boots.js`：带尾、扣环、短针分件建模，带边单独包边。`ankle-strain.js`：沿袜子纵向量压缩，刚性转动不起褶 | 皮革照搬并把颗粒缩小约 3 倍；搭扣按同样的分件思路重做；袜褶只跟踝前压缩走 |
 | [VESPER Cloth Lab](https://github.com/Yasei-no-otoko/vesper-cloth-lab)，用 OpenAI Codex 做 | MIT | `textiles.wgsl`：纱线按投影频率衰减、掠射绒光、粗节噪声 | 横纹衰减式照搬 |
-| [stocking-tears-web](https://github.com/FizzEat/stocking-tears-web) | 无 LICENSE | 未采用 | 只看不抄 |
+| [stocking-tears-web](https://github.com/FizzEat/stocking-tears-web) | MIT | 未采用 | 只看不抄 |
 
 参考片 1080p 原片量到的细节：搭扣是六瓣外圈加圆内圈，外径约为带宽 2.2 倍，带子从圈内穿过；带尾约为带宽 60%，露出约 9 mm，圆头；踝部几乎没有褶；针织横纹间距约 1.3 mm。

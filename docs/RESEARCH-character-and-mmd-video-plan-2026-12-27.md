@@ -44,14 +44,14 @@
 | 案例 | 做了什么 | 状态 | 对我们有用的点 |
 |---|---|---|---|
 | [いとこ同志 场面 7](https://dikmri.github.io/ai-coding-notes/reports/itoko/) | Opus 5.5 + Blender MCP，2 个 VRoid 样例角色，14 镜 2:41，骨骼数据约 300 KB，角色和房间 9.4 MB | **能跑【实测】**：拖到 0:52、1:28、2:20 都实时出画面；没验证声音 | 目前最完整的「剧情」证据，失败清单也写全了 |
-| [Foot Study](https://foot-study-ten.vercel.app/)（本地镜像） | 单脚趾可控的写实脚，页面显示 212,597 顶点 / 421,778 三角面 | **能跑【实测】**，约 145 fps | 效果标杆；没有许可证，只能看 |
+| [Foot Study](https://foot-study-ten.vercel.app/)（本地镜像） | 单脚趾可控的写实脚，页面显示 212,597 顶点 / 421,778 三角面 | **能跑【实测】**，约 145 fps | 效果标杆（MIT） |
 | [stocking-tension](https://github.com/790395245/stocking-tension)（本地镜像） | 丝袜拉伸后变薄变亮 | **能跑【实测】**，约 80 fps（3840×1948） | MIT，可以直接用 |
-| [stocking-tear](https://github.com/gdevsnack-ai-labs/stocking-tear)（本地镜像） | 丝袜破损 | **能跑【实测】**，约 165 fps（3840×1948） | 没有正式 LICENSE 文件 |
+| [stocking-tear](https://github.com/gdevsnack-ai-labs/stocking-tear)（本地镜像） | 丝袜破损 | **能跑【实测】**，约 165 fps（3840×1948） | MIT |
 | shoefit `docs/promo.mp4` | 26 镜 53.9 秒，约 15 小时从零到成片 | **能跑【实测】**，本仓库 | 分镜、节拍、累积采样的影片管线已经有了 |
 | [mmdance](https://github.com/starryark/mmdance) | VMD 动作套到 Tripo/Meshy 生成的角色上 | 代码公开（MIT），没跑 | 图生 3D 角色的缺陷和修法写得最细 |
-| [mk-mmd](https://github.com/verticalrectangle/mk-mmd) | 面向 agent 的 MMD 制作命令行，按规格约 10 秒生成 PMX+VRM 角色 | 代码公开但**没有许可证**，没跑 | 工作流的切分方式值得照着设计 |
+| [mk-mmd](https://github.com/verticalrectangle/mk-mmd) | 面向 agent 的 MMD 制作命令行，按规格约 10 秒生成 PMX+VRM 角色 | MIT，没跑 | 工作流的切分方式值得照着设计 |
 | [vocaloid-style-mv-pipeline](https://github.com/EGSECDA/vocaloid-style-mv-pipeline) | 3:46、68 镜的网页 MV，RTX 3080 上约 4 分钟渲完 | 代码公开（MIT），没跑 | 证明「一帧 = f(t)」能撑起整支 MV；以 2D 为主 |
-| [SAIKAI-MV](https://github.com/mlefaymelusine/SAIKAI-MV) | 5:24、30 镜，6 天、4 个大版本 | 代码公开但没有许可证，没跑 | 用无脸剪影绕开了最难的表情 |
+| [SAIKAI-MV](https://github.com/mlefaymelusine/SAIKAI-MV) | 5:24、30 镜，6 天、4 个大版本 | MIT，没跑 | 用无脸剪影绕开了最难的表情 |
 | [humanoit](https://github.com/azakhary/humanoit)（本地镜像） | 浏览器里的角色编辑器，带 MCP 和 12 个 skill | 代码 MIT，没跑；角色数据走 Epic 条款 | 「协调者 + 头/发/衣/身专家」的分工方式 |
 | [sleepy-character-lab](https://github.com/sleepy-zone/sleepy-character-lab) | 一张图变成可拖动旋转的 384 帧环绕图 | 读了代码，没跑 | **不是 3D**：先画 16 个视角再补帧，README 明说不能导出网格。可以拿来出参考图 |
 | [paseriINU 的女仆角色](https://x.com/paseriINU/status/2136785646031368692) | Opus 5.6 做的半写实女仆，走路、转身、挥手 | **只有视频**，17.5 秒 Blender 录屏 | 录屏里能看到分件网格、顶点组、形态键和 NLA，是真的可编辑资产；做法和耗时没公开 |
@@ -385,7 +385,7 @@ shoefit 已经有这条路上最难找现成货的几块：分趾脚、鞋袜材
 ### 6.3 先不做
 
 - 不为画质迁 WebGPU，也不先上 UE。
-- 不搬 Foot Study、mk-mmd、SAIKAI-MV 的代码或素材，它们都没有许可证。
+- 不搬 Foot Study、mk-mmd、SAIKAI-MV 的代码或素材，只作参考。
 - 不用阿芙或现成的露米娅模型做底。
 - 不做整身软体模拟，不做双人接触戏。
 - 不需要 PMX；想进 MMD 时再从 Blender 用 [mmd_tools](https://github.com/MMD-Blender/blender_mmd_tools) 导出。

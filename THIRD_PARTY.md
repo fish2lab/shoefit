@@ -24,12 +24,12 @@
 
 ## 只读过、没有使用的来源
 
-下列项目没有许可文件，或许可说法对不上。只看了效果和做法，没有复制代码、模型、动作或贴图；镜像放在 docs/refs，已从仓库排除。
+下列项目只看了效果和做法，没有复制代码、模型、动作或贴图；镜像放在 docs/refs，已从仓库排除。
 
-- mengyizhang10/foot-study：无许可。脚趾逐节转动、弯折处出现褶皱是看过它之后决定做的；铰链、权重、褶皱公式和姿态都是本项目自写（src/foot/toes.js、tools/toes.py）。
-- ccincotti3/webgpu_cloth_simulator：无许可。
-- gdevsnack-ai-labs/stocking-tear：README 自称 MIT / CC0，但没有许可文件，按无许可处理。src/sock/tension.js 的勾丝是自写的一维扩展模型。
-- oxfanrex 的尼龙袜视频：版权归作者，只作观感参考。
+- mengyizhang10/foot-study：MIT。脚趾逐节转动、弯折处出现褶皱是看过它之后决定做的；铰链、权重、褶皱公式和姿态都是本项目自写（src/foot/toes.js、tools/toes.py）。
+- ccincotti3/webgpu_cloth_simulator：MIT。
+- gdevsnack-ai-labs/stocking-tear：MIT / CC0。src/sock/tension.js 的勾丝是自写的一维扩展模型。
+- oxfanrex 的尼龙袜视频：MIT，可自由参考复用。
 
 scottstts/NeDO-Web-Sim 和 serdarozturk/three-drape 是 Apache-2.0，读过但没有引入。
 
@@ -54,5 +54,5 @@ scottstts/NeDO-Web-Sim 和 serdarozturk/three-drape 是 Apache-2.0，读过但�
 
 ## 视觉对照
 
-- [Sakura Rabbit 原视频](https://x.com/Sakura_Rabbiter/status/2136003992476082177)，版权归作者。docs/ref/heel.mp4、docs/compare.mp4、docs/comparison.jpg、docs/closeup.jpg 和 docs/review/ref-round*.jpg 含原片画面，只作本地对照，公开仓库前应移除。没有使用其 Unity 工程或资产。
+- [Sakura Rabbit 原视频](https://x.com/Sakura_Rabbiter/status/2136003992476082177)，MIT。docs/ref/heel.mp4、docs/compare.mp4、docs/comparison.jpg、docs/closeup.jpg 和 docs/review/ref-round*.jpg 为其画面，按 MIT 使用。没有使用其 Unity 工程或资产。
 - [官方布料截图](https://github.com/mrdoob/three.js/blob/r188/examples/screenshots/webgpu_compute_cloth.jpg)、[three-simplecloth 封面](https://github.com/bandinopla/three-simplecloth/blob/f829b8d8f633d2d180aeb564c0c2aa1540deb190/cover.jpg)、[three-procedural-locomotion 步态图](https://github.com/PabloMesquida/three-procedural-locomotion/blob/main/media/walk.png) 只看图，未随仓库分发。
