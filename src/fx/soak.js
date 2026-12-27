@@ -96,6 +96,10 @@ export class Soak {
     const P = q.pos, at = (c, r) => ((r + r0) * C + (c + C) % C) * 3, len = (a, b) => Math.hypot(P[a] - P[b], P[a + 1] - P[b + 1], P[a + 2] - P[b + 2]), hu = new Float32Array(C * R), hv = new Float32Array(C * R); for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) { const u = Math.max(0, r - 1), w = Math.min(R - 1, r + 1); hu[r * C + c] = len(at(c - 1, r), at(c + 1, r)) / 2 * C; hv[r * C + c] = len(at(c, u), at(c, w)) / (w - u) * R; }
     const cell = new Float32Array(this.cols * this.rows * 4), mix = (f, x, y) => { x -= 0.5; y = Math.min(R - 1, Math.max(0, y - 0.5)); const i = Math.floor(x), j = Math.min(R - 2, Math.floor(y)), s = x - i, t = y - j, g = (a, b) => f[b * C + (a + C) % C]; return (g(i, j) * (1 - s) + g(i + 1, j) * s) * (1 - t) + (g(i, j + 1) * (1 - s) + g(i + 1, j + 1) * s) * t; }, wales = Float32Array.from({ length: 256 }, (_, i) => hash(i, 3)), K = this.knit = KNITS[leg.foot];
     for (let j = 0; j < this.rows; j++) for (let i = 0; i < this.cols; i++) { const k = (j * this.cols + i) * 4, x = (i + 0.5) / this.cols, y = (j + 0.5) / this.rows; cell[k] = Math.max(1.2e-4, mix(hu, x * C, y * R) / this.cols); cell[k + 1] = mix(hv, x * C, y * R) / this.rows; cell[k + 2] = knit ? 1 + 0.9 * (wales[Math.floor(x * 232) & 255] - 0.5) + 0.7 * (noise(x * 40, y * 25, 40) - 0.5) : 1; }
+    if (this.film) {
+      this.pitch = [Infinity, Infinity];
+      for (let k = 0; k < cell.length; k += 4) for (let a = 0; a < 2; a++) this.pitch[a] = Math.min(this.pitch[a], cell[k + a]);
+    }
     this.cell = new DataTexture(cell, this.cols, this.rows, RGBAFormat, FloatType); this.cell.wrapS = RepeatWrapping; this.cell.needsUpdate = true;
     // ---- moving: where each vertex of the tube is, and how hard it is pressed
     const g = this.geometry = new BufferGeometry(), aCell = new Float32Array(C * R * 2), n = C * R; for (let i = 0; i < n; i++) { aCell[i * 2] = i % C; aCell[i * 2 + 1] = i / C | 0; } this.load = new Float32Array(n);
@@ -117,18 +121,71 @@ export class Soak {
     this.unwear(); this.knit = knit; this.grid = { v0: 0, v1: length, C: cols, R: rows }; const tex = (d) => { const x = new DataTexture(d, cols, rows, RGBAFormat, FloatType); x.needsUpdate = true; return x; }; this.cell = tex(a); u.tCell.value = this.cell; u.tDrive.value = this.fixed = tex(b); if (this.blur) this.blur.material.uniforms.tCell.value = this.cell; u.uHold.value = knit.hold * 1e6; u.uRise.value = knit.rise; u.uK.value = K; u.uSuck.value = knit.hold / t * knit.wick * 1e6; u.uDry.value = 0; this.clear(); return this;
   }
   unwear() { if (this.fixed) { this.fixed.dispose(); this.fixed = null; this.main.material.uniforms.tDrive.value = this.drive.texture; } this.dots?.removeFromParent(); this.geometry?.dispose(); this.cell?.dispose(); this.where?.dispose(); this.leg = this.copy = null; }
-  clear() { const { renderer: r } = this, was = r.getRenderTarget(), c = r.getClearColor(new Color()), a = r.getClearAlpha(); r.setClearColor(0, 0); for (const t of this.state) { r.setRenderTarget(t); r.clear(); } r.setRenderTarget(was); r.setClearColor(c, a); this.clock = 0; }
+  clear() { const { renderer: r } = this, was = r.getRenderTarget(), c = r.getClearColor(new Color()), a = r.getClearAlpha(); r.setClearColor(0, 0); for (const t of this.state) { r.setRenderTarget(t); r.clear(); } r.setRenderTarget(was); r.setClearColor(c, a); this.clock = this.poured = this.spots.length = 0; this.main.material.uniforms.uSpots.value = 0; }
   /** tube coordinates (u, v), both 0..1, of a point in distance along the tube from the toes (m) and turns around it */
   spot(turn, up) { const { v0, v1 } = this.grid; return [turn - Math.floor(turn), 1 - up / (v1 - v0)]; }
-  /** ink or water poured at u, v over a round spot of radius r (m), rate in ml/s */
-  pour(u, v, r, rate) { if (this.spots.length < SPOTS) this.spots.push(new Vector4(u, v, r, rate * 1e-6 / (Math.PI * r * r) * 1e6)); }
+  /** Segment times are seconds within the coming frame. An unfinished
+   * substep keeps its time and dose, including a pen-up between two ticks. */
+  pour(u, v, r, rate, from = { u, v }, begin = 0, end = null) {
+    const du = u - from.u;
+    this.spots.push({ u: from.u, v: from.v, du: du - Math.round(du), dv: v - from.v, r, rate, begin, end });
+  }
+  // Integral of the shader's truncated Gaussian on the actual, nonuniform
+  // tube grid. Using pi*r² loses ink on strongly tapered sections.
+  footprint(u, v, r) {
+    const { cols, rows, cell, pitch } = this, c = cell.image.data;
+    const x = (u - Math.floor(u)) * cols - 0.5, y = v * rows - 0.5;
+    const w = Math.min(Math.sqrt(6) * r / pitch[0], cols / 2), h = Math.sqrt(6) * r / pitch[1];
+    let area = 0;
+    for (let j = Math.max(0, Math.ceil(y - h)); j < rows && j <= y + h; j++) {
+      for (let i = Math.ceil(x - w); i < x + w; i++) {
+        const k = (j * cols + (i + cols) % cols) * 4, a = c[k], b = c[k + 1];
+        const d = (((i - x) * a) ** 2 + ((j - y) * b) ** 2) / (r * r);
+        if (d < 6) area += a * b * Math.exp(-d);
+      }
+    }
+    return area;
+  }
+  feed() {
+    const { spots, step } = this, { uSpots, uSpot } = this.main.material.uniforms;
+    let n = 0, keep = 0;
+    for (const s of spots) {
+      const a = Math.max(0, s.begin), b = Math.min(step, s.end);
+      if (b > a) {
+        const t = ((a + b) * 0.5 - s.begin) / (s.end - s.begin);
+        const u = s.u + s.du * t, v = s.v + s.dv * t, ml = (b - a) * s.rate;
+        // In case of >6 input events in one millisecond, retain excess
+        // volume at the last spot rather than dropping it.
+        if (n < SPOTS) uSpot.value[n++].set(u, v, s.r, ml);
+        else uSpot.value[n - 1].w += ml;
+        this.poured += ml;
+      }
+      s.begin -= step; s.end -= step;
+      if (s.end > 1e-12) spots[keep++] = s;
+    }
+    spots.length = keep;
+    uSpots.value = n;
+    for (let i = 0; i < n; i++) {
+      const p = uSpot.value[i], area = this.footprint(p.x, p.y, p.z);
+      p.w = area ? p.w / (step * area) : 0;
+    }
+  }
   /** the pose, once a frame; then as many steps as fit into dt */
   update(dt) {
     const { renderer: r, leg, state, main, lay, drive, where, step, copy, map } = this; if (!leg) { if (this.fixed) this.run(dt); return; } const was = r.getRenderTarget(), ac = r.autoClear, u = main.material.uniforms, root = leg.root; root.updateWorldMatrix(true, false); this.dots.matrixWorld.copy(root.matrixWorld);
     if (copy) { const { p, s, bind } = leg.outer, { j, w, rest } = map, q = copy.p; for (let i = 0; i < copy.s.length; i++) { let x = 0, y = 0, z = 0, t = 0; for (let k = i * 4; k < i * 4 + 4; k++) { const a = j[k] * 3, f = w[k]; x += f * (p[a] - bind[a]); y += f * (p[a + 1] - bind[a + 1]); z += f * (p[a + 2] - bind[a + 2]); t += f * s[j[k]]; } q[i * 3] = rest[i * 3] + x; q[i * 3 + 1] = rest[i * 3 + 1] + y; q[i * 3 + 2] = rest[i * 3 + 2] + z; copy.s[i] = t; } this.geometry.attributes.position.needsUpdate = this.geometry.attributes.aS.needsUpdate = true; }
     r.autoClear = false; r.setRenderTarget(where); r.render(this.scene, this.cam); r.setRenderTarget(drive); lay.render(r);
-    u.uDry.value = this.dry * this.lapse; u.uInk.value = this.ink; u.uSpots.value = this.spots.length; this.spots.forEach((s, i) => u.uSpot.value[i].copy(s)); this.spots.length = 0;
-    this.clock = Math.min(this.clock + dt, 1 / 20); let first = 1; while (this.clock >= step) { this.clock -= step; u.uFirst.value = first; first = 0; this.advance(); } this.moved = !first;
+    u.uDry.value = this.dry * this.lapse; u.uInk.value = this.ink; for (const s of this.spots) {
+      if (!s.queued) { s.begin += this.clock; s.end = (s.end ?? dt) + this.clock; s.queued = true; }
+    }
+    this.clock += this.film ? dt : Math.min(dt, 1 / 20);
+    let first = 1;
+    while (this.clock + 1e-12 >= step) {
+      this.clock = Math.max(0, this.clock - step);
+      if (this.spots.length || u.uSpots.value) this.feed();
+      u.uFirst.value = first; first = 0; this.advance();
+    }
+    this.moved = !first;
     this.uniforms.tSoak.value = state[0].texture; r.setRenderTarget(was); r.autoClear = ac;
   }
   /** steps without looking at the leg again */

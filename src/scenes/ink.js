@@ -27,26 +27,67 @@ export default {
     chair.group.position.z = -0.075; stage.scene.add(chair.group, brush, ...legs.map((l) => l.group)); stage.dress({ floor }); let last = S.phase, clock = 0, hand = null, from = null; const near = legs[0], v = new Vector3(), n = new Vector3(), look = { sock: (U, cuff, sock) => sock.material(U, cuff, worn()), skin: (U, veiled, back) => makeSkin(U, veiled, back, S.foot === 'bare' ? worn() : null) };
     /** place on the tube nearest a point of the resting leg */
     const find = ([x, y, z]) => { const { bind, used, geometry } = near.outer, t = geometry.attributes.aTube.array; let best = 1, at = 0; for (let i = 0; i < used.length; i++) { if (!used[i]) continue; const d = (bind[i * 3] - x) ** 2 + (bind[i * 3 + 1] - y) ** 2 + (bind[i * 3 + 2] - z) ** 2; if (d < best) { best = d; at = i; } } return { i: at, u: Math.atan2(t[at * 3 + 1], t[at * 3]) / (2 * Math.PI), v: t[at * 3 + 2] }; };
-    const touch = (e) => { px.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); ray.setFromCamera(px, stage.camera); const m = near.root.children.find((o) => o.geometry === near.outer.geometry); m.geometry.boundingSphere = null; m.geometry.computeBoundingSphere(); const h = ray.intersectObject(m, false)[0]; if (!h) return null; const t = m.geometry.attributes.aTube.array, a = h.face.a; return { i: a, u: Math.atan2(t[a * 3 + 1], t[a * 3]) / (2 * Math.PI), v: t[a * 3 + 2] }; };
-    const down = (e) => { if (e.button) return; hand = touch(e); if (hand) { e.stopImmediatePropagation(); clock = 99; } }, move = (e) => { if (hand) { hand = touch(e) || hand; e.stopImmediatePropagation(); } }, up = () => { hand = null; };
+    const touch = (e) => {
+      const box = el.getBoundingClientRect();
+      px.set((e.clientX - box.left) / box.width * 2 - 1, 1 - (e.clientY - box.top) / box.height * 2);
+      ray.setFromCamera(px, stage.camera);
+      const m = near.root.children.find((o) => o.geometry === near.outer.geometry);
+      m.geometry.computeBoundingSphere();
+      const h = ray.intersectObject(m, false)[0];
+      if (!h) return null;
+      const { a, b, c } = h.face, w = h.barycoord, t = m.geometry.attributes.aTube.array;
+      const at = (k) => w.x * t[a * 3 + k] + w.y * t[b * 3 + k] + w.z * t[c * 3 + k];
+      return { u: Math.atan2(at(1), at(0)) / (2 * Math.PI), v: at(2), p: m.worldToLocal(h.point), normal: h.normal };
+    };
+    const events = [];
+    let pointer = null, lastFrame = performance.now();
+    const sample = (e, point) => { events.push({ time: e.timeStamp, point }); e.stopImmediatePropagation(); };
+    const down = (e) => {
+      if (e.button || pointer !== null) return;
+      const point = touch(e);
+      if (point) { pointer = e.pointerId; clock = 99; el.setPointerCapture(pointer); sample(e, point); }
+    };
+    const move = (e) => { if (pointer === e.pointerId) sample(e, touch(e)); };
+    const up = (e) => { if (pointer === e.pointerId) { pointer = null; sample(e, null); } };
+    const reset = () => { clock = 0; hand = from = pointer = null; events.length = 0; lastFrame = performance.now(); };
+    addEventListener('pointercancel', up);
     el.addEventListener('pointerdown', down, true); el.addEventListener('pointermove', move, true); addEventListener('pointerup', up);
     // where the brush is after a share f of a stroke: it goes from vertex to vertex along the way, so it stays on the leg
     let strokes = []; const along = (s, f) => { s.line ||= Array.from({ length: 17 }, (_, j) => { const e = j / 16 * (s.way.length - 1), i = Math.min(s.way.length - 2, Math.floor(e)); return find(s.way[i].map((x, k) => x + (s.way[i + 1][k] - x) * (e - i))); }); const e = f * 16, j = Math.min(15, Math.floor(e)), w = e - j, { p } = near.outer, A = s.line[j], B = s.line[j + 1], g = (k) => p[A.i * 3 + k] * (1 - w) + p[B.i * 3 + k] * w; let du = B.u - A.u; du -= Math.round(du); return { i: A.i, u: A.u + du * w, v: A.v + (B.v - A.v) * w, p: new Vector3(g(0), g(1), g(2)) }; };
     const act = {
       legs, soak, belt: 0,
-      build() { legs.forEach((l, i) => { l.motion = null; l.anchor = { x: l.side * 0.082, z: 0 }; l.build(S.foot, S.shoe, i ? undefined : look); l.motion = new Swing(l, { knee: KNEE, lead: i ? 0.5 : 0, amp: 0.012, yaw: 0.12, seed: 1 + i }); l.motion.q = l.motion.f = -0.02 * i; l.motion.settle(l, S); }); this.clasp(); soak.wear(near); strokes = STROKES.map((s) => ({ ...s })); clock = 0; },
+      build() { legs.forEach((l, i) => { l.motion = null; l.anchor = { x: l.side * 0.082, z: 0 }; l.build(S.foot, S.shoe, i ? undefined : look); l.motion = new Swing(l, { knee: KNEE, lead: i ? 0.5 : 0, amp: 0.012, yaw: 0.12, seed: 1 + i }); l.motion.q = l.motion.f = -0.02 * i; l.motion.settle(l, S); }); this.clasp(); soak.wear(near); strokes = STROKES.map((s) => ({ ...s })); reset(); },
       clasp() { for (const l of legs) if (l.strap && l.strap.closed === S.open) { l.strap.closed = !S.open; if (!S.open) l.motion.settle(l, S); } },
       /** a fresh sock, and the brush starts over */
-      again() { soak.clear(); clock = 0; },
+      again() { soak.clear(); reset(); },
       aim(name, out) { out.set(...cams[name].at); return out; }, advance(dt) { S.phase += dt * S.speed / 1.4; },
       update(dt) {
-        const d = (S.phase - last) * 1.4, t = d > 0 && d < 0.5 ? d : 0; last = S.phase; for (const l of legs) { l.motion.update(t); l.update(0.15, dt, S); l.U.uCut.value = 0; } clock += t; let tip = hand, on = !!hand;
-        if (hand) soak.pour(hand.u, hand.v, 0.0035, 0.15);
-        else for (const s of strokes) { const k = (clock - s.at) / s.take; if (k < -0.6 || k > 1.25) continue; const f = Math.min(1, Math.max(0, k)); tip = { ...along(s, f), off: Math.max(0, -k, k - 1) }; if (k > 0 && k < 1) { on = true; soak.pour(tip.u, tip.v, 0.0035, s.ml / s.take); } }
-        soak.update(t); brush.visible = !!tip; if (tip) { const { p, nr } = near.outer, i = tip.i * 3; if (tip.p) v.copy(tip.p); else v.set(p[i], p[i + 1], p[i + 2]); n.set(nr[i], nr[i + 1], nr[i + 2]); near.root.updateWorldMatrix(true, false); v.applyMatrix4(near.root.matrixWorld); n.transformDirection(near.root.matrixWorld); if (from) v.lerpVectors(from, v, on ? 0.7 : 1); from = v.clone(); brush.position.copy(v).addScaledVector(n, 0.0005 + (tip.off || 0) * 0.12); brush.quaternion.setFromUnitVectors(Y, n.multiplyScalar(0.55).add(new Vector3(0.10, 0.80, 0.30)).normalize()); } else from = null;
+        const d = (S.phase - last) * 1.4, t = d > 0 && d < 0.5 ? d : 0; last = S.phase; for (const l of legs) { l.motion.update(t); l.update(0.15, dt, S); l.U.uCut.value = 0; } clock += t;
+        const now = performance.now();
+        let cursor = 0;
+        for (const { time, point } of events) {
+          const end = Math.max(cursor, Math.min(t, t * (time - lastFrame) / Math.max(now - lastFrame, 0.001)));
+          const to = point || hand;
+          if (hand && end > cursor) soak.pour(to.u, to.v, 0.0035, 0.15, hand, cursor, end);
+          cursor = end; hand = point;
+        }
+        events.length = 0; lastFrame = now;
+        let tip = hand, on = !!hand;
+        if (hand && t > cursor) soak.pour(hand.u, hand.v, 0.0035, 0.15, hand, cursor, t);
+        else if (!hand) for (const s of strokes) {
+          const k = (clock - s.at) / s.take;
+          if (k < -0.6 || k > 1.25) continue;
+          const a = Math.max(clock - t, s.at), b = Math.min(clock, s.at + s.take);
+          tip = { ...along(s, Math.min(1, Math.max(0, k))), off: Math.max(0, -k, k - 1) };
+          if (b > a) {
+            on = true;
+            soak.pour(tip.u, tip.v, 0.0035, s.ml / s.take, along(s, (a - s.at) / s.take), a - clock + t, b - clock + t);
+          }
+        }
+        soak.update(t); brush.visible = !!tip; if (tip) { v.copy(tip.p); if (tip.normal) n.copy(tip.normal); else n.fromArray(near.outer.nr, tip.i * 3); near.root.updateWorldMatrix(true, false); v.applyMatrix4(near.root.matrixWorld); n.transformDirection(near.root.matrixWorld); if (from && !hand) v.lerpVectors(from, v, on ? 0.7 : 1); from = v.clone(); brush.position.copy(v).addScaledVector(n, 0.0005 + (tip.off || 0) * 0.12); brush.quaternion.setFromUnitVectors(Y, n.multiplyScalar(0.55).add(new Vector3(0.10, 0.80, 0.30)).normalize()); } else from = null;
       },
-      read() { const r = soak.read(), f = (x, k = 2) => +x.toFixed(k); return { film: f(r.film), held: f(r.held), dye: f(r.dye), thickest: f(r.thickest, 0), wet: f(r.wet * 1e4, 1), stained: f(r.stained * 1e4, 1) }; },
-      dispose() { el.removeEventListener('pointerdown', down, true); el.removeEventListener('pointermove', move, true); removeEventListener('pointerup', up); for (const l of legs) { l.dispose(); l.group.removeFromParent(); } soak.dispose(); brush.removeFromParent(); brush.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); chair.dispose(); floor.dispose(); },
+      read() { const r = soak.read(), f = (x, k = 2) => +x.toFixed(k); return { poured: f(soak.poured, 6), film: f(r.film), held: f(r.held), dye: f(r.dye), thickest: f(r.thickest, 0), wet: f(r.wet * 1e4, 1), stained: f(r.stained * 1e4, 1) }; },
+      dispose() { el.removeEventListener('pointerdown', down, true); el.removeEventListener('pointermove', move, true); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); for (const l of legs) { l.dispose(); l.group.removeFromParent(); } soak.dispose(); brush.removeFromParent(); brush.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); chair.dispose(); floor.dispose(); },
     };
     return act;
   },
