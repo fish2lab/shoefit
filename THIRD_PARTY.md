@@ -13,7 +13,7 @@
 | [790395245/stocking-tension](https://github.com/790395245/stocking-tension) | [MIT](src/vendor/LICENSE.stocking-tension)，其模型 CC BY，未使用 | 薄袜「逐顶点应变决定透光」的思路：织物被拉开，纱线占比下降，alpha 和粗糙度下降，掠射光增强。公式和系数在 src/materials/knit.js、src/sock/tension.js 里重写，应变从袜筒网格算出。没有搬它的 Verlet 布和 SDF 碰撞 |
 | [m2-md/subsurface-scattering-wax-skin](https://github.com/m2-md/subsurface-scattering-wax-skin) @56d3cf7 | [MIT](src/vendor/LICENSE.wax-skin) | 皮肤透光：backTranslucency() 的「光线向法线偏折后与视线相对」波瓣，和离线烘焙厚度（余弦加权 Hammersley 半球采样）的流程。改动：厚度存成逐顶点毫米数，按光线方向折成弦长，RGB 各用一个衰减长度；烘焙用 NumPy 重写，见 tools/toes.py |
 | [N8python/n8ao](https://github.com/N8python/n8ao) 2.1.2 | CC0-1.0 | 屏幕空间遮蔽 |
-| [pmndrs/postprocessing](https://github.com/pmndrs/postprocessing) 6.39.6 | Zlib | n8ao 的传递依赖，由 pnpm-lock.yaml 锁定；本项目源码不直接引用 |
+| [pmndrs/postprocessing](https://github.com/pmndrs/postprocessing) 6.39.6 | Zlib | n8ao 的传递依赖，由 pnpm-lock.yaml 锁定；本项目源码不直接引用，也没有打进网页构建 |
 
 移植代码见 [cloth.js](src/vendor/cloth.js)。三个示例中，前两个原本使用 WebGPU，现用 CPU 类型化数组，让弹簧和鞋腔接触共享同一帧的坐标。刚性扣、可打开连接、脚面接触、针织层法向位移限制和鞋腔仍是项目实现。没有运行上游 WebGPU 内核。
 
@@ -22,6 +22,12 @@
 - 棋盘格按像素足迹求平均，公式来自 Inigo Quilez 的文章 [filtering the checkerboard pattern](https://iquilezles.org/articles/checkerfiltering/)。[网站首页](https://iquilezles.org/)写明，站内实现算法的代码按 MIT 授权。
 - 每块砖、每滴水的随机数用 Dave Hoskins 的 [Hash without Sine](https://www.shadertoy.com/view/4djSRW) 写法（patch.js、leather.js、tiles.js、wetfloor.js、chair.js、film/camera.js）。2026-12-27 再次检索，仍没有找到许可原文。换掉它会改变皮肤、皮革和瓷砖的随机花纹，所以先保留；公开发布前应确认或换掉。
 - 小腿和脚的质量、质心、回转半径按 David A. Winter《Biomechanics and Motor Control of Human Movement》的常用比例取约数，踝关节刚度和阻尼为估计值。
+
+## 各产物带走了什么
+
+- **网页构建**（`dist/`）：`vite build` 按实际打进包的模块生成 `LICENSES.txt`，并附上本文件；缺许可原文就中止构建。
+- **演示片**（`docs/closeup.mp4`、`docs/promo.mp4` 等逐帧渲染的片子）：画面含下面两种字体的字形，有声版含 Salamander 采样。出片目录的 `manifest.json` 记录字体文件、对应的 OFL 文本和摘要。
+- **截图和读数**：只含本项目渲染的画面；视觉对照中的参考片画面另见文末。
 
 ## 只读过、没有使用的来源
 

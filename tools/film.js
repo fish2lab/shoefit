@@ -16,6 +16,14 @@ function digest(paths) {
 }
 const version = () => ({ source: digest(['src', 'film.html', 'pnpm-lock.yaml', 'tools/film.js']), assets: digest(['public/assets']) });
 const inputs = version();
+/** the typefaces set into the frames, each with the licence that travels with them */
+function fonts() {
+  const dir = root + '/src/film/fonts/', all = readdirSync(dir);
+  return all.filter((f) => /\.(ttf|otf|woff2?)$/.test(f)).sort().map((file) => {
+    const licence = all.find((f) => f === `OFL-${file.split('-')[0]}.txt`); if (!licence) throw Error('no licence for ' + file);
+    return { file, licence, sha256: createHash('sha256').update(readFileSync(dir + file)).digest('hex') };
+  });
+}
 function save(file, bytes) { writeFileSync(file + '.part', bytes); renameSync(file + '.part', file); }
 const task = (await listTaskSpaces()).some((s) => s.name === space) ? await useTaskSpace(space) : await createTaskSpace(space);
 const pool = [task.page('p1')];
@@ -72,7 +80,7 @@ try {
   const shots = await pool[0].evaluate(() => film.shots.map(({ id, start, frames }) => ({ id, start, frames })));
   const todo = shots.filter((s) => !A.shots || A.shots.includes(s.id)).sort((a, b) => b.frames - a.frames);
   if (!todo.length || A.shots?.some((id) => !todo.some((s) => s.id === id)) || todo.some((s) => !frames(s).length)) throw Error('empty or unknown shot/frame selection');
-  const manifest = out + '/manifest.json', spec = JSON.stringify({ ...inputs, reel, shots, w, h, dpr, shutter, n, seed: 7, fps: 30 }, null, 2);
+  const manifest = out + '/manifest.json', spec = JSON.stringify({ ...inputs, fonts: fonts(), reel, shots, w, h, dpr, shutter, n, seed: 7, fps: 30 }, null, 2);
   if (existsSync(manifest) ? readFileSync(manifest, 'utf8') !== spec : readdirSync(out).some((p) => p.endsWith('.jpg'))) throw Error('incompatible render directory, use a fresh one');
   save(manifest, spec);
   while (pool.length < Math.min(pages, todo.length)) pool.push(await task.newPage());
