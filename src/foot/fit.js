@@ -44,7 +44,7 @@ export class FitProbe {
     // Capture clearance before pressure replaces it, including coarse samples crossing mid-stance.
     if (Math.abs(p - STAND) < 1e-9 || (p > STAND && p - STAND < d - 1e-9)) this.stand = this.measure(p);
     if (paint) {
-      const { fit: F, n } = l.outer; this.sole.solve(p);
+      const { fit: F, n } = l.outer; this.sole.solve(p, false);
       for (let i = 0; i < n; i++) F[i * 2] = this.sole.p[i] / 1e6;
     }
   }
