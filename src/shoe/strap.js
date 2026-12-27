@@ -9,6 +9,36 @@ import { BufferGeometry, BufferAttribute, DynamicDrawUsage, Vector3 } from 'thre
 const ROWS = 40, COLS = 3, WIDTH = 0.0098, HALF = 0.0008;
 const V = () => new Vector3();
 
+/** Points (six floats each: place, normal) sorted into cells, to find the nearest one within REACH. Of two equally near the first wins, as in a plain scan. */
+const CELL = 0.004, RINGS = 3, REACH = CELL * RINGS;
+class Near {
+  constructor(count) { this.count = count; this.cell = new Int32Array(count); this.order = new Int32Array(count); this.lo = [0, 0, 0]; this.n = [1, 1, 1]; this.first = new Int32Array(2); }
+  fill(P) {
+    const { count, cell, order, lo, n } = this; this.P = P; if (!count) return this;
+    for (let k = 0; k < 3; k++) { let a = Infinity, b = -Infinity; for (let q = k; q < count * 6; q += 6) { const v = P[q]; if (v < a) a = v; if (v > b) b = v; } lo[k] = a; n[k] = Math.floor((b - a) / CELL) + 1; }
+    const size = n[0] * n[1] * n[2] + 1; if (this.first.length < size) this.first = new Int32Array(size * 2); const { first } = this; first.fill(0, 0, size);
+    for (let i = 0, q = 0; i < count; i++, q += 6) { const c = (Math.floor((P[q] - lo[0]) / CELL) * n[1] + Math.floor((P[q + 1] - lo[1]) / CELL)) * n[2] + Math.floor((P[q + 2] - lo[2]) / CELL); cell[i] = c; first[c + 1]++; }
+    for (let c = 1; c < size; c++) first[c] += first[c - 1];
+    for (let i = count - 1; i >= 0; i--) order[--first[cell[i] + 1]] = i * 6;      // leaves first[c + 1] at the start of cell c
+    this.size = size; return this;
+  }
+  /** offset of the nearest point, or -1 */
+  find(X, Y, Z) {
+    const { P, order, first, lo, n, count, size } = this; if (!count) return -1; const [ni, nj, nk] = n, ci = Math.floor((X - lo[0]) / CELL), cj = Math.floor((Y - lo[1]) / CELL), ck = Math.floor((Z - lo[2]) / CELL); let bd = REACH * REACH, b = -1;
+    for (let r = 0; r <= RINGS; r++) {
+      if (b >= 0 && bd < ((r - 1) * CELL) ** 2 * (1 - 1e-5) && r > 1) break;      // whatever is left lies further out than that
+      for (let i = Math.max(0, ci - r); i <= Math.min(ni - 1, ci + r); i++) for (let j = Math.max(0, cj - r); j <= Math.min(nj - 1, cj + r); j++) {
+        const shell = Math.abs(i - ci) === r || Math.abs(j - cj) === r;
+        for (let k = shell ? Math.max(0, ck - r) : ck - r; k <= Math.min(nk - 1, ck + r); k += shell || r === 0 ? 1 : 2 * r) {
+          if (k < 0) continue; const c = (i * nj + j) * nk + k;
+          for (let m = first[c + 1], e = c + 2 < size ? first[c + 2] : count; m < e; m++) { const q = order[m], d = (P[q] - X) ** 2 + (P[q + 1] - Y) ** 2 + (P[q + 2] - Z) ** 2; if (d < bd || (d === bd && b >= 0 && q < b)) { bd = d; b = q; } }
+        }
+      }
+    }
+    return b;
+  }
+}
+
 export class Strap {
   constructor(last, skin, bones) {
     this.last = last; this.closed = true; this.tension = 0; this.slack = 0; this.vmax = 0.6;
@@ -62,21 +92,22 @@ export class Strap {
     // render strip: rows up to two before the clasp, then finer samples through the clasp to the rounded tip
     const tip = 2 + 0.0180 / this.ds; this.through = [.35, .7, 1.05, 1.4, 1.75, 2.1, 2.5, 3, 3.5, 4, 4.4]; for (const d of [1.5, 1.2, .9, .65, .45, .28, .15, .06, 0]) if (tip - d > 4.6) this.through.push(tip - d); this.main = new Ribbon((iB - 2 + this.through.length) * 3); this.tab = new Ribbon((ROWS - 1 - iB) * 3 + 1);
   }
-  /** pre-select surface vertices the strap can ever touch */
-  candidates(layer, shoeMesh) {
-    const near = (x, y, z) => { let m = 1; for (let i = 0; i < ROWS; i += 2) { const k = (i * COLS + 1) * 3; m = Math.min(m, (x - this.x0[k]) ** 2 + (y - this.x0[k + 1]) ** 2 + (z - this.x0[k + 2]) ** 2); } return m; };
-    const P = layer.p, c = [], dent = [];
-    for (let i = 0; i < layer.n; i++) { if (!layer.used[i] || layer.bind[i * 3 + 1] > 0.2) continue; const m = near(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); if (m < 0.030 ** 2) c.push(i); if (m < 0.022 ** 2) dent.push(i); }
-    this.cand = Uint32Array.from(c); this.dent = Uint32Array.from(dent); this.layer = layer;
-    const s = []; const Q = shoeMesh.pos, N = shoeMesh.nrm; for (let i = 0; i < Q.length; i += 3) if (near(Q[i], Q[i + 1], Q[i + 2]) < 0.022 ** 2) s.push(Q[i], Q[i + 1], Q[i + 2], N[i], N[i + 1], N[i + 2]);
-    this.stat = Float32Array.from(s);
+  /** squared distance of a point from the neutral strap */
+  off(x, y, z) { const { x0 } = this; let m = 1; for (let i = 0; i < ROWS; i += 2) { const k = (i * COLS + 1) * 3; m = Math.min(m, (x - x0[k]) ** 2 + (y - x0[k + 1]) ** 2 + (z - x0[k + 2]) ** 2); } return m; }
+  /** vertices of a skin or sock within r of the neutral strap: all it can ever touch or dent */
+  near(layer, r) { const P = layer.p, c = []; for (let i = 0; i < layer.n; i++) if (layer.used[i] && layer.bind[i * 3 + 1] <= 0.2 && this.off(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]) < r * r) c.push(i); return Uint32Array.from(c); }
+  /** what it lies on: the outer layer of the foot, which moves, and the upper, which does not */
+  lieOn(layer, shoeMesh) {
+    this.layer = layer; this.cand = this.near(layer, 0.030); this.foot = new Near(this.cand.length);
+    const s = []; const Q = shoeMesh.pos, N = shoeMesh.nrm; for (let i = 0; i < Q.length; i += 3) if (this.off(Q[i], Q[i + 1], Q[i + 2]) < 0.022 ** 2) s.push(Q[i], Q[i + 1], Q[i + 2], N[i], N[i + 1], N[i + 2]);
+    this.stat = Float32Array.from(s); this.upper = new Near(s.length / 6).fill(this.stat);
   }
   bucklePoint(o) { const k = (this.iB * COLS + 1) * 3; return o.set(this.x[k], this.x[k + 1], this.x[k + 2]); }
   /** how hard the strip bites: a little preload even when neutral */
   get squeeze() { return this.closed ? Math.min(1, 0.30 + 1.9 * this.tension) : 0; }
   /** signed buckle travel along the strap, + = pulled up toward the instep */
   travel() { const d = this.bucklePoint(V()).sub(this.rest); return -d.dot(this.pullDir); }
-  reset() { this.clock = 0; this.contact = null; this.x.set(this.x0); this.prev.set(this.x0); this.v.fill(0); }
+  reset() { this.clock = 0; this.contact = null; this.rows = null; this.x.set(this.x0); this.prev.set(this.x0); this.v.fill(0); }
 
   /** Sample the moving instep at 120 Hz. Keep the fractional remainder,
    * and cap catch-up at the same 50 ms as the interactive frame clock. */
@@ -101,21 +132,18 @@ export class Strap {
   }
 
   step(dt, grav, surface) {
-    const { x, prev, v, wt, con, cand, stat } = this, n = ROWS * COLS;
+    this.rows = null;
+    const { x, prev, v, wt, con, stat, upper } = this, foot = this.foot.fill(surface), n = ROWS * COLS;
     // Foot and shoe each contribute their own plane: near the topline a particle touches both.
-    const pf = this.pf || (this.pf = new Float32Array(n * 4)), ps = this.ps || (this.ps = new Float32Array(n * 4)), soft = this.squeeze * this.indent, R2 = 0.012 ** 2;
+    const pf = this.pf || (this.pf = new Float32Array(n * 4)), ps = this.ps || (this.ps = new Float32Array(n * 4)), soft = this.squeeze * this.indent;
     for (let i = 0; i < n; i++) {
-      const X = x[i * 3], Y = x[i * 3 + 1], Z = x[i * 3 + 2], m = i * 4; let bd = R2, b = -1; pf[m + 3] = ps[m + 3] = -1e3;
-      for (let q = 0; q < cand.length * 6; q += 6) {
-        const d = (surface[q] - X) ** 2 + (surface[q + 1] - Y) ** 2 + (surface[q + 2] - Z) ** 2;
-        if (d < bd) { bd = d; b = q; }
-      }
+      const X = x[i * 3], Y = x[i * 3 + 1], Z = x[i * 3 + 2], m = i * 4; let b = foot.find(X, Y, Z); pf[m + 3] = ps[m + 3] = -1e3;
       if (b >= 0) {
         pf[m] = surface[b + 3]; pf[m + 1] = surface[b + 4]; pf[m + 2] = surface[b + 5];
         pf[m + 3] = surface[b] * pf[m] + surface[b + 1] * pf[m + 1] + surface[b + 2] * pf[m + 2] + HALF - soft;
       }
       if (this.last.rim(X, Y, Z) > 0.0015) continue;      // above the topline there is no upper, only its tangent plane
-      bd = R2; b = -1; for (let k = 0; k < stat.length; k += 6) { const d = (stat[k] - X) ** 2 + (stat[k + 1] - Y) ** 2 + (stat[k + 2] - Z) ** 2; if (d < bd) { bd = d; b = k; } }
+      b = upper.find(X, Y, Z);
       if (b >= 0) { ps[m] = stat[b + 3]; ps[m + 1] = stat[b + 4]; ps[m + 2] = stat[b + 5]; ps[m + 3] = stat[b] * stat[b + 3] + stat[b + 1] * stat[b + 4] + stat[b + 2] * stat[b + 5] + HALF; }
     }
     const A = this.across, SUB = 5, h = dt / SUB, scale = 0.955 + this.slack;      // the gore is sewn in stretched, so the strip stays taut when the foot sinks
@@ -157,11 +185,10 @@ export class Strap {
 
   /** press the strap footprint into a skin / sock surface; `under` = cloth between strap and this layer */
   dentLayer(layer, list, under, falloff) {
-    const P = layer.p, S = layer.press, last = this.closed ? ROWS : this.iB - 1, F = this.rows || (this.rows = new Float32Array(ROWS * 12)), t = {};
-    for (let i = 0; i < ROWS; i++) { this.frame(i, t); F.set([t.p.x, t.p.y, t.p.z, t.a.x, t.a.y, t.a.z, t.c.x, t.c.y, t.c.z, t.n.x, t.n.y, t.n.z], i * 12); }
+    const P = layer.p, S = layer.press, last = this.closed ? ROWS : this.iB - 1, F = this.rows ||= this.frames(); let gap = 0; for (let o = 36; o < last * 12; o += 12) gap = Math.max(gap, Math.hypot(F[o] - F[o - 12], F[o + 1] - F[o - 11], F[o + 2] - F[o - 10]));
     for (let k = 0; k < list.length; k++) {
       const q = list[k] * 3, X = P[q], Y = P[q + 1], Z = P[q + 2]; let bd = 1, m = 0;
-      for (let i = 2; i < last; i++) { const o = i * 12, d = (F[o] - X) ** 2 + (F[o + 1] - Y) ** 2 + (F[o + 2] - Z) ** 2; if (d < bd) { bd = d; m = o; } }
+      for (let i = 2; i < last;) { const o = i * 12, d = (F[o] - X) ** 2 + (F[o + 1] - Y) ** 2 + (F[o + 2] - Z) ** 2; if (d < bd) { bd = d; m = o; i++; } else i += Math.max(1, Math.floor((Math.sqrt(d) - Math.sqrt(bd)) / gap - 1e-4)); }      // rows are at most `gap` apart: the next few cannot be nearer
       if (bd > 0.022 ** 2) continue;
       const along = (X - F[m]) * F[m + 3] + (Y - F[m + 1]) * F[m + 4] + (Z - F[m + 2]) * F[m + 5]; if (Math.abs(along) > 0.0045) continue;     // past the end of the strip, not beside it
       // blend with the neighbouring row: a per-row frame would leave a fan of facets next to the strap
@@ -173,6 +200,8 @@ export class Strap {
     }
   }
 
+  /** place, along, across and normal of every row */
+  frames() { const F = new Float32Array(ROWS * 12), t = {}; for (let i = 0; i < ROWS; i++) { this.frame(i, t); t.p.toArray(F, i * 12); t.a.toArray(F, i * 12 + 3); t.c.toArray(F, i * 12 + 6); t.n.toArray(F, i * 12 + 9); } return F; }
   frame(r, out) {       // orthonormal frame at a row: along, across, normal
     const { x } = this, g = (i, j, o) => { const k = (Math.max(0, Math.min(ROWS - 1, i)) * COLS + j) * 3; return o.set(x[k], x[k + 1], x[k + 2]); };
     const a = g(r + 1, 1, V()).sub(g(r - 1, 1, V())).normalize(), c = g(r, 2, V()).sub(g(r, 0, V())); c.addScaledVector(a, -c.dot(a)).normalize();
@@ -212,7 +241,7 @@ class Ribbon {
       const cr = (k) => { const g = V(); for (const c of ['x', 'y', 'z']) { const A = z[k][c], B = f[a][k][c], C = f[b][k][c], D = y[k][c]; g[c] = 0.5 * (2 * B + (C - A) * t + (2 * A - 5 * B + 4 * C - D) * t * t + (3 * B - A - 3 * C + D) * t * t * t); } return g; };
       const P = cr('p'), c = f[a].c.clone().lerp(f[b].c, t).normalize(), nn = f[a].n.clone().lerp(f[b].n, t).normalize(); if (lp) len += lp.distanceTo(P); lp = P; if (t < 1e-6) this.len[a] = len;
       const w = Math.max(r, W / 2 * ((f[a].w ?? 1) * (1 - t) + (f[b].w ?? 1) * t));
-      for (const [sx, sy, cx, cy] of prof) { q.copy(P).addScaledVector(c, sx * (w - r) + cx * r).addScaledVector(nn, sy * (H - r) + cy * r); N.copy(c).multiplyScalar(cx).addScaledVector(nn, cy); p.set([q.x, q.y, q.z], o * 3); n.set([N.x, N.y, N.z], o * 3); uv[o * 2] = (sx * (w - r) + cx * r); uv[o * 2 + 1] = len; o++; }
+      for (const [sx, sy, cx, cy] of prof) { q.copy(P).addScaledVector(c, sx * (w - r) + cx * r).addScaledVector(nn, sy * (H - r) + cy * r); N.copy(c).multiplyScalar(cx).addScaledVector(nn, cy); q.toArray(p, o * 3); N.toArray(n, o * 3); uv[o * 2] = (sx * (w - r) + cx * r); uv[o * 2 + 1] = len; o++; }
       if (i === 0 || i === seg) { const k = (i ? (seg + 1) * m + 1 : (seg + 1) * m) * 3; p.set([P.x, P.y, P.z], k); n.set([f[a].a.x * (i ? 1 : -1), f[a].a.y * (i ? 1 : -1), f[a].a.z * (i ? 1 : -1)], k); }
     }
     const A = this.geometry.attributes; A.position.needsUpdate = A.normal.needsUpdate = A.uv.needsUpdate = true;

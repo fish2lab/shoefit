@@ -49,19 +49,20 @@ function vecLengthSquared(a,anr) {
   return a0 * a0 + a1 * a1 + a2 * a2;
 }
 
-const grads = new Float64Array(3);
+// solveStretching for one edge, with the vector helpers written out.
 export function project(pos, invMass, id0, id1, restLen, alpha, bend) {
   const w0 = invMass[id0], w1 = invMass[id1], w = w0 + w1;
   if (w === 0) return 0;
-  vecSetDiff(grads,0, pos,id0, pos,id1);
-  const len = Math.sqrt(vecLengthSquared(grads,0));
+  const a = id0 * 3, b = id1 * 3;
+  let x = pos[a] - pos[b], y = pos[a + 1] - pos[b + 1], z = pos[a + 2] - pos[b + 2];
+  const len = Math.sqrt(x * x + y * y + z * z);
   if (!len) return 0;
-  vecScale(grads,0, 1 / len);
   const C = len - restLen;
   if (bend && C > 0) return 0;
-  const s = -C / (w + alpha);
-  vecAdd(pos,id0, grads,0, s * w0);
-  vecAdd(pos,id1, grads,0, -s * w1);
+  const k = 1 / len, s = -C / (w + alpha), s0 = s * w0, s1 = -s * w1;
+  x *= k; y *= k; z *= k;
+  pos[a] += x * s0; pos[a + 1] += y * s0; pos[a + 2] += z * s0;
+  pos[b] += x * s1; pos[b + 1] += y * s1; pos[b + 2] += z * s1;
   return C;
 }
 

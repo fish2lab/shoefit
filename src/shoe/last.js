@@ -17,7 +17,7 @@ export class Last {
     const d0 = c00 + (c01 - c00) * b, d1 = c10 + (c11 - c10) * b;
     g[0] = d1 - d0; g[1] = (c01 - c00) * (1 - a) + (c11 - c10) * a;
     g[2] = ((f001 - f000) * (1 - b) + (f011 - f010) * b) * (1 - a) + ((f101 - f100) * (1 - b) + (f111 - f110) * b) * a;
-    const l = 1 / (Math.hypot(g[0], g[1], g[2]) || 1); g[0] *= l; g[1] *= l; g[2] *= l;
+    const l = 1 / (Math.sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2]) || 1); g[0] *= l; g[1] *= l; g[2] *= l;
     return d0 + (d1 - d0) * a;
   }
   lut(T, z) { const u = (z - this.info.top.z0) / this.info.top.dz, i = Math.max(0, Math.min(T.length - 2, u | 0)); return T[i] + (T[i + 1] - T[i]) * Math.max(0, Math.min(1, u - i)); }

@@ -73,8 +73,8 @@ export class Leg {
     for (const l of this.lobes) l.a = 0; this.topline.v.fill(0); this.topline.force = 0; this.slipModel.s = 0; this.slipModel.p = 0.15; this.slip = 0; this.toeTime = 0; this.surface(0.15, 0, {}); this.surfaceFinish();
   }
   buildStrap(add, mats) {
-    const { outer, under, look } = this, upper = this.head.meshes[`${this.shoe}.upper`], s = this.strap = new Strap(this.last, outer); s.candidates(outer, upper); s.indent = this.Sock.indent;
-    if (this.Sock.veil && under) { const keep = [s.cand, s.dent, s.layer, s.stat]; s.candidates(under, upper); this.skinDent = s.dent; [s.cand, s.dent, s.layer, s.stat] = keep; }
+    const { outer, under, look } = this, upper = this.head.meshes[`${this.shoe}.upper`], s = this.strap = new Strap(this.last, outer); s.lieOn(outer, upper); this.dents = s.near(outer, 0.022); s.indent = this.Sock.indent;
+    if (this.Sock.veil && under) this.skinDent = s.near(under, 0.022);
     s.settle(); this.strapHole = mats.strap.userData.hole; for (const r of s.meshes) add(r.geometry, mats.strap);
     const pivot = this.bucklePivot = new Group(), rigid = (g, mat) => { const o = new Mesh(g, mat); o.castShadow = true; o.matrixAutoUpdate = false; o.frustumCulled = false; pivot.add(o); return o; };
     pivot.matrixAutoUpdate = false; this.root.add(pivot); this.buckle = rigid(buckleGeometry(), look.metal(footUniforms())); this.keeper = rigid(keeperGeometry(), mats.trim);
@@ -143,7 +143,7 @@ export class Leg {
     if (this.strap) {
       const s = this.strap; s.slack = o.slack || 0; const felt = this.motion?.felt || DOWN, g = felt.clone().transformDirection(this.world.clone().invert()).multiplyScalar(felt.length()), { outer, under } = this;
       s.advance(dt, g);
-      s.dentLayer(outer, s.dent, 0, 0.0100); outer.finish(); if (this.Sock.veil && under) s.dentLayer(under, this.skinDent, 0.0010, 0.0100); under?.finish(); this.knit(dt, o);
+      s.dentLayer(outer, this.dents, 0, 0.0100); outer.finish(); if (this.Sock.veil && under) s.dentLayer(under, this.skinDent, 0.0010, 0.0100); under?.finish(); this.knit(dt, o);
       s.render(this.buckle, this.keeper); this.strapHole.value = s.hole; this.bucklePivot.matrix.copy(about(this.beta, new Vector3(0, this.U.uHinge.value.x, this.M.z))); this.bucklePivot.matrixWorldNeedsUpdate = true;
     }
   }
