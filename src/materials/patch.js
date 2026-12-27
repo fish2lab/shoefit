@@ -43,7 +43,8 @@ vec3 planarN(sampler2D t, vec3 P, vec3 N, float size, float k){
 
 const cutaway = (shoe) => (shoe ? `if(uCut>.5 && vRest.x > -.004 && vRest.z < .057 + .20*vRest.y ${shoe < 0 ? '&& vSeat < .62' : ''}) discard;\n` : '');
 
-/** opts: {shoe, dyn, knit, seam, band, back: metres the surface yields in depth to a sheer layer lying on it, vert:{pars,main}, frag:{pars,color,normal,rough,coat,phys,end}, sss, wax, uniforms, key} */
+/** opts: {shoe, dyn, knit, seam, band, back: metres the surface yields in depth to a sheer layer lying on it, vert:{pars,main}, frag:{pars,color,normal,rough,coat,phys,end}, sss, wax,
+ *  glow: metres of flesh that let 1/e of red, green, blue through (needs vThick), uniforms, key} */
 export function patch(mat, U, o = {}) {
   const shoe = { value: o.shoe || 0 };
   mat.onBeforeCompile = (s) => {
@@ -66,10 +67,17 @@ export function patch(mat, U, o = {}) {
       .replace('#include <opaque_fragment>', (f.end || '') + `\n{ vec3 wn = inverseTransformDirection(normal, viewMatrix); outgoingLight *= mix(${o.dyn ? '.66' : '.45'}, 1., smoothstep(-.95, ${o.dyn ? '.30' : '.0'}, wn.y)); }\n#include <opaque_fragment>`);
     if (o.wax) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replaceAll(/RE_Direct\( directLight,[^;]*;/g, (m) => m +
       ` { vec3 wd = reflect(-geometryViewDir, geometryNormal) - directLight.direction; reflectedLight.directSpecular += directLight.color*(${o.wax}*exp(-2.85*dot(wd, wd))*saturate(dot(geometryNormal, directLight.direction))); }`));
+    // Light through the flesh. The bake holds the mean distance to the far side; for a ball that makes the path along the light 1.5 t |N.L|, and the
+    // light enters over there at the same angle. Taken before the shadow map: a toe's own shadow is what lies in the path. The lobe, bent
+    // towards the normal, is backTranslucency() of subsurface-scattering-wax-skin (MIT, vendor/LICENSE.wax-skin).
+    if (o.glow) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_begin>', () => ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', (m) => m + /* glsl */`
+      { float c = max(-dot(geometryNormal, directLight.direction), 0.); if (c > 0.) {
+        float lobe = .45 + 1.1*pow(saturate(dot(geometryViewDir, -normalize(directLight.direction + .25*geometryNormal))), 3.);
+        reflectedLight.directDiffuse += directionalLight.color*BRDF_Lambert(material.diffuseContribution)*(c*lobe)*exp(-1.5*vThick*c/vec3(${o.glow.join(',')})); } }`));
     if (o.sss) s.fragmentShader = s.fragmentShader.replace('#include <lights_physical_pars_fragment>', ShaderChunk.lights_physical_pars_fragment.replace(
       'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );',
       // per-channel wrap = cheap pre-integrated scattering: red bleeds furthest past the terminator
-      `vec3 sw = vec3(${o.sss.join(',')}); vec3 wr = saturate((dot(geometryNormal, directLight.direction) + sw) / ((1. + sw)*(1. + sw))); reflectedLight.directDiffuse += wr * directLight.color * diffuseBRDF * (1.0 - F);`));
+      `vec3 sw = vec3(${o.sss.join(',')})${o.glow ? '*(1. + .3*smoothstep(.018, .010, vThick))' : ''}; vec3 wr = saturate((dot(geometryNormal, directLight.direction) + sw) / ((1. + sw)*(1. + sw))); reflectedLight.directDiffuse += wr * directLight.color * diffuseBRDF * (1.0 - F);`));
   };
   mat.customProgramCacheKey = () => (o.key || 'plain') + (o.shoe || 0);
   return mat;

@@ -7,18 +7,33 @@
 | [mrdoob/three.js r188](https://github.com/mrdoob/three.js/tree/r188) | [MIT](src/vendor/LICENSE.three) | WebGLRenderer、Reflector、OrbitControls、后处理。[PCSS 软阴影示例](https://github.com/mrdoob/three.js/blob/r170/examples/webgl_shadowmap_pcss.html)移植为 src/vendor/pcss.js。[官方 WebGPU cloth](https://github.com/mrdoob/three.js/blob/r188/examples/webgpu_compute_cloth.html) 的横纵和两条对角连接移入 clothGrid，沿用 0.99 阻尼基值 |
 | [bandinopla/three-simplecloth](https://github.com/bandinopla/three-simplecloth/blob/f829b8d8f633d2d180aeb564c0c2aa1540deb190/src/SimpleCloth.ts) 0.0.6 | [MIT](src/vendor/LICENSE.simplecloth) | 移植 addSpring 去重、computeSpringForces 和顶点有符号力累加。厚袜沿用 stiffness 0.2、dampening 0.96 |
 | [Matthias Müller / Ten Minute Physics #14](https://github.com/matthias-research/pages/blob/master/tenMinutePhysics/14-cloth.html) | [MIT](src/vendor/LICENSE.physics) | 向量数组操作和 solveStretching 内循环，用于带子的柔度距离约束 |
-| [azakhary/humanoit](https://github.com/azakhary/humanoit) @36021fa | [MIT](src/vendor/LICENSE.humanoit) | 皮革：night/moto-leather.js 的 hideGrain 噪声与系数（高度场同时驱动斜率、颜色、粗糙度）和清漆下的宽蜡光。颗粒频率按特写提高约 3 倍。皮肤改写了 [foot-skin.js](https://github.com/azakhary/humanoit/blob/36021fa/src/extremities/foot-skin.js) 的末端充血、微色斑和灌注公式，换成 HBM 左足静止坐标和本地噪声。踝前褶皱借鉴 ankle-strain.js |
+| [azakhary/humanoit](https://github.com/azakhary/humanoit) @36021fa | [MIT](src/vendor/LICENSE.humanoit) | 皮革：night/moto-leather.js 的 hideGrain 噪声与系数（高度场同时驱动斜率、颜色、粗糙度）和清漆下的宽蜡光。颗粒频率按特写提高约 3 倍。皮肤改写了 [foot-skin.js](https://github.com/azakhary/humanoit/blob/36021fa/src/extremities/foot-skin.js) 的末端充血、微色斑和灌注公式，换成 HBM 左足静止坐标和本地噪声。踝前褶皱借鉴 ankle-strain.js。袜口勒痕（src/sock/cuff.js）参考 docs/calf-mechanics.md 的软组织受压描述，公式自写。相邻脚趾沿趾列互相推开的做法参考 foot-rig.js 的链式投影，代码自写（src/foot/toes.js） |
 | [Yasei-no-otoko/vesper-cloth-lab](https://github.com/Yasei-no-otoko/vesper-cloth-lab) @60e04c5 | [MIT](src/vendor/LICENSE.vesper) | textiles.wgsl 的纱线衰减式 exp2(-4.1·footprint²)，用于袜子横纹防摩尔纹 |
 | [evanw/webgl-water](https://github.com/evanw/webgl-water) @73eda8b | [MIT](src/vendor/LICENSE.webgl-water) | src/vendor/water.js：高度更新、余弦水滴，以及「加回旧体积、减去新体积」推水的做法。改动：波速可调，干处反射波，速度加扩散以压掉网格尺度的驻波，物体改用鞋底高度图 |
+| [790395245/stocking-tension](https://github.com/790395245/stocking-tension) | [MIT](src/vendor/LICENSE.stocking-tension)，其模型 CC BY，未使用 | 薄袜「逐顶点应变决定透光」的思路：织物被拉开，纱线占比下降，alpha 和粗糙度下降，掠射光增强。公式和系数在 src/materials/knit.js、src/sock/tension.js 里重写，应变从袜筒网格算出。没有搬它的 Verlet 布和 SDF 碰撞 |
+| [m2-md/subsurface-scattering-wax-skin](https://github.com/m2-md/subsurface-scattering-wax-skin) @56d3cf7 | [MIT](src/vendor/LICENSE.wax-skin) | 皮肤透光：backTranslucency() 的「光线向法线偏折后与视线相对」波瓣，和离线烘焙厚度（余弦加权 Hammersley 半球采样）的流程。改动：厚度存成逐顶点毫米数，按光线方向折成弦长，RGB 各用一个衰减长度；烘焙用 NumPy 重写，见 tools/toes.py |
 | [N8python/n8ao](https://github.com/N8python/n8ao) 2.1.2 | CC0-1.0 | 屏幕空间遮蔽 |
 
 移植代码见 [cloth.js](src/vendor/cloth.js)。三个示例中，前两个原本使用 WebGPU，现用 CPU 类型化数组，让弹簧和鞋腔接触共享同一帧的坐标。刚性扣、可打开连接、脚面接触、针织层法向位移限制和鞋腔仍是项目实现。没有运行上游 WebGPU 内核。
 
 瓷砖、镜子、湿痕和坐姿摆腿的代码由本项目编写，方法来自公开资料：
 
-- 棋盘格按像素足迹求平均，公式来自 Inigo Quilez 的文章 [filtering the checkerboard pattern](https://iquilezles.org/articles/checkerfiltering/)。文章页没有找到单独的许可说明。
-- 每块砖、每滴水的随机数用 Dave Hoskins 的 [Hash without Sine](https://www.shadertoy.com/view/4djSRW) 写法。没能从页面核实许可，公开发布前应确认或换掉。
+- 棋盘格按像素足迹求平均，公式来自 Inigo Quilez 的文章 [filtering the checkerboard pattern](https://iquilezles.org/articles/checkerfiltering/)。[网站首页](https://iquilezles.org/)写明，站内实现算法的代码按 MIT 授权。
+- 每块砖、每滴水的随机数用 Dave Hoskins 的 [Hash without Sine](https://www.shadertoy.com/view/4djSRW) 写法（patch.js、leather.js、tiles.js、wetfloor.js、chair.js、film/camera.js）。2026-12-27 再次检索，仍没有找到许可原文。换掉它会改变皮肤、皮革和瓷砖的随机花纹，所以先保留；公开发布前应确认或换掉。
 - 小腿和脚的质量、质心、回转半径按 David A. Winter《Biomechanics and Motor Control of Human Movement》的常用比例取约数，踝关节刚度和阻尼为估计值。
+
+## 只读过、没有使用的来源
+
+下列项目没有许可文件，或许可说法对不上。只看了效果和做法，没有复制代码、模型、动作或贴图；镜像放在 docs/refs，已从仓库排除。
+
+- mengyizhang10/foot-study：无许可。脚趾逐节转动、弯折处出现褶皱是看过它之后决定做的；铰链、权重、褶皱公式和姿态都是本项目自写（src/foot/toes.js、tools/toes.py）。
+- ccincotti3/webgpu_cloth_simulator：无许可。
+- gdevsnack-ai-labs/stocking-tear：README 自称 MIT / CC0，但没有许可文件，按无许可处理。src/sock/tension.js 的勾丝是自写的一维扩展模型。
+- oxfanrex 的尼龙袜视频：版权归作者，只作观感参考。
+
+scottstts/NeDO-Web-Sim 和 serdarozturk/three-drape 是 Apache-2.0，读过但没有引入。
+
+`docs/ref/feet-32-34/` 里的照片来源和许可没有核实，没有加入仓库。
 
 ## 素材
 

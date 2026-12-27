@@ -59,3 +59,5 @@ export const WORLDS = { walk: scene(walk), wet: scene(wet), tile: scene(tile), s
 export function polish(floor, w, h) { const m = floor.mesh.material, base = m.onBeforeCompile; floor.mesh.getRenderTarget().setSize(w, h); m.onBeforeCompile = (s, r) => { base(s, r); s.fragmentShader = seedNoise(s.fragmentShader); }; }
 /** world position of the buckle */
 export const buckleAt = (leg, out = new Vector3()) => { leg.group.updateWorldMatrix(true, true); return leg.buckle ? out.setFromMatrixPosition(leg.buckle.matrixWorld) : out.set(0, 0, 0); };
+/** world position of the middle of the toes */
+export const toesAt = (leg, out = new Vector3()) => { leg.group.updateWorldMatrix(true, true); return leg.root.localToWorld(out.set(0, 0.014, 0.186)); };

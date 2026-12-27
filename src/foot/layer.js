@@ -22,6 +22,7 @@ export class Layer {
     g.setAttribute('position', dyn(this.p, 3)); g.setAttribute('normal', dyn(this.nr, 3)); g.setAttribute('aPress', dyn(this.press, 1));
     g.setAttribute('aS', dyn(this.s, 1)); g.setAttribute('aRest', new BufferAttribute(pos, 3));
     if (knit) { const c = new Float32Array(n * 3); for (let i = 0; i < n; i++) { c[i * 3] = Math.cos(knit[i * 2]); c[i * 3 + 1] = Math.sin(knit[i * 2]); c[i * 3 + 2] = knit[i * 2 + 1]; } g.setAttribute('aKnit', new BufferAttribute(c, 3)); }
+    if (mesh.thick) g.setAttribute('aThick', new BufferAttribute(mesh.thick, 1));      // flesh behind each point, metres
     // opt.probe: per vertex [clearance to the shoe (+ gap, - squeezed), distance below the topline (< 0 covered)], metres
     if (opt.probe) { this.fit = new Float32Array(n * 2); g.setAttribute('aFit', dyn(this.fit, 2)); }
     g.setIndex(new BufferAttribute(idx, 1));

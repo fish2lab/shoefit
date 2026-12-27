@@ -5,7 +5,7 @@ import { patch, P, rgb } from './patch.js';
 // (MIT). Charts fitted to this mesh, independent of the editor's native UVs.
 const SKIN = {
   pars: /* glsl */`
-  uniform vec4 uToe[5], uRay[5], uKnuckle[5];
+  varying float vThick; uniform vec4 uToe[5], uRay[5], uKnuckle[5];
   float bell(float t){ return exp(-t*t); }
   int toeAt(float x){ return x < -11. ? 0 : x < 5. ? 1 : x < 18. ? 2 : x < 31. ? 3 : 4; }
   // Nail centre (x,z), half width and projected half length. The little toes
@@ -98,8 +98,11 @@ const SKIN = {
   phys: 'material.specularColorBlended *= 1. + .40*nail;',
 };
 
+// e-folding depth of red, green, blue in flesh, metres: red from the measured diffuse mean free path of skin (3.7 mm, Jensen 2001) up to what a torch
+// through a finger suggests. An estimate, kept low.
+export const FLESH = [.0050, .0016, .0010];
 export const makeSkin = (U, veiled, back = 0) => patch(P({
   color: veiled ? rgb(.72, .421, .35) : rgb(.69, .402, .315),
   roughness: .47, specularIntensity: .58, sheen: .13,
   sheenRoughness: .60, sheenColor: rgb(.88, .55, .41),
-}), U, { dyn: true, sss: veiled ? [.30, .17, .13] : [.42, .18, .10], frag: SKIN, back, key: back ? 'skin-back' : 'skin' });
+}), U, { dyn: true, sss: veiled ? [.30, .17, .13] : [.42, .18, .10], glow: FLESH, vert: { pars: 'attribute float aThick; varying float vThick;', main: 'vThick = aThick;' }, frag: SKIN, back, key: back ? 'skin-back' : 'skin' });
