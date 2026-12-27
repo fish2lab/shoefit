@@ -64,13 +64,26 @@ export class Layer {
     const even = this.blurToes(B.slice(), 3); for (let i = 0; i < n; i++) if (used[i]) for (let q = 0; q < 3; q++) B[i * 3 + q] += (even[i * 3 + q] - B[i * 3 + q]) * share[i];      // nail grooves pressed shut
     this.moulded = keep ? share : null; this.room = null;
   }
-  /** share of the sideways spread under load that is open to each point: none where a neighbouring toe faces it within 3 mm */
+  /** share of the sideways spread under load that is open to each point: none where a neighbouring toe faces it within 3 mm.
+   *  A lifted toe faces another part of its neighbour, so this belongs to the pose and not to the foot. */
   measureRoom() {
-    const { n, base: { pos: B, nrm: N }, used } = this, cell = 0.003, grid = new Map(), key = (x, y, z) => Math.floor(x / cell + 500) * 1e6 + Math.floor(y / cell + 500) * 1e3 + Math.floor(z / cell + 500), at = []; this.room = new Float32Array(n).fill(1);
-    for (let i = 0; i < n; i++) if (used[i] && B[i * 3 + 2] > 0.140 && B[i * 3 + 1] < 0.045) { at.push(i); const k = key(B[i * 3], B[i * 3 + 1], B[i * 3 + 2]); grid.has(k) ? grid.get(k).push(i) : grid.set(k, [i]); }
-    for (const i of at) { const a = i * 3; for (let u = -1; u < 2; u++) for (let v = -1; v < 2; v++) for (let w = -1; w < 2; w++) for (const j of grid.get(key(B[a] + u * cell, B[a + 1] + v * cell, B[a + 2] + w * cell)) || []) {
-      const b = j * 3; if (N[a] * N[b] + N[a + 1] * N[b + 1] + N[a + 2] * N[b + 2] > 0.4) continue; const x = B[b] - B[a], y = B[b + 1] - B[a + 1], z = B[b + 2] - B[a + 2], d = Math.hypot(x, y, z); if (x * N[a] + y * N[a + 1] + z * N[a + 2] > 0.1 * d) this.room[i] = Math.min(this.room[i], ss(0.0008, 0.003, d)); } }
-    return this.room;
+    const { n, used, bind } = this, { pos: B, nrm: N } = this.posed || this.base, reach = 0.003, room = this.room = new Float32Array(n).fill(1); this.roomAt = this.posed?.version;
+    const at = this.facing ||= Uint32Array.from([...used.keys()].filter((i) => used[i] && bind[i * 3 + 2] > 0.140 && bind[i * 3 + 1] < 0.045)), m = at.length; if (!m) return room;
+    // cells of one reach over the forefoot, with an empty one all round. Points are copied out in cell order: this runs on every frame a toe moves
+    const lo = [1, 1, 1], hi = [-1, -1, -1]; for (const i of at) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], B[i * 3 + k]); hi[k] = Math.max(hi[k], B[i * 3 + k]); }
+    const [l, h, w] = lo.map((v, k) => ((hi[k] - v) / reach | 0) + 3), start = new Uint32Array(l * h * w + 1), slot = new Uint32Array(m), P = new Float32Array(m * 6);
+    for (let k = 0; k < m; k++) { const a = at[k] * 3; slot[k] = ((((B[a] - lo[0]) / reach | 0) + 1) * h + ((B[a + 1] - lo[1]) / reach | 0) + 1) * w + ((B[a + 2] - lo[2]) / reach | 0) + 1; start[slot[k]]++; }
+    for (let c = 1; c < start.length; c++) start[c] += start[c - 1];
+    for (let k = 0; k < m; k++) { const a = at[k] * 3, o = --start[slot[k]] * 6; for (let q = 0; q < 3; q++) { P[o + q] = B[a + q]; P[o + 3 + q] = N[a + q]; } }
+    for (let k = 0; k < m; k++) {
+      const a = at[k] * 3, x0 = B[a], y0 = B[a + 1], z0 = B[a + 2], nx = N[a], ny = N[a + 1], nz = N[a + 2]; let near = reach * reach;
+      for (let u = -h; u <= h; u += h) for (let v = -1; v < 2; v++) { const c = slot[k] + (u + v) * w; for (let o = start[c - 1] * 6, e = start[c + 2] * 6; o < e; o += 6) {
+        const x = P[o] - x0, y = P[o + 1] - y0, z = P[o + 2] - z0, d2 = x * x + y * y + z * z; if (d2 >= near) continue;
+        const out = x * nx + y * ny + z * nz; if (out > 0 && out * out > 0.01 * d2 && nx * P[o + 3] + ny * P[o + 4] + nz * P[o + 5] <= 0.4) near = d2;
+      } }
+      room[at[k]] = ss(0.0008, reach, Math.sqrt(near));
+    }
+    return room;
   }
   /** Ground response for the unshod foot. Precompute the compliant
    * regions once, in bind space, shared by the sock and underlying skin. */
@@ -119,7 +132,7 @@ export class Layer {
    * o: {last, relax, clear, soft, heelLoad, flex, strap}
    */
   update(bones, o) {
-    const { n, w: W, p: P, press: S, s: BS, sn: SN, used, head, span } = this, mz = head.mtp[2], last = o.last, F = this.fit, room = this.room || this.measureRoom(), fixed = this.moulded, M = bones, O0 = this.o0, SO = this.sole, WR = o.wrinkle ? this.wr : null, wrk = o.wrinkle || 0, rlx = o.relax, brim = o.topline, tally = o.tally, high = last ? last.high : 0; let maxPen = 0;
+    const { n, w: W, p: P, press: S, s: BS, sn: SN, used, head, span } = this, mz = head.mtp[2], last = o.last, F = this.fit, room = !last || (this.room && (this.moulded || this.roomAt === this.posed?.version)) ? this.room : this.measureRoom(), fixed = this.moulded, M = bones, O0 = this.o0, SO = this.sole, WR = o.wrinkle ? this.wr : null, wrk = o.wrinkle || 0, rlx = o.relax, brim = o.topline, tally = o.tally, high = last ? last.high : 0; let maxPen = 0;
     const { pos: B, nrm: N } = this.posed || this.base, lobes = o.lobes; if (lobes) for (const l of lobes) { l.sum = 0; l.cnt = 0; }
     for (let i = 0; i < n; i++) {
       if (!used[i]) continue;
