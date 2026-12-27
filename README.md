@@ -25,7 +25,7 @@
 
 ![左为参考片，右为本项目，同机位同相位](docs/comparison.jpg)
 
-Node 20+、pnpm、WebGL2。`pnpm start` 启动。默认薄白丝配玛丽珍，左右箭头或面板切换六个组合。拖动旋转，滚轮缩放。顶部标签切换场景，也可用 `?scene=walk|fit|wet|tile|seat|mirror|ink` 直达。
+Node 20.19+ 或 22.12+、pnpm、WebGL2。`pnpm start` 启动。默认薄白丝配玛丽珍，左右箭头或面板切换六个组合。拖动旋转，滚轮缩放。顶部标签切换场景，也可用 `?scene=walk|fit|wet|tile|seat|mirror|ink` 直达。
 
 ![六种搭配及贴合分析、湿地场景](docs/foot34/scenes.jpg)
 

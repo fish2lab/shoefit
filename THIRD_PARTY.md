@@ -13,6 +13,7 @@
 | [790395245/stocking-tension](https://github.com/790395245/stocking-tension) | [MIT](src/vendor/LICENSE.stocking-tension)，其模型 CC BY，未使用 | 薄袜「逐顶点应变决定透光」的思路：织物被拉开，纱线占比下降，alpha 和粗糙度下降，掠射光增强。公式和系数在 src/materials/knit.js、src/sock/tension.js 里重写，应变从袜筒网格算出。没有搬它的 Verlet 布和 SDF 碰撞 |
 | [m2-md/subsurface-scattering-wax-skin](https://github.com/m2-md/subsurface-scattering-wax-skin) @56d3cf7 | [MIT](src/vendor/LICENSE.wax-skin) | 皮肤透光：backTranslucency() 的「光线向法线偏折后与视线相对」波瓣，和离线烘焙厚度（余弦加权 Hammersley 半球采样）的流程。改动：厚度存成逐顶点毫米数，按光线方向折成弦长，RGB 各用一个衰减长度；烘焙用 NumPy 重写，见 tools/toes.py |
 | [N8python/n8ao](https://github.com/N8python/n8ao) 2.1.2 | CC0-1.0 | 屏幕空间遮蔽 |
+| [pmndrs/postprocessing](https://github.com/pmndrs/postprocessing) 6.39.6 | Zlib | n8ao 的传递依赖，由 pnpm-lock.yaml 锁定；本项目源码不直接引用 |
 
 移植代码见 [cloth.js](src/vendor/cloth.js)。三个示例中，前两个原本使用 WebGPU，现用 CPU 类型化数组，让弹簧和鞋腔接触共享同一帧的坐标。刚性扣、可打开连接、脚面接触、针织层法向位移限制和鞋腔仍是项目实现。没有运行上游 WebGPU 内核。
 
