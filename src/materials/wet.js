@@ -1,3 +1,4 @@
+import { requireSlot } from './patch.js';
 import { soakGLSL } from '../fx/soak.js';
 /**
  * What liquid does to the look of the thing it is on (state from fx/soak.js: film, water held, two dyes, micrometres).
@@ -27,6 +28,7 @@ export function wetted(o, soak, kind) {
     thick: 'float St = 4.*mix(1., uSoak.y, sat), Rw = St/(1. + St); vec3 sk = vec3(.69, .402, .315), wet = Rw + (1. - Rw)*(1. - Rw)*sk/(1. - Rw*sk), dry = .8 + .04*sk/(1. - .8*sk), ks = ink/St; diffuseColor.rgb *= wet/dry*(1. + ks - sqrt(ks*ks + 2.*ks));' }[kind];
   const stitches = kind === 'skin' ? '' : 'ink *= mix(mix(1., .62 + .62*kgap, kfade), 1., film);';      // yarn holds the dye, the gaps between show skin
   const frag = { ...f, pars: f.pars + PARS, color: f.color + FETCH + stitches + color, rough: f.rough + ROUGH, normal: f.normal + NORMAL, phys: (f.phys || '') + PHYS, end: (f.end || '') + SHINE };
+  if (kind === 'thin') for (const slot of ['/*nap*/', '/*tau*/', '/*alpha*/']) requireSlot(frag.end, slot);
   if (kind === 'thin') frag.end = frag.end.replace('/*nap*/', '*(1. - .8*max(sat, film))').replace('/*tau*/', 'tau *= mix(1., uSoak.y, sat);').replace('/*alpha*/', /* glsl */`{ vec3 back = exp(-2.*ink); float least = min(back.r, min(back.g, back.b)), a = diffuseColor.a, b = 1. - (1. - a)*least; vec3 lit = totalDiffuse/max(diffuseColor.rgb, vec3(1e-4));
       outgoingLight = (outgoingLight*mix(a, 1., film) + (1. - a)*(back - least)*lit*vec3(.72, .421, .35)*(1. - .5*film))/max(b, .02); diffuseColor.a = b; if (film > 0.) { float up = max(b, film*.6); outgoingLight *= b/up; diffuseColor.a = up; } }`);
   return { ...o, frag, vert: { pars: (o.vert?.pars || '') + ' attribute vec3 aTube; varying vec3 vTube;', main: (o.vert?.main || '') + ' vTube = aTube;' }, uniforms: { ...o.uniforms, ...soak }, key: o.key + '-wet' };

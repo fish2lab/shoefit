@@ -1,5 +1,5 @@
 import { MeshStandardMaterial, MeshBasicMaterial, DataTexture, DoubleSide, LinearFilter, SRGBColorSpace } from 'three';
-import { patch, rgb } from './patch.js';
+import { patch, patchVertex, requireSlot, rgb } from './patch.js';
 
 /** What the fit view can paint. One hue per quantity, dark = 0 so an exact fit recedes. `max` and `line` (contour spacing) in millimetres, or in `unit`: then the surface carries value / 1000. */
 export const HEAT = {
@@ -18,7 +18,7 @@ export function heatLook(cut = 0.122) {
   const heat = (U) => patch(new MeshStandardMaterial({ color: 0xffffff, roughness: 1, side: DoubleSide }), U, { dyn: true, key: 'heat', uniforms: u,
     vert: { pars: 'attribute vec2 aFit; varying vec2 vFit;', main: 'vFit = aFit;' },
     frag: { pars: 'varying vec2 vFit; uniform sampler2D tRamp; uniform float uScale, uLine, uTop;', color: 'if (vRest.y > uTop) discard;' } });
-  const paint = (m) => { const base = m.onBeforeCompile; m.onBeforeCompile = (s) => { base(s); s.fragmentShader = s.fragmentShader.replace(/#include <opaque_fragment>/, /* glsl */`
+  const paint = (m) => { const base = m.onBeforeCompile; m.onBeforeCompile = (s) => { base(s); requireSlot(s.fragmentShader, '#include <opaque_fragment>'); s.fragmentShader = s.fragmentShader.replace(/#include <opaque_fragment>/, /* glsl */`
       { // almost unlit, so a colour on the foot is the colour in the legend
         float v = vFit.x*uScale, q = vFit.x*uLine, w = fwidth(q), line = (1. - smoothstep(.6*w, 1.5*w, abs(fract(q + .5) - .5)))*step(.02, v)*(1. - smoothstep(.25, .5, w));
         vec3 c = texture2D(tRamp, vec2(clamp(v, 0., 1.)*.996 + .002, .5)).rgb; c *= mix(1., .72, line);
@@ -34,7 +34,11 @@ export function heatLook(cut = 0.122) {
 }
 /** rim-lit shell: opacity rises toward the silhouette */
 function patchGhost(s, U, shoe, k) {
-  const shell = patch(new MeshStandardMaterial(), U, { shoe }); const t = { uniforms: s.uniforms, vertexShader: s.vertexShader, fragmentShader: '' }; shell.onBeforeCompile(t);
-  s.vertexShader = t.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGn, vGv;').replace('#include <project_vertex>', '#include <project_vertex>\nvGn = normalMatrix*toBendN(position, normal); vGv = -mvPosition.xyz;');
+  Object.assign(s.uniforms, U, { uShoe: { value: shoe } });
+  patchVertex(s, { shoe });
+  requireSlot(s.vertexShader, '#include <project_vertex>');
+  requireSlot(s.fragmentShader, '#include <common>');
+  requireSlot(s.fragmentShader, '#include <opaque_fragment>');
+  s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vGn, vGv;').replace('#include <project_vertex>', '#include <project_vertex>\nvGn = normalMatrix*toBendN(position, normal); vGv = -mvPosition.xyz;');
   s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vGn, vGv;').replace('#include <opaque_fragment>', `float gr = 1. - abs(dot(normalize(vGn), normalize(vGv))); diffuseColor.a = ${k.toFixed(2)}*(.10 + .90*pow(gr, 2.2));\n#include <opaque_fragment>`);
 }

@@ -7,7 +7,7 @@ export const tileBounce = (k = 1.5) => new HemisphereLight(new Color(0), new Col
  * this thin breaks into beads, so it does not shine, it blurs and dulls the reflection, veils black glaze and greys white.
  */
 export const tileFinish = (damp, { size = 0.150, joint = 0.0024, dark = [0.0085, 0.0088, 0.0098], light = [0.40, 0.392, 0.372] } = {}) => ({
-  key: 'tiles' + size, uniforms: { ...damp.uniforms },
+  key: 'tiles' + JSON.stringify([size, joint, dark, light]), uniforms: { ...damp.uniforms },
   pars: /* glsl */`
   uniform sampler2D tDamp; uniform float uBelt, uTravel; uniform vec3 uSize;
   float h2(vec2 p){ vec3 q = fract(p.xyx*vec3(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y)*q.z); }

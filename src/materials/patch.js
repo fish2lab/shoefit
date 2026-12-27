@@ -43,18 +43,38 @@ vec3 planarN(sampler2D t, vec3 P, vec3 N, float size, float k){
 
 const cutaway = (shoe) => (shoe ? `if(uCut>.5 && vRest.x > -.004 && vRest.z < .057 + .20*vRest.y ${shoe < 0 ? '&& vSeat < .62' : ''}) discard;\n` : '');
 
+/** A silent miss still compiles but leaves a pass with different geometry or light. */
+export function requireSlot(source, marker, expected = 1) {
+  const count = typeof marker === 'string' ? source.split(marker).length - 1 : (source.match(marker) || []).length;
+  if (count !== expected) throw Error(`shader slot ${marker}: expected ${expected}, found ${count}`);
+}
+function checkIncludes(source, slots) { for (const slot of slots) requireSlot(source, '#include <' + slot + '>'); }
+
+export function patchVertex(s, o) {
+  checkIncludes(s.vertexShader, ['common', 'beginnormal_vertex', 'begin_vertex', ...(o.back ? ['project_vertex'] : [])]);
+  const attr = (o.dyn ? 'attribute vec3 aRest; attribute float aPress;' : '') + (o.knit ? 'attribute vec3 aKnit;' : '') + (o.seam ? 'attribute vec2 aSeam;' : '');
+  s.vertexShader = s.vertexShader
+    .replace('#include <common>', '#include <common>\n' + VERT_PARS + '\nvarying float vSeat; varying vec3 vRest; varying vec3 vNr; varying float vPress; varying vec3 vKnit; varying vec2 vSeam;' + attr + (o.vert?.pars || ''))
+    .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = toBendN(position, objectNormal);')
+    .replace('#include <begin_vertex>', `vec3 transformed = toBend(position, normal); vSeat = normal.y; vNr = normal; vRest = ${o.dyn ? 'aRest' : 'position'}; vPress = ${o.dyn ? 'aPress' : '0.'}; vKnit = ${o.knit ? 'aKnit' : 'vec3(0.)'}; vSeam = ${o.seam ? 'aSeam' : o.band ? 'uv' : 'vec2(0.)'};` + (o.vert?.main || ''));
+  if (o.back) s.vertexShader = s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\n{ vec4 q = projectionMatrix*(mvPosition - vec4(0., 0., ${o.back.toFixed(5)}, 0.)); gl_Position.z = q.z/q.w*gl_Position.w; }`);
+}
+
 /** opts: {shoe, dyn, knit, seam, band, back: metres the surface yields in depth to a sheer layer lying on it, vert:{pars,main}, frag:{pars,color,normal,rough,coat,phys,end}, sss, wax,
  *  glow: metres of flesh that let 1/e of red, green, blue through (needs vThick), uniforms, key} */
 export function patch(mat, U, o = {}) {
   const shoe = { value: o.shoe || 0 };
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U, { uShoe: shoe }, o.uniforms || {});
-    const attr = (o.dyn ? 'attribute vec3 aRest; attribute float aPress;' : '') + (o.knit ? 'attribute vec3 aKnit;' : '') + (o.seam ? 'attribute vec2 aSeam;' : '');
-    s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\n' + VERT_PARS + '\nvarying float vSeat; varying vec3 vRest; varying vec3 vNr; varying float vPress; varying vec3 vKnit; varying vec2 vSeam;' + attr + (o.vert?.pars || ''))
-      .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = toBendN(position, objectNormal);')
-      .replace('#include <begin_vertex>', `vec3 transformed = toBend(position, normal); vSeat = normal.y; vNr = normal; vRest = ${o.dyn ? 'aRest' : 'position'}; vPress = ${o.dyn ? 'aPress' : '0.'}; vKnit = ${o.knit ? 'aKnit' : 'vec3(0.)'}; vSeam = ${o.seam ? 'aSeam' : o.band ? 'uv' : 'vec2(0.)'};` + (o.vert?.main || ''));
-    if (o.back) s.vertexShader = s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>\n{ vec4 q = projectionMatrix*(mvPosition - vec4(0., 0., ${o.back.toFixed(5)}, 0.)); gl_Position.z = q.z/q.w*gl_Position.w; }`);
+    patchVertex(s, o);
+    checkIncludes(s.fragmentShader, ['common', 'color_fragment', 'roughnessmap_fragment', 'normal_fragment_maps', 'clearcoat_normal_fragment_maps', 'lights_physical_fragment', 'opaque_fragment']);
+    if (o.glow || o.wax) checkIncludes(s.fragmentShader, ['lights_fragment_begin']);
+    if (o.glow) requireSlot(ShaderChunk.lights_fragment_begin, 'getDirectionalLightInfo( directionalLight, directLight );');
+    if (o.wax) requireSlot(ShaderChunk.lights_fragment_begin, /RE_Direct\( directLight,[^;]*;/g, 4);
+    if (o.sss) {
+      checkIncludes(s.fragmentShader, ['lights_physical_pars_fragment']);
+      requireSlot(ShaderChunk.lights_physical_pars_fragment, 'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );');
+    }
     const f = o.frag || {};
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\n' + FRAG_PARS + (f.pars || ''))
@@ -77,15 +97,18 @@ export function patch(mat, U, o = {}) {
     if (o.sss) s.fragmentShader = s.fragmentShader.replace('#include <lights_physical_pars_fragment>', ShaderChunk.lights_physical_pars_fragment.replace(
       'reflectedLight.directDiffuse += irradiance * diffuseBRDF * ( 1.0 - F );',
       // per-channel wrap = cheap pre-integrated scattering: red bleeds furthest past the terminator
-      `vec3 sw = vec3(${o.sss.join(',')})${o.glow ? '*(1. + .3*smoothstep(.018, .010, vThick))' : ''}; vec3 wr = saturate((dot(geometryNormal, directLight.direction) + sw) / ((1. + sw)*(1. + sw))); reflectedLight.directDiffuse += wr * directLight.color * diffuseBRDF * (1.0 - F);`));
+      `vec3 sw = vec3(${o.sss.join(',')})${o.glow ? '*(1. + .3*(1. - smoothstep(.010, .018, vThick)))' : ''}; vec3 wr = saturate((dot(geometryNormal, directLight.direction) + sw) / ((1. + sw)*(1. + sw))); reflectedLight.directDiffuse += wr * directLight.color * diffuseBRDF * (1.0 - F);`));
   };
-  mat.customProgramCacheKey = () => (o.key || 'plain') + (o.shoe || 0);
+  const key = JSON.stringify([o.key, shoe.value, o.dyn, o.knit, o.band, o.seam, o.back, o.sss, o.glow, o.wax]);
+  mat.customProgramCacheKey = () => key;
   return mat;
 }
 export function depthMaterial(U, shoe = 0) {
   const m = new MeshDepthMaterial({ depthPacking: RGBADepthPacking, side: DoubleSide });
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U, { uShoe: { value: shoe } });
+    checkIncludes(s.vertexShader, ['common', 'begin_vertex']);
+    checkIncludes(s.fragmentShader, ['clipping_planes_fragment']);
     const vary = 'varying vec3 vRest; varying float vSeat;\n';
     s.vertexShader = vary + s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_PARS)
       .replace('#include <begin_vertex>', 'vRest = position; vSeat = normal.y; vec3 transformed = toBend(position, normal);');
