@@ -11,12 +11,10 @@ async function clip(page, scene, prefix, from, cuts, rate) {
   }
 }
 async function stills(page, scenes) {
-  const rows = [];
   for (const [scene, list] of Object.entries(scenes || {
     fit: [['gap', { phase: 0.25, warm: 84 }], ['press', { phase: 0.5, heat: 'press', warm: 20 }], ['toe', { phase: 0.45, cam: 'toe', heat: 'gap', focus: 0, warm: 20 }], ['heel', { phase: 0.62, cam: 'heel', focus: 2, warm: 20 }], ['side', { phase: 0.25, cam: 'side', focus: 3, warm: 60 }]],
     wet: [['strike', { phase: 3.02, warm: 84 }], ['ripple', { phase: 3.62, warm: 50 }], ['low', { phase: 3.68, cam: 'low', warm: 6 }], ['upper', { phase: 4.2, cam: 'upper', warm: 50 }], ['prints', { phase: 5.2, cam: 'prints', warm: 110 }], ['loafer', { phase: 5.3, cam: 'hero', shoe: 'loafer', foot: 'thick', warm: 160 }]],
-  })) { await openShoefit(page, `&scene=${scene}`); for (const [name, state] of list) { const [u, r] = await page.evaluate(async ([o, hud]) => { const r = shoefit.goto(o); return [await grab(hud), r]; }, [state, HUD]); save(`${SHOTS}/${scene}-${name}.jpg`, u); if (r.fit) rows[0] = r.fit; } }
-  if (rows[0]) writeFileSync(`${ROOT}/docs/fit.json`, '[\n' + rows[0].map((r) => '  ' + JSON.stringify(r)).join(',\n') + '\n]\n');
+  })) { await openShoefit(page, `&scene=${scene}`); for (const [name, state] of list) { const u = await page.evaluate(([o, hud]) => { shoefit.goto(o); return grab(hud); }, [state, HUD]); save(`${SHOTS}/${scene}-${name}.jpg`, u); } }
 }
 const t0 = Date.now(), MJ = { foot: 'thin', shoe: 'maryjane' }, BARE = { foot: 'bare', shoe: 'none' };
 await Promise.all(A.only === 'new' ? [

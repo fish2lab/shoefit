@@ -5,6 +5,7 @@ import { HeelSlip } from './slip.js';
  * Resolution limit: the cavity field has a 3 mm grid, trilinear.
  */
 const ARCH = [0.070, 0.112], CELL = 0.0036, Z0 = -0.020, X0 = -0.061, STAND = 0.25, BINS = 84;
+export const SETTLE_STEPS = 10;
 export const MAP = { w: 74, h: 34 };                 // plantar map: z across, x down
 export class FitProbe {
   constructor(leg) { this.leg = leg; this.sum = new Float32Array(MAP.w * MAP.h); this.wt = new Float32Array(MAP.w * MAP.h); this.gap = new Float32Array(BINS).fill(NaN); }
@@ -20,7 +21,7 @@ export class FitProbe {
     if (this.key !== key) { this.key = key; this.reset(this.prev); }
   }
   settle(o) {
-    for (let k = 0; k < 10; k++) this.leg.update(STAND, 1 / 60, o);
+    for (let k = 0; k < SETTLE_STEPS; k++) this.leg.update(STAND, 1 / 60, o);
     this.configure(o); this.reset(STAND); this.stand = this.measure();
   }
   /** The scene supplies unwrapped phase. A direct caller can pass just p in [0,1). */

@@ -1,4 +1,4 @@
-// Stills, metrics and video frames:  (echo 'globalThis.ARGS={out:"/abs/tmp/dir"}'; cat tools/capture.js) | ego-browser nodejs ; tools/encode.sh /abs/tmp/dir
+// Stills and video frames:  (echo 'globalThis.ARGS={out:"/abs/tmp/dir"}'; cat tools/capture.js) | ego-browser nodejs ; tools/encode.sh /abs/tmp/dir
 const { writeFileSync, mkdirSync, rmSync } = await import('node:fs');
 const ROOT = globalThis.ARGS?.root || `${process.env.HOME}/Project/shoefit`, FR = ARGS.out; mkdirSync(FR, { recursive: true }); mkdirSync(`${ROOT}/docs/shots`, { recursive: true });
 const NAME = globalThis.ARGS?.space || 'shoefit', task = (await listTaskSpaces()).some((s) => s.name === NAME) ? await useTaskSpace(NAME) : await createTaskSpace(NAME);
@@ -15,11 +15,9 @@ const open = async (page) => {
 const combos = ['maryjane', 'loafer'].flatMap((shoe) => ['thin', 'thick', 'bare'].map((foot) => ({ shoe, foot }))), detail = (c) => (c.shoe === 'maryjane' ? 'buckle' : 'top');
 const clip = (page, from, n, state, prefix, label) => page.evaluate(({ from, n, state, label }) => { if (state) shoefit.goto(state); const out = []; for (let i = 0; i < n; i++) { shoefit.step(1 / 84, 1 / 60); out.push(grab(label)); } return out; }, { from, n, state, label }).then((a) => a.forEach((u, i) => save(`${FR}/${prefix}${String(from + i).padStart(5, '0')}.jpg`, u)));
 const stills = async (page) => {
-  const rows = [];
   for (const c of combos) for (const [tag, cam, phase] of [['walk', 'hero', .62], ['stance', 'hero', .25], ['heel', 'heel', .62], ['detail', detail(c), .5]]) {
-    const [u, m] = await page.evaluate((o) => { const m = shoefit.goto(o); return [grab(), m]; }, { ...c, cam, phase }); save(`${ROOT}/docs/shots/${c.shoe}-${c.foot}-${tag}.jpg`, u); const { sim, ...rest } = m; rows.push({ ...c, cam, phase, ...rest });
+    const u = await page.evaluate((o) => { shoefit.goto(o); return grab(); }, { ...c, cam, phase }); save(`${ROOT}/docs/shots/${c.shoe}-${c.foot}-${tag}.jpg`, u);
   }
-  writeFileSync(`${ROOT}/docs/metrics.json`, '[\n' + rows.map((r) => '  ' + JSON.stringify(r)).join(',\n') + '\n]\n');
 };
 // frames 340-475 of the reference clip, its steady straight walk: 84 frames per cycle, heel strike at 370
 const versus = async (page) => { for (let k = 0; k < 136; k += 17) await clip(page, k, 17, k ? null : { foot: 'thin', shoe: 'maryjane', cam: 'hero', phase: ((339 - 370) / 84 + 1) % 1, warm: 60 }, 'c'); };
