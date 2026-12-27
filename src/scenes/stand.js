@@ -1,4 +1,5 @@
-import { PERIOD } from '../foot/gait.js';
+import { MathUtils } from 'three';
+import { PERIOD, STANCE } from '../foot/gait.js';
 import { Stride } from './stride.js';
 /**
  * Two legs standing on a floor that does not move, taking a step now and then. Same interface as Stride.
@@ -12,7 +13,17 @@ export class Stand extends Stride {
   get time() { return (((this.S.phase * PERIOD) % this.loop) + this.loop) % this.loop; }
   build() { super.build(); this.place(); this.legs.forEach((l) => l.pose(l.now)); }
   place() {
-    const t = this.time; this.legs.forEach((l, i) => {
+    const t = this.time;
+    // Each scripted step starts and ends flat. Finish transferring weight
+    // before toe-off and accept it again only after contact, with zero end slopes.
+    let near = 0.5;
+    for (const s of this.steps) if (t >= s.at && t < s.at + s.take) {
+      const p = FLAT + ease((t - s.at) / s.take);
+      const away = MathUtils.smoothstep(p, 0.32, STANCE - 0.04) - MathUtils.smoothstep(p, 1, 1 + FLAT);
+      near += (s.leg ? 0.5 : -0.5) * away;
+    }
+    this.legs.forEach((l, i) => {
+      l.support = i ? 1 - near : near;
       const a = l.anchor; Object.assign(a, { x: l.side * this.x, z: -0.11, dx: 0, dz: 0, yaw: this.yaw0, turn: 0 }); l.now = FLAT;
       for (const s of this.steps) { if (s.leg !== i || t < s.at) continue; const { dx = 0, dz = 0, turn = 0 } = s; if (t >= s.at + s.take) { a.x += dx; a.z += dz; a.yaw += turn; } else { const p = FLAT + ease((t - s.at) / s.take); l.now = p % 1; if (p < 1) Object.assign(a, { dx, dz, turn }); else { a.x += dx; a.z += dz; a.yaw += turn; } } }      // once it has landed it is there
       l.sway = 0.011 * Math.sin(t / this.loop * 2 * Math.PI * 3 + i * 0.4) + 0.005 * Math.sin(t / this.loop * 2 * Math.PI * 7 + 1);

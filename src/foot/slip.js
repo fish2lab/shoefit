@@ -1,5 +1,5 @@
 import { MathUtils, Matrix4, Vector3 } from 'three';
-import { load, rootPose, shoePitch, PERIOD, STANCE } from './gait.js';
+import { load, heelLoad, rootPose, shoePitch, PERIOD, STANCE } from './gait.js';
 /**
  * Heel lift inside the shoe from a moment balance about the ball of the foot (one degree of freedom, radians, + = open).
  *   opens:  weight and inertia of the shoe's rear part, spring-back of the bent sole
@@ -61,7 +61,7 @@ export class HeelSlip {
   /** closing moment of contact and strap, N m */
   hold(p, s, o) { return -MATERIAL.tissue * this.table(this.t.M, p, s) + this.pull(s, o) * o.lever; }
   balance(p, rate, o) {
-    const s = this.s, open = wire(this.t.still, p) + wire(this.t.inertia, p) * rate * rate, body = MATERIAL.body * this.t.heel(wrap(p)) * ARM, close = this.hold(p, s, o) + body;
+    const s = this.s, open = wire(this.t.still, p) + wire(this.t.inertia, p) * rate * rate, body = MATERIAL.body * (o.support == null ? this.t.heel(wrap(p)) : heelLoad(wrap(p), o.support)) * ARM, close = this.hold(p, s, o) + body;
     // the strap runs down and back, so it also seats the heel against the counter, which then rubs
     return { open, close, body, grip: o.mu * (MATERIAL.tissue * this.table(this.t.G, p, s) + this.pull(s, o) * BACK * this.back) };
   }
@@ -83,6 +83,7 @@ export class HeelSlip {
   /** follow the walk; after a scrub or a changed setting replay the step from the loaded heel, where the state is known to be closed */
   at(p, dt, o) {
     const d = wrap(p - this.p), key = [o.mu, o.scale, o.strap].join(); if (d > 0.045 && d < 0.9999 || key !== this.key) { this.key = key; this.s = 0; this.p = START; return this.advance(p, 0, o); }
+    if (o.support != null && d === 0) this.last = this.balance(p, 0, o);
     return d > 0.9999 || d === 0 ? this.s : this.advance(p, dt, o);
   }
 }

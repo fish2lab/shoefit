@@ -38,7 +38,7 @@ export class Leg {
   constructor(head, side) { this.head = head; this.side = side; this.anchor = null; this.motion = null; this.sway = 0; this.group = new Group(); this.group.scale.x = side; this.yaw = new Group(); this.group.add(this.yaw); this.root = new Group(); this.root.matrixAutoUpdate = false; this.yaw.add(this.root); this.capPivot = new Group(); this.capPivot.matrixAutoUpdate = false; this.yaw.add(this.capPivot); this.lasts = {}; }
 
   build(foot, shoe, look) {
-    const { head } = this, m = head.meshes, S = this.Sock = SOCKS[foot], K = this.Shoe = SHOES[shoe], on = shoe !== 'none'; this.foot = foot; this.shoe = shoe; this.look = look = { ...LOOK, ...look }; this.slipModel = null; this.slip = 0; this.dispose(); const U = this.U = footUniforms();
+    const { head } = this, m = head.meshes, S = this.Sock = SOCKS[foot], K = this.Shoe = SHOES[shoe], on = shoe !== 'none'; this.foot = foot; this.shoe = shoe; this.look = look = { ...LOOK, ...look }; this.slipModel = null; this.slip = 0; this.support = null; this.dispose(); const U = this.U = footUniforms();
     const info = this.info = on ? head.shoes[shoe] : null; this.phi = on ? info.phi : 0; this.h0 = on ? info.h0 - 0.001 + S.lift[0] : S.lift[1];
     this.last = on ? (this.lasts[shoe] ||= new Last(info)) : null; this.M = new Vector3(...head.mtp); this.A = new Vector3(...head.ankle); this.K = new Vector3(...head.knee);
     U.uHinge.value.set(on ? info.h0 : 0, this.M.z); this.geo = { ...(on ? { zb: info.zb, zt: info.zt, zPivot: this.M.z + 0.030, toeY: info.toeY } : { zb: 0, zt: head.len, zPivot: head.len - 0.035, toeY: 0.004 }), pitch: K.pitch, bend: K.bend, hy: U.uHinge.value.x, hz: this.M.z };
@@ -90,7 +90,7 @@ export class Leg {
   /** heel lift in radians: force balance, or the preset curve kept for comparison */
   lift(p, dt, { fit = 'force', mu = 0.3, slip = 1 }) {
     if (!this.slipModel) return 0; if (fit === 'curve' && !this.motion) return heelSlip(p, this.Shoe.slip + (this.Sock.slip?.[this.shoe] || 0)) * slip * Math.PI / 180;
-    const s = this.strap, how = { mu, strap: !!s?.closed, scale: 0.955 + (s?.slack || 0), length: s?.L, lever: 0.095 }; return this.motion ? this.slipModel.hang(dt, this.motion.open(this), how) : this.slipModel.at(p, dt, how);
+    const s = this.strap, how = { mu, support: this.support, strap: !!s?.closed, scale: 0.955 + (s?.slack || 0), length: s?.L, lever: 0.095 }; return this.motion ? this.slipModel.hang(dt, this.motion.open(this), how) : this.slipModel.at(p, dt, how);
   }
   /** solve skeleton for phase p; everything below is in shoe rest space (rear frame), bend is applied on the GPU */
   pose(p, slip = this.slip) {
@@ -112,13 +112,15 @@ export class Leg {
     this.U.uBeta.value = beta; this.U.uCrease.value = Shoe.crease * Math.min(1, beta / 0.35);
     return this;
   }
+  /** Ground reaction in body weights. Stand assigns a complementary pair. */
+  weight(p) { return this.motion ? 0 : this.support ?? load(p); }
   /** toes: straight on in the bind shape, so everything after it (skinning, contact with the shoe, the floor) sees the bent toe */
   wiggle(p, dt, o) {
-    const shod = !!this.last, e = this.rootM?.elements, y = this.h0, z = this.M.z, how = shod ? { room: [0.07, 0.35], ground: 1, floor: [0, 1, 0] } : this.motion ? {} : { ground: Math.min(1, Math.max(0, load(p) * 8)), floor: [e[13] + e[5] * y, e[5], e[9]] };
+    const shod = !!this.last, e = this.rootM?.elements, y = this.h0, z = this.M.z, how = shod ? { room: [0.07, 0.35], ground: 1, floor: [0, 1, 0] } : this.motion ? {} : { ground: Math.min(1, Math.max(0, this.weight(p) * 8)), floor: [e[13] + e[5] * y, e[5], e[9]] };
     this.toeTime = (this.toeTime || 0) + dt; this.toes.drive(poseOf(o, this.toeTime), dt, { ...how, snap: o.snap, knit: this.Sock.toes }); for (const t of this.toeSkins) t.update(); this.toes.uniforms(this.U);
   }
   surface(p, dt, o) {
-    if (this.last) this.wiggle(p, dt, o); this.pose(p, this.lift(p, dt, o)); if (!this.last) this.wiggle(p, dt, o); const air = this.motion ? 0 : 1, ld = air * (heelLoad(p) * 0.6 + load(p) * 0.4), { last, lobes } = this; const dorsi = Math.max(0, this.bones[1][9]);   // shin pitch relative to the foot
+    if (this.last) this.wiggle(p, dt, o); this.pose(p, this.lift(p, dt, o)); if (!this.last) this.wiggle(p, dt, o); const w = this.weight(p), heel = heelLoad(p, w), ld = heel * 0.6 + w * 0.4, { last, lobes } = this; const dorsi = Math.max(0, this.bones[1][9]);   // shin pitch relative to the foot
     // loaded heel sinks into the insole: shift the foot bones down a touch and let the last push the pad flat
     const sink = 0.0016 * ld; const b = this.bones.map((q) => q.slice()); for (const k of [0, 1, 2]) b[k][7] -= sink;
     if (lobes && dt > 0) { lobes.forEach((l, i) => { const want = l.toe ? Math.max(0, give(l) - l.rest) : give(l); l.a += (want - l.a) * Math.min(1, dt * 20); this.U.uLobeA.value[i] = l.a; }); this.topline.settle(Math.min(1, dt * 20)); }
@@ -126,7 +128,7 @@ export class Leg {
     this.outer.update(b, { ...base, lobes, tally: true, relax: this.relax, clear: 0.0003, wrinkle: this.Sock.wrinkle * Math.min(1, dorsi * 2.4) });
     this.ankleCloth?.(dt); this.under?.update(b, { ...base, lobes: lobes?.map((l) => ({ ...l })), relax: this.relax, clear: 0.0007 });
     if (!last) {
-      const weight = air * Math.max(0, load(p)), heel = air * heelLoad(p);
+      const weight = Math.max(0, w);
       this.outer.plant(this, weight, heel);
       this.under?.plant(this, weight, heel);
     }

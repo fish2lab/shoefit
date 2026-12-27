@@ -1,4 +1,4 @@
-import { load, STANCE } from './gait.js';
+import { STANCE } from './gait.js';
 import { HeelSlip } from './slip.js';
 /**
  * Pressure under the foot, through what lies between it and the ground: heel pad or ball, then the sock, then the insole, as springs in a row.
@@ -18,7 +18,7 @@ export class Sole {
   }
   /** pressure now, Pa per vertex in this.p; null while the foot carries nothing. p: gait phase */
   solve(p) {
-    const { leg, at, k, g } = this, { outer } = leg, { p: P, press, area, bn: N, s } = outer, F = leg.motion ? 0 : HeelSlip.material.body * Math.max(0, load(p)); this.p.fill(0); if (F < 20) return null;
+    const { leg, at, k, g } = this, { outer } = leg, { p: P, press, area, bn: N, s } = outer, F = HeelSlip.material.body * Math.max(0, leg.weight(p)); this.p.fill(0); if (!F || (leg.support == null && F < 20)) return null;
     const e = leg.rootM.elements, pitch = Math.atan2(-e[9], e[5]), my = e[13] + e[9] * leg.M.z, L = PACK * leg.Sock.t, B = KNIT * 1e6 * L, soft = leg.last ? 1 / (INSOLE * 1e6) : 0;
     at.forEach((i, m) => { const y = P[i * 3 + 1], z = P[i * 3 + 2]; let h; if (leg.last) h = y - leg.last.insole(z); else { const a = pitch + leg.beta * s[i]; h = my + Math.cos(a) * y - Math.sin(a) * (z - leg.M.z); } g[m] = h - press[i]; });
     const u = p / STANCE, zc = 0.030 + 0.132 * ss(0.02, 0.92, u); let d = 0.002, t = 0, f = 0, q = 0;
