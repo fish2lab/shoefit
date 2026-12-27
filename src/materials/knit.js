@@ -1,5 +1,6 @@
 import { patch, P, rgb } from './patch.js';
 import { T } from './textures.js';
+import { wetted } from './wet.js';
 
 // ---------------------------------------------------------------- knits: yarn coordinates come from the baked sock tube
 const KNIT_PARS = /* glsl */`
@@ -55,14 +56,15 @@ const THIN = {
     float nv = max(abs(dot(nonPerturbedNormal, normalize(vViewPosition))), .13);
     // A soft silvery grazing lobe, strongest along the stretched ankle.
     float nap = pow(1.-nv,2.)*(1.-.68*toe)*(1.+1.4*open)*(1.-.8*run.x);
-    outgoingLight += vec3(.103,.114,.139)*nap;
+    outgoingLight += vec3(.103,.114,.139)*nap/*nap*/;
     float body = mix(.81,.42,smoothstep(.050,.17,vRest.y)) + 1.94*toe + .63*heel + inCuff*1.6 + seam*.84;
     float tau = uDenier*(body - .14*smoothstep(.0,.0025,vPress))*mix(1., mix(.57-.5*open,1.36+.4*open,kgap),kfade)/(pow(give,1.35)*pow(wide,.8));
     tau = mix(tau, uDenier*.95*rung, run.x) + uDenier*.75*run.y;
-    diffuseColor.a = 1.-exp(-tau/pow(nv,.78));
+    /*tau*/ diffuseColor.a = 1.-exp(-tau/pow(nv,.78));
     float fiber = smoothstep(.72,.99,h13(vec3(floor(ku),floor(kr),3.)));
-    outgoingLight += vec3(.44,.45,.49)*smoothstep(.03,.34,dot(outgoingLight,vec3(.3333)))*fiber*pow(1.-nv,1.5)*kfade*mix(1., .5*pow(clamp(kh/1.15,0.,1.),4.), 1.-smoothstep(.04,.22,max(kfw*232.,fwidth(kr)))); }`,
+    outgoingLight += vec3(.44,.45,.49)*smoothstep(.03,.34,dot(outgoingLight,vec3(.3333)))*fiber*pow(1.-nv,1.5)*kfade*mix(1., .5*pow(clamp(kh/1.15,0.,1.),4.), 1.-smoothstep(.04,.22,max(kfw*232.,fwidth(kr)))); /*alpha*/ }`,
 };
 
-export const makeThick = (U, cuff) => patch(P({ color: rgb(0.80, 0.79, 0.785), roughness: 0.95, specularIntensity: 0.25, sheen: 0.6, sheenRoughness: 0.65, sheenColor: rgb(0.45, 0.45, 0.48) }), U, { dyn: true, knit: true, sss: [0.20, 0.18, 0.17], frag: THICK, key: 'thick', uniforms: { uCuff: { value: cuff }, uDenier: { value: 0 }, tNor: T.jersey_melange_nor_gl, tDet: T.jersey_melange_diff, tRgh: T.cotton_jersey_rough } });
-export const makeThin = (U, cuff) => patch(P({ color: rgb(.745, .711, .674), roughness: .54, specularIntensity: 0.45, sheen: 0.45, sheenRoughness: 0.38, sheenColor: rgb(0.62, 0.62, 0.68), transparent: true, depthWrite: true }), U, { dyn: true, knit: true, sss: [0.24, 0.19, 0.17], vert: { pars: 'attribute vec2 aStretch; varying vec2 vStretch;', main: 'vStretch = aStretch;' }, frag: THIN, key: 'thin', uniforms: { uCuff: { value: cuff }, uDenier: { value: 0.50 }, tNor: T.crepe_satin_nor_gl, tDet: T.cotton_jersey_diff, tRgh: T.crepe_satin_rough } });
+/** soak: uniforms of fx/soak.js if this sock can get wet */
+export const makeThick = (U, cuff, soak) => patch(P({ color: rgb(0.80, 0.79, 0.785), roughness: 0.95, specularIntensity: 0.25, sheen: 0.6, sheenRoughness: 0.65, sheenColor: rgb(0.45, 0.45, 0.48) }), U, wetted({ dyn: true, knit: true, sss: [0.20, 0.18, 0.17], frag: THICK, key: 'thick', uniforms: { uCuff: { value: cuff }, uDenier: { value: 0 }, tNor: T.jersey_melange_nor_gl, tDet: T.jersey_melange_diff, tRgh: T.cotton_jersey_rough } }, soak, 'thick'));
+export const makeThin = (U, cuff, soak) => patch(P({ color: rgb(.745, .711, .674), roughness: .54, specularIntensity: 0.45, sheen: 0.45, sheenRoughness: 0.38, sheenColor: rgb(0.62, 0.62, 0.68), transparent: true, depthWrite: true }), U, wetted({ dyn: true, knit: true, sss: [0.24, 0.19, 0.17], vert: { pars: 'attribute vec2 aStretch; varying vec2 vStretch;', main: 'vStretch = aStretch;' }, frag: THIN, key: 'thin', uniforms: { uCuff: { value: cuff }, uDenier: { value: 0.50 }, tNor: T.crepe_satin_nor_gl, tDet: T.cotton_jersey_diff, tRgh: T.crepe_satin_rough } }, soak, 'thin'));

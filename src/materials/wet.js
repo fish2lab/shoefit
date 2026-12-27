@@ -1,0 +1,33 @@
+import { soakGLSL } from '../fx/soak.js';
+/**
+ * What liquid does to the look of the thing it is on (state from fx/soak.js: film, water held, two dyes, micrometres).
+ *  - Wet fibres scatter less: nylon or cotton (1.53) against water reflects 0.5 % where against air it is 4.4 %. The knit lets more light through and turns
+ *    darker, by uSoak.y, the share of scattering left: docs/DESIGN-liquid-2026-12-27.md, 2.5
+ *  - Dye absorbs along the way in and out: exp(-2 e m), one e per dye and colour, per micrometre of undiluted ink
+ *  - A film hides the stitches and shines like water: smooth, 2 % at normal incidence, its slope from the solved thickness
+ */
+const PARS = /* glsl */`${soakGLSL} const vec3 INK_A = vec3(.046, .025, .0050), INK_B = vec3(.013, .0026, .0070);      // a blue that clings to the fibre and a yellow-green that runs ahead: 1/um
+  uniform float uInked; vec4 lq; float sat, film; vec3 dyed(vec2 m){ return INK_A*m.x + INK_B*m.y; }
+  // what a tall window beside the lens throws back off the film: the lamps are overhead, and a film on an upright leg never faces them
+  float window(vec3 r){ vec3 z = normalize(vec3(.34, .10, .94)), x = normalize(cross(vec3(0., 1., 0.), z)); vec2 a = vec2(dot(r, x), r.y - z.y)/vec2(.055, .26); a *= a; return dot(r, z) > 0. ? exp(-a.x*a.x - a.y*a.y) : 0.; }`;
+const FETCH = /* glsl */` lq = soakAt(vec2(0.)); sat = clamp(lq.g/uSoak.x, 0., 1.); film = smoothstep(6., 45., lq.r); vec3 ink = dyed(lq.ba) + uInked*(INK_A + INK_B)*lq.r;`;
+// Over the height of a loop, about 40 um, a film is flat and the stitches under it no longer count. The directions around and along the tube come from the solver's own map of where the tube is
+const NORMAL = /* glsl */`if (lq.r > 2.) { vec2 q = tubeAt(), o = vec2(1., 0.); vec2 g = 1.5*uGrid; vec3 a = (textureLod(tWhere, q + vec2(g.x, 0.), 0.).xyz - textureLod(tWhere, q - vec2(g.x, 0.), 0.).xyz)/(2.*g.x), b = (textureLod(tWhere, q + vec2(0., g.y), 0.).xyz - textureLod(tWhere, q - vec2(0., g.y), 0.).xyz)/(2.*g.y);      // m per turn, per length
+  vec2 s = vec2(soakAt(o).r - soakAt(-o).r, soakAt(o.yx).r - soakAt(-o.yx).r)*.5e-6*uSoak.zw; vec3 lean = (viewMatrix*vec4(a*s.x/max(dot(a, a), 1e-9) + b*s.y/max(dot(b, b), 1e-9), 0.)).xyz; float l = length(lean); lean *= min(1., .8/max(l, 1e-6));
+  vec3 up = normalize((viewMatrix*vec4(cross(b, a), 0.)).xyz); up *= sign(dot(up, nonPerturbedNormal)); normal = normalize(mix(normal, normalize(up - lean), film)); }`;
+const SHINE = /* glsl */`{ vec3 wv = inverseTransformDirection(normalize(vViewPosition), viewMatrix), wr = reflect(-wv, inverseTransformDirection(normal, viewMatrix)); outgoingLight += vec3(.95, .98, 1.)*(film*(.02 + .98*pow(1. - max(dot(normal, normalize(vViewPosition)), 0.), 5.))*window(wr)*9.); }`;
+const ROUGH = 'roughnessFactor = mix(mix(roughnessFactor, roughnessFactor*.72, sat), .075, film);', PHYS = 'material.sheenColor *= 1. - .85*max(sat, film);';
+/** adds liquid to the options of patch(). kind: skin, thin, thick */
+export function wetted(o, soak, kind) {
+  if (!soak) return o; const f = o.frag;
+  const color = { skin: 'diffuseColor.rgb *= exp(-2.*ink)*(1. - .10*sat);',
+    // the yarn's own colour; what happens to the skin behind it is worked out with the opacity
+    thin: 'vec3 yarn = diffuseColor.rgb; diffuseColor.rgb *= exp(-2.*ink)*mix(1., .80, sat);',
+    // Kubelka-Munk: a pile this deep only shows its outer layers, so what counts is absorption against scattering; over skin, S t = 4 dry
+    thick: 'float St = 4.*mix(1., uSoak.y, sat), Rw = St/(1. + St); vec3 sk = vec3(.69, .402, .315), wet = Rw + (1. - Rw)*(1. - Rw)*sk/(1. - Rw*sk), dry = .8 + .04*sk/(1. - .8*sk), ks = ink/St; diffuseColor.rgb *= wet/dry*(1. + ks - sqrt(ks*ks + 2.*ks));' }[kind];
+  const stitches = kind === 'skin' ? '' : 'ink *= mix(mix(1., .62 + .62*kgap, kfade), 1., film);';      // yarn holds the dye, the gaps between show skin
+  const frag = { ...f, pars: f.pars + PARS, color: f.color + FETCH + stitches + color, rough: f.rough + ROUGH, normal: f.normal + NORMAL, phys: (f.phys || '') + PHYS, end: (f.end || '') + SHINE };
+  if (kind === 'thin') frag.end = frag.end.replace('/*nap*/', '*(1. - .8*max(sat, film))').replace('/*tau*/', 'tau *= mix(1., uSoak.y, sat);').replace('/*alpha*/', /* glsl */`{ vec3 back = exp(-2.*ink); float least = min(back.r, min(back.g, back.b)), a = diffuseColor.a, b = 1. - (1. - a)*least; vec3 lit = totalDiffuse/max(diffuseColor.rgb, vec3(1e-4));
+      outgoingLight = (outgoingLight*mix(a, 1., film) + (1. - a)*(back - least)*lit*vec3(.72, .421, .35)*(1. - .5*film))/max(b, .02); diffuseColor.a = b; if (film > 0.) { float up = max(b, film*.6); outgoingLight *= b/up; diffuseColor.a = up; } }`);
+  return { ...o, frag, vert: { pars: (o.vert?.pars || '') + ' attribute vec3 aTube; varying vec3 vTube;', main: (o.vert?.main || '') + ' vTube = aTube;' }, uniforms: { ...o.uniforms, ...soak }, key: o.key + '-wet' };
+}

@@ -5,7 +5,7 @@
 export const G = 9.81, RHO = 1000;
 /** the room. layer: thickness of still air the vapour has to cross, from laminar flow at 0.25 m/s over 0.1 m (Sh = 0.664 Re^1/2 Sc^1/3) */
 export const AIR = { T: 21, RH: 0.5, D: 2.5e-5, layer: 0.0045 };
-export const WATER = { gamma: 0.072, mu: 1.0e-3 }, INK = { gamma: 0.045, mu: 4.0e-3 };      // ink: a thin writing ink with wetting agent (e)
+export const WATER = { gamma: 0.072, mu: 1.0e-3 }, INK = { gamma: 0.045, mu: 2.5e-3 };      // ink: a thin writing ink with wetting agent (e)
 /** Heat: effusivity J/m2/K/s^.5 of tile and skin (m, Qualicer), diffusivity of tile m2/s, depth of the four nodes the floor keeps, m */
 export const TILE = { e: 1509, a: 6.5e-7, nodes: [0.00015, 0.0009, 0.0027, 0.0080] }, SKIN = { e: 1167, T: 31 }, WOOLLY = 0.05 /* W/m/K, dry knit */;
 /**

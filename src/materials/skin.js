@@ -1,4 +1,5 @@
 import { patch, P, rgb } from './patch.js';
+import { wetted } from './wet.js';
 
 // Rest-space millimetres stay attached to the skin through the toe break
 // and compression. Perfusion and mottling adapted from Humanoit foot-skin.js
@@ -101,8 +102,8 @@ const SKIN = {
 // e-folding depth of red, green, blue in flesh, metres: red from the measured diffuse mean free path of skin (3.7 mm, Jensen 2001) up to what a torch
 // through a finger suggests. An estimate, kept low.
 export const FLESH = [.0050, .0016, .0010];
-export const makeSkin = (U, veiled, back = 0) => patch(P({
+export const makeSkin = (U, veiled, back = 0, soak = null) => patch(P({
   color: veiled ? rgb(.72, .421, .35) : rgb(.69, .402, .315),
   roughness: .47, specularIntensity: .58, sheen: .13,
   sheenRoughness: .60, sheenColor: rgb(.88, .55, .41),
-}), U, { dyn: true, sss: veiled ? [.30, .17, .13] : [.42, .18, .10], glow: FLESH, vert: { pars: 'attribute float aThick; varying float vThick;', main: 'vThick = aThick;' }, frag: SKIN, back, key: back ? 'skin-back' : 'skin' });
+}), U, wetted({ dyn: true, sss: veiled ? [.30, .17, .13] : [.42, .18, .10], glow: FLESH, vert: { pars: 'attribute float aThick; varying float vThick;', main: 'vThick = aThick;' }, frag: SKIN, back, key: back ? 'skin-back' : 'skin' }, soak, 'skin'));

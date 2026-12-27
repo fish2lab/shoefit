@@ -19,6 +19,7 @@ export function makePanel({ S, set, scene, act, stat, stage }) {
   $('#blur').onclick = () => { S.blur = !S.blur; sync(); };
   $('#unbuckle').onclick = () => set({ open: !S.open });
   $('#snag').onclick = () => set({ runs: (S.runs + 1) % 4 });
+  $('#again').onclick = () => act().again?.();
   const cycle = (d) => set(COMBOS[(COMBOS.findIndex((c) => c.shoe === S.shoe && c.foot === S.foot) + d + COMBOS.length) % COMBOS.length]);
   $('#prev').onclick = () => cycle(-1); $('#next').onclick = () => cycle(1);
   $('#toggle').onclick = () => { const hidden = document.body.classList.toggle('immersive'); $('#toggle').textContent = hidden ? '控制台' : '隐藏'; $('#toggle').setAttribute('aria-expanded', String(!hidden)); };

@@ -1,6 +1,6 @@
 import { BufferAttribute, BufferGeometry, Color, DataTexture, FloatType, LinearFilter, NearestFilter, OrthographicCamera, Points, RGBAFormat, RepeatWrapping, Scene, ShaderMaterial, Vector2, Vector3, Vector4, WebGLRenderTarget } from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { bendGLSL } from '../materials/index.js';
+import { VERT_PARS as bendGLSL } from '../materials/patch.js';
 import { KNIT, PACK } from '../foot/sole.js';
 import { AIR, G, INK, KNITS, M, RHO, evaporation, wickOf } from './physics.js';
 
@@ -12,6 +12,8 @@ import { AIR, G, INK, KNITS, M, RHO, evaporation, wickOf } from './physics.js';
  * Every exchange between two cells is worked out the same way from both sides and is at most a quarter of what the giving cell has: nothing is made, nothing is lost, nothing gets
  * negative, whatever the step. Without a sock the same tube carries the film over the skin, which soaks up next to nothing.
  */
+/** m: the thickest film whose surface tension is still followed exactly; the blur is set for it */
+const THICK = 3.2e-4;
 const VERT = 'void main(){ gl_Position = vec4(position.xy, 0., 1.); }', RETARD = [3.0, 1.15], SPOTS = 6;
 const n1 = (v) => { const s = String(v); return /[.e]/.test(s) ? s : s + '.'; };
 const target = (w, h, filter = LinearFilter) => { const t = new WebGLRenderTarget(w, h, { type: FloatType, format: RGBAFormat, minFilter: filter, magFilter: filter, depthBuffer: false }); t.texture.wrapS = RepeatWrapping; return t; };
@@ -19,23 +21,25 @@ const COMMON = /* glsl */`precision highp float; uniform ivec2 uN; ivec2 wrap(iv
 
 const STEP = /* glsl */`${COMMON}
   uniform sampler2D tState, tDrive, tCell, tSmooth; uniform float uDt, uHold, uRise, uK, uSuck, uDry, uInk, uMu, uGamma, uFirst; uniform vec4 uSpot[${SPOTS}]; uniform int uSpots;
-  struct Cell { vec4 s; vec4 m; float P; };                                      // m: width and length in m, share of uHold it can keep, how well its yarn conducts
+  struct Cell { vec4 s; vec4 m; float P, fine; };                                // m: width and length in m, how well its yarn conducts
   float soft(ivec2 c){ return texelFetch(tSmooth, wrap(c), 0).r*1e-6; }
-  Cell cell(ivec2 c){ ivec2 q = wrap(c); Cell k; k.s = texelFetch(tState, q, 0); k.m = texelFetch(tCell, q, 0); k.P = 0.;
+  Cell cell(ivec2 c){ ivec2 q = wrap(c); Cell k; k.s = texelFetch(tState, q, 0); k.m = texelFetch(tCell, q, 0); k.P = k.fine = 0.;
     #ifdef FILM
-      float h = soft(c); k.P = -uGamma*((soft(c + ivec2(1, 0)) + soft(c - ivec2(1, 0)) - 2.*h)/(k.m.x*k.m.x) + (soft(c + ivec2(0, 1)) + soft(c - ivec2(0, 1)) - 2.*h)/(k.m.y*k.m.y)) + ${n1(RHO * G)}*texelFetch(tDrive, q, 0).z*h;
+      float h = soft(c); k.fine = k.s.r*1e-6 - h; k.P = -uGamma*((soft(c + ivec2(1, 0)) + soft(c - ivec2(1, 0)) - 2.*h)/(k.m.x*k.m.x) + (soft(c + ivec2(0, 1)) + soft(c - ivec2(0, 1)) - 2.*h)/(k.m.y*k.m.y)) + ${n1(RHO * G)}*texelFetch(tDrive, q, 0).z*h;
     #endif
     return k; }
-  float cube(float x){ return x*x*x; }
+  float cube(float x){ return x*x*x; } float both(float a, float b){ return .5*a*b*(a + b); }      // no surface tension through a dry spot
   // what goes from A to B in one step, um m2. d: distance, l: length of the edge between them, up: how steeply it climbs from A to B
   vec4 through(Cell A, Cell B, float d, float l, float up, float ease){
-    float a = min(A.s.g/uHold, 1.), b = min(B.s.g/uHold, 1.), areaA = A.m.x*A.m.y, areaB = B.m.x*B.m.y, K = uK*1e6*ease*.5*(A.m.w + B.m.w);
+    float a = min(A.s.g/uHold, 1.), b = min(B.s.g/uHold, 1.), areaA = A.m.x*A.m.y, areaB = B.m.x*B.m.y, K = uK*1e6*ease*.5*(A.m.z + B.m.z);
     float draw = K*uRise*(a - b)/d*.5*(cube(a) + cube(b))*l*uDt; draw = clamp(draw, -.125*max(b - a, 0.)*uHold*areaB, .125*max(a - b, 0.)*uHold*areaA);
     float fall = -K*up*cube(up < 0. ? a : b)*l*uDt, w = clamp(draw + fall, -.24*B.s.g*areaB, .24*A.s.g*areaA);
     vec4 from = w > 0. ? A.s : B.s; float share = w/max(from.g, 1e-6); vec4 o = vec4(0., w, from.ba*vec2(${(1 / RETARD[0]).toFixed(4)}, ${(1 / RETARD[1]).toFixed(4)})*share);
     #ifdef FILM
-      float ha = A.s.r*1e-6, hb = B.s.r*1e-6, run = -${n1(RHO * G)}*up*cube(up < 0. ? ha : hb) - .5*(cube(ha) + cube(hb))*(B.P - A.P)/d;
-      o.r = clamp(run/(3.*uMu)*1e6*l*uDt, -.24*B.s.r*areaB, .24*A.s.r*areaA);
+      float ha = A.s.r*1e-6, hb = B.s.r*1e-6, all = up < 0. ? A.s.r*areaA : B.s.r*areaB, down = ${n1(RHO * G)}*abs(up)*cube(up < 0. ? ha : hb)/(3.*uMu)*1e6*l*uDt, x = down/max(.3*all, 1e-20);
+      down /= sqrt(sqrt(1. + x*x*x*x));                                             // never faster than .3 cells a step, and smoothly so: a hard stop makes ripples
+      float pull = -both(min(ha, THICK), min(hb, THICK))*(B.P - A.P)/d/(3.*uMu)*1e6*l*uDt + .04*(A.fine - B.fine)*1e6*min(areaA, areaB);      // the blurred film cannot see a ripple of one cell: level it
+      o.r = clamp((up < 0. ? down : -down) + pull, -(up > 0. ? .4 : .1)*B.s.r*areaB, (up < 0. ? .4 : .1)*A.s.r*areaA);
     #endif
     return o; }
   void main(){
@@ -47,7 +51,7 @@ const STEP = /* glsl */`${COMMON}
     // poured on
     vec2 q = (vec2(c) + .5)/vec2(uN); for (int i = 0; i < ${SPOTS}; i++) { if (i >= uSpots) break; vec4 b = uSpot[i]; vec2 e = q - b.xy; e.x -= floor(e.x + .5); e *= o.m.xy*vec2(uN); float r = dot(e, e)/(b.z*b.z); if (r < 6.) s.r += b.w*uDt*exp(-r); }
     // the film goes into the knit through its thickness, w = suck sqrt(t), until that is full; what is squeezed out comes back
-    float hold = uHold*o.m.z*min(dr.w, 1.), rate = uSuck*uSuck*uDt/(2.*max(s.g, 1.)), into = min(min(s.r, max(hold - s.g, 0.)), rate); if (s.g > hold) { s.r += s.g - hold; s.g = hold; } s.r -= into; s.g += into; s.ba += into*uInk;
+    float hold = uHold*min(dr.w, 1.), rate = uSuck*uSuck*uDt/(2.*max(s.g, 1.)), into = min(min(s.r, max(hold - s.g, 0.)), rate); if (s.g > hold) { float back = s.g - hold; s.r += back; s.g = hold; s.ba -= min(s.ba, vec2(back*uInk)); } s.r -= into; s.g += into; s.ba += into*uInk;
     float out_ = uDry*uDt; if (dr.w > 1.5) { s.g += min(rate, max(hold - s.g, 0.)); out_ = 0.; }      // under water: it drinks as fast as its thickness lets it
     #ifndef FILM
       out_ += uFirst*dr.z;                                                              // what the floor has just taken
@@ -60,12 +64,12 @@ export class Soak {
   constructor(renderer, { cols = 256, rows = 384, step = 1 / 240, reach = 0.42, film = false } = {}) {
     Object.assign(this, { renderer, cols, rows, step, longest: step, reach, film, clock: 0, spots: [], lapse: 1, ink: film ? 1 : 0 }); this.state = [target(cols, rows), target(cols, rows)]; this.drive = target(cols, rows, NearestFilter);
     const N = { value: new Vector2(cols, rows) }, pass = (uniforms, fragmentShader, defines = {}) => new FullScreenQuad(new ShaderMaterial({ depthTest: false, depthWrite: false, defines, vertexShader: VERT, fragmentShader, uniforms: { uN: N, ...uniforms } }));
-    this.uniforms = { tSoak: { value: this.state[0].texture }, uSoak: { value: new Vector4(1, 1, 0, 0) } };       // hold um, scatter left when wet, cols, rows: for the materials
-    this.main = pass({ tState: { value: null }, tDrive: { value: this.drive.texture }, tCell: { value: null }, tSmooth: { value: null }, uDt: { value: step }, uHold: { value: 1 }, uRise: { value: 1 }, uK: { value: 0 }, uSuck: { value: 0 }, uDry: { value: 0 }, uInk: { value: 1 }, uFirst: { value: 0 }, uMu: { value: INK.mu }, uGamma: { value: INK.gamma }, uSpot: { value: Array.from({ length: SPOTS }, () => new Vector4()) }, uSpots: { value: 0 } }, STEP, { COURSE: '.7', ...(film ? { FILM: 1 } : {}) });
-    // Surface tension acts at fourth order and would need steps of microseconds. The film it is read from is blurred just enough to stay stable: sigma^4 = 1.1 gamma M dt, about one cell,
+    this.uniforms = { tSoak: { value: this.state[0].texture }, uSoak: { value: new Vector4(1, 1, 0, 0) }, uInked: { value: this.ink }, tWhere: { value: null }, uGrid: { value: new Vector2(1, 1) } };       // hold um, scatter left when wet, cols, rows: for the materials
+    this.main = pass({ tState: { value: null }, tDrive: { value: this.drive.texture }, tCell: { value: null }, tSmooth: { value: null }, uDt: { value: step }, uHold: { value: 1 }, uRise: { value: 1 }, uK: { value: 0 }, uSuck: { value: 0 }, uDry: { value: 0 }, uInk: { value: 1 }, uFirst: { value: 0 }, uMu: { value: INK.mu }, uGamma: { value: INK.gamma }, uSpot: { value: Array.from({ length: SPOTS }, () => new Vector4()) }, uSpots: { value: 0 } }, STEP, { COURSE: '.7', THICK, ...(film ? { FILM: 1 } : {}) });
+    // Surface tension acts at fourth order and would need steps of microseconds. The film it is read from is blurred just enough to stay stable where it is: sigma^4 = 1.1 gamma M(h) dt, about one cell,
     // a tenth of the ridge it shapes (docs/DESIGN-liquid-2026-12-27.md, 1.3)
-    if (film) { this.smooth = [target(cols, rows, NearestFilter), target(cols, rows, NearestFilter)]; this.blur = pass({ tState: { value: null }, tCell: { value: null }, uAxis: { value: new Vector2(1, 0) }, uSigma: { value: 5e-4 } }, `${COMMON} uniform sampler2D tState, tCell; uniform vec2 uAxis; uniform float uSigma;
-      void main(){ ivec2 c = ivec2(gl_FragCoord.xy), a = ivec2(uAxis); vec2 m = texelFetch(tCell, c, 0).xy; float d = dot(m, uAxis), k = .5*d*d/(uSigma*uSigma), sum = 0., n = 0.; for (int i = -4; i <= 4; i++) { float w = exp(-k*float(i*i)); sum += w*texelFetch(tState, wrap(c + a*i), 0).r; n += w; } gl_FragColor = vec4(sum/n, 0., 0., 1.); }`); }
+    if (film) { this.smooth = [target(cols, rows, NearestFilter), target(cols, rows, NearestFilter)]; this.blur = pass({ tState: { value: null }, tCell: { value: null }, uAxis: { value: new Vector2(1, 0) }, tFilm: { value: null }, uSigma: { value: 5e-4 } }, `${COMMON} uniform sampler2D tState, tCell, tFilm; uniform vec2 uAxis; uniform float uSigma; float film(ivec2 c){ return texelFetch(tFilm, wrap(c), 0).r; }
+      void main(){ ivec2 c = ivec2(gl_FragCoord.xy), a = ivec2(uAxis); vec2 m = texelFetch(tCell, c, 0).xy; float d = dot(m, uAxis), h = max(film(c), max(max(film(c + ivec2(1, 0)), film(c - ivec2(1, 0))), max(film(c + ivec2(0, 1)), film(c - ivec2(0, 1))))), s = uSigma*pow(clamp(h*1e-6/THICK, .02, 1.), .75), k = .5*d*d/(s*s), sum = 0., n = 0.; for (int i = -4; i <= 4; i++) { float w = exp(-k*float(i*i)); sum += w*texelFetch(tState, wrap(c + a*i), 0).r; n += w; } gl_FragColor = vec4(sum/n, 0., 0., 1.); }`, { THICK }); }
     this.points = new ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: {}, vertexShader: bendGLSL + 'attribute vec2 aCell; attribute float aLoad; varying vec4 vAt; uniform vec2 uGrid; void main(){ vAt = vec4((modelMatrix*vec4(toBend(position, normal), 1.)).xyz, aLoad); gl_PointSize = 1.; gl_Position = vec4((aCell + .5)/uGrid*2. - 1., 0., 1.); }', fragmentShader: 'varying vec4 vAt; void main(){ gl_FragColor = vAt; }' });
     this.lay = pass({ tWhere: { value: null }, tCell: { value: null }, tPond: { value: null }, tWave: { value: null }, tFloor: { value: null }, uBelt: { value: 0 }, uWater: { value: new Vector4(1, 1, 0, 0) }, uGrid: { value: new Vector2() }, uSquash: { value: new Vector3(9, 0, 1) } }, `${COMMON} uniform sampler2D tWhere, tCell, tPond, tWave, tFloor; uniform vec2 uGrid; uniform vec3 uSquash; uniform vec4 uWater; uniform float uBelt;
       void main(){ vec2 n = vec2(uN), q = gl_FragCoord.xy/n, g = 1./uGrid, h = .5/n; vec2 m = texelFetch(tCell, ivec2(gl_FragCoord.xy), 0).xy*n; vec4 here = texture2D(tWhere, q);
@@ -82,14 +86,14 @@ export class Soak {
   wear(leg) {
     this.unwear(); this.leg = leg; const { head, side, outer } = leg, knit = !!leg.sock, name = leg.Sock.mesh || 'sockThin', q = head.meshes[name], C = q.cols, all = q.rows, v = (r) => q.knit[r * C * 2 + 1]; let r0 = 0; while (v(all - 1) - v(r0) > this.reach) r0++; const R = all - r0; this.grid = { C, R, r0, v0: v(r0), v1: v(all - 1) };
     // cells of the tube against vertices of the surface: the sock's own, or for skin the nearest ones
-    this.map = null; if (!knit) this.map = nearest(q.pos, r0 * C, all * C, outer.bind, outer.used);
-    const tube = new Float32Array(outer.n * 3), put = (i, c, r) => { const a = c / C * 2 * Math.PI; tube[i * 3] = Math.cos(a); tube[i * 3 + 1] = Math.sin(a); tube[i * 3 + 2] = (r - r0 + 0.5) / R; };
-    if (knit) { for (let r = 0; r < all; r++) for (let c = 0; c < C; c++) put(r * C + c, c, r); for (let i = all * C; i < outer.n; i++) put(i, 0, all - 1); } else blend(outer, q, C, all, r0, R, tube);
+    this.map = null; if (!knit) this.map = nearest(q.pos, r0 * C, all * C, outer);
+    const tube = new Float32Array(outer.n * 3), put = (i, c, r) => { const a = (c + 0.5) / C * 2 * Math.PI; tube[i * 3] = Math.cos(a); tube[i * 3 + 1] = Math.sin(a); tube[i * 3 + 2] = (r - r0 + 0.5) / R; };
+    if (knit) { for (let r = 0; r < all; r++) for (let c = 0; c < C; c++) put(r * C + c, c, r); for (let i = all * C; i < outer.n; i++) put(i, -0.5, all - 1); } else blend(outer, q, C, all, r0, R, tube);
     outer.geometry.setAttribute('aTube', new BufferAttribute(tube, 3));
     // ---- static: size of the cells, and an uneven yarn
     const P = q.pos, at = (c, r) => ((r + r0) * C + (c + C) % C) * 3, len = (a, b) => Math.hypot(P[a] - P[b], P[a + 1] - P[b + 1], P[a + 2] - P[b + 2]), hu = new Float32Array(C * R), hv = new Float32Array(C * R); for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) { const u = Math.max(0, r - 1), w = Math.min(R - 1, r + 1); hu[r * C + c] = len(at(c - 1, r), at(c + 1, r)) / 2 * C; hv[r * C + c] = len(at(c, u), at(c, w)) / (w - u) * R; }
     const cell = new Float32Array(this.cols * this.rows * 4), mix = (f, x, y) => { x -= 0.5; y = Math.min(R - 1, Math.max(0, y - 0.5)); const i = Math.floor(x), j = Math.min(R - 2, Math.floor(y)), s = x - i, t = y - j, g = (a, b) => f[b * C + (a + C) % C]; return (g(i, j) * (1 - s) + g(i + 1, j) * s) * (1 - t) + (g(i, j + 1) * (1 - s) + g(i + 1, j + 1) * s) * t; }, wales = Float32Array.from({ length: 256 }, (_, i) => hash(i, 3)), K = this.knit = KNITS[leg.foot];
-    for (let j = 0; j < this.rows; j++) for (let i = 0; i < this.cols; i++) { const k = (j * this.cols + i) * 4, x = (i + 0.5) / this.cols, y = (j + 0.5) / this.rows; cell[k] = Math.max(1.2e-4, mix(hu, x * C, y * R) / this.cols); cell[k + 1] = mix(hv, x * C, y * R) / this.rows; cell[k + 2] = 1 + 0.30 * (noise(x * 60, y * 90, 60) - 0.5); cell[k + 3] = knit ? 1 + 0.9 * (wales[Math.floor(x * 232) & 255] - 0.5) + 0.7 * (noise(x * 40, y * 25, 40) - 0.5) : 1; }
+    for (let j = 0; j < this.rows; j++) for (let i = 0; i < this.cols; i++) { const k = (j * this.cols + i) * 4, x = (i + 0.5) / this.cols, y = (j + 0.5) / this.rows; cell[k] = Math.max(1.2e-4, mix(hu, x * C, y * R) / this.cols); cell[k + 1] = mix(hv, x * C, y * R) / this.rows; cell[k + 2] = knit ? 1 + 0.9 * (wales[Math.floor(x * 232) & 255] - 0.5) + 0.7 * (noise(x * 40, y * 25, 40) - 0.5) : 1; }
     this.cell = new DataTexture(cell, this.cols, this.rows, RGBAFormat, FloatType); this.cell.wrapS = RepeatWrapping; this.cell.needsUpdate = true;
     // ---- moving: where each vertex of the tube is, and how hard it is pressed
     const g = this.geometry = new BufferGeometry(), aCell = new Float32Array(C * R * 2), n = C * R; for (let i = 0; i < n; i++) { aCell[i * 2] = i % C; aCell[i * 2 + 1] = i / C | 0; } this.load = new Float32Array(n);
@@ -98,7 +102,7 @@ export class Soak {
     g.setAttribute('aLoad', new BufferAttribute(this.load, 1)); this.where = target(C, R); Object.assign(this.points.uniforms, leg.U, { uShoe: { value: 0 }, uGrid: { value: new Vector2(C, R) } }); this.points.uniformsNeedUpdate = true; const o = this.dots = new Points(g, this.points); o.frustumCulled = false; o.matrixAutoUpdate = o.matrixWorldAutoUpdate = false; this.scene.add(o);
     // ---- numbers of this knit
     const u = this.main.material.uniforms, { K: k, D } = wickOf(K), t = leg.Sock.t || 1; this.pace(D, (v(all - 1) - v(r0)) / this.rows); u.uHold.value = K.hold * 1e6; u.uRise.value = K.rise; u.uK.value = k; u.uSuck.value = (knit ? K.hold / t * K.wick : 4e-6) * 1e6; u.uDry.value = 0; u.tCell.value = this.cell; if (this.blur) this.blur.material.uniforms.tCell.value = this.cell;
-    const l = this.lay.material.uniforms; l.tWhere.value = this.where.texture; l.tCell.value = this.cell; l.uGrid.value.set(C, R); const L = PACK * (leg.Sock.t || 0); l.uSquash.value.set(knit ? K.pores / K.hold : 9, knit ? L / K.hold : 0, KNIT * 1e6 * Math.max(L, 1e-6)); this.lay.material.defines.SIDE = side > 0 ? '1.' : '-1.'; this.lay.material.needsUpdate = true;
+    const l = this.lay.material.uniforms; l.tWhere.value = this.uniforms.tWhere.value = this.where.texture; this.uniforms.uGrid.value.set(1 / C, 1 / R); l.tCell.value = this.cell; l.uGrid.value.set(C, R); const L = PACK * (leg.Sock.t || 0); l.uSquash.value.set(knit ? K.pores / K.hold : 9, knit ? L / K.hold : 0, KNIT * 1e6 * Math.max(L, 1e-6)); this.lay.material.defines.SIDE = side > 0 ? '1.' : '-1.'; this.lay.material.needsUpdate = true;
     this.uniforms.uSoak.value.set(K.hold * 1e6, knit ? (leg.Sock.veil ? 0.38 : 0.20) : 1, this.cols, this.rows); this.clear(); return this;
   }
   /** stands in this water: fx/water.js */
@@ -117,7 +121,7 @@ export class Soak {
   /** the pose, once a frame; then as many steps as fit into dt */
   update(dt) {
     const { renderer: r, leg, state, main, lay, drive, where, step, copy, map } = this; if (!leg) { if (this.fixed) this.run(dt); return; } const was = r.getRenderTarget(), ac = r.autoClear, u = main.material.uniforms, root = leg.root; root.updateWorldMatrix(true, false); this.dots.matrixWorld.copy(root.matrixWorld);
-    if (copy) { const { p, s } = leg.outer; for (let i = 0; i < map.length; i++) { const j = map[i]; copy.p[i * 3] = p[j * 3]; copy.p[i * 3 + 1] = p[j * 3 + 1]; copy.p[i * 3 + 2] = p[j * 3 + 2]; copy.s[i] = s[j]; } this.geometry.attributes.position.needsUpdate = this.geometry.attributes.aS.needsUpdate = true; }
+    if (copy) { const { p, s, bind } = leg.outer, { j, w, rest } = map, q = copy.p; for (let i = 0; i < copy.s.length; i++) { let x = 0, y = 0, z = 0, t = 0; for (let k = i * 4; k < i * 4 + 4; k++) { const a = j[k] * 3, f = w[k]; x += f * (p[a] - bind[a]); y += f * (p[a + 1] - bind[a + 1]); z += f * (p[a + 2] - bind[a + 2]); t += f * s[j[k]]; } q[i * 3] = rest[i * 3] + x; q[i * 3 + 1] = rest[i * 3 + 1] + y; q[i * 3 + 2] = rest[i * 3 + 2] + z; copy.s[i] = t; } this.geometry.attributes.position.needsUpdate = this.geometry.attributes.aS.needsUpdate = true; }
     r.autoClear = false; r.setRenderTarget(where); r.render(this.scene, this.cam); r.setRenderTarget(drive); lay.render(r);
     u.uDry.value = this.dry * this.lapse; u.uInk.value = this.ink; u.uSpots.value = this.spots.length; this.spots.forEach((s, i) => u.uSpot.value[i].copy(s)); this.spots.length = 0;
     this.clock = Math.min(this.clock + dt, 1 / 20); let first = 1; while (this.clock >= step) { this.clock -= step; u.uFirst.value = first; first = 0; this.advance(); }
@@ -127,7 +131,7 @@ export class Soak {
   run(seconds) { const { renderer: r, state } = this, was = r.getRenderTarget(), ac = r.autoClear; r.autoClear = false; this.main.material.uniforms.uDry.value = this.dry * this.lapse; for (let n = Math.round(seconds / this.step); n > 0; n--) this.advance(); this.uniforms.tSoak.value = state[0].texture; r.setRenderTarget(was); r.autoClear = ac; }
   advance() {
     const { renderer: r, state, main, blur, smooth, step } = this, u = main.material.uniforms;
-    if (blur) { const b = blur.material.uniforms, h = 3.2e-4, mob = h ** 3 / (3 * INK.mu); b.uSigma.value = (1.1 * INK.gamma * mob * step) ** 0.25; b.tState.value = state[0].texture; b.uAxis.value.set(1, 0); r.setRenderTarget(smooth[0]); blur.render(r); b.tState.value = smooth[0].texture; b.uAxis.value.set(0, 1); r.setRenderTarget(smooth[1]); blur.render(r); u.tSmooth.value = smooth[1].texture; }
+    if (blur) { const b = blur.material.uniforms, mob = THICK ** 3 / (3 * INK.mu); b.uSigma.value = (1.1 * INK.gamma * mob * step) ** 0.25; b.tState.value = b.tFilm.value = state[0].texture; b.uAxis.value.set(1, 0); r.setRenderTarget(smooth[0]); blur.render(r); b.tState.value = smooth[0].texture; b.uAxis.value.set(0, 1); r.setRenderTarget(smooth[1]); blur.render(r); u.tSmooth.value = smooth[1].texture; }
     u.tState.value = state[0].texture; r.setRenderTarget(state[1]); main.render(r); state.reverse();
   }
   /** short enough that the limit in through() never bites: then the front is right, not just stable */
@@ -147,10 +151,11 @@ const hash = (i, j) => { let a = Math.imul(i + 1, 374761393) + Math.imul(j + 1, 
 /** value noise, periodic in x */
 const noise = (x, y, nx) => { const i = Math.floor(x), j = Math.floor(y), s = (t) => t * t * (3 - 2 * t), a = s(x - i), b = s(y - j), h = (p, q) => hash(((p % nx) + nx) % nx, q); return (h(i, j) * (1 - a) + h(i + 1, j) * a) * (1 - b) + (h(i, j + 1) * (1 - a) + h(i + 1, j + 1) * a) * b; };
 function buckets(P, use, cell) { const g = new Map(), key = (x, y, z) => (Math.floor(x / cell) + 512) * 1048576 + (Math.floor(y / cell) + 512) * 1024 + Math.floor(z / cell) + 512; for (let i = 0; i < P.length / 3; i++) if (use(i)) { const k = key(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]); g.has(k) ? g.get(k).push(i) : g.set(k, [i]); } return (x, y, z, n) => { const out = []; for (let r = 1; r < 6 && out.length < n; r++) { out.length = 0; for (let a = -r; a <= r; a++) for (let b = -r; b <= r; b++) for (let c = -r; c <= r; c++) for (const j of g.get(key(x + a * cell, y + b * cell, z + c * cell)) || []) out.push([(P[j * 3] - x) ** 2 + (P[j * 3 + 1] - y) ** 2 + (P[j * 3 + 2] - z) ** 2, j]); } return out.sort((p, q) => p[0] - q[0]).slice(0, n); }; }
-/** for points from..to of Q the nearest used vertex of P */
-function nearest(Q, from, to, P, used) { const near = buckets(P, (i) => used[i], 0.004), o = new Uint32Array(to - from); for (let i = from; i < to; i++) o[i - from] = near(Q[i * 3], Q[i * 3 + 1], Q[i * 3 + 2], 1)[0]?.[1] ?? 0; return o; }
+/** points from..to of Q ride on the skin: each moves like the four used vertices nearest to it */
+function nearest(Q, from, to, { bind, used }) { const near = buckets(bind, (i) => used[i], 0.004), n = to - from, j = new Uint32Array(n * 4), w = new Float32Array(n * 4); for (let i = 0; i < n; i++) { const a = (i + from) * 3, l = near(Q[a], Q[a + 1], Q[a + 2], 4), sum = l.reduce((t, [d]) => t + 1 / (d + 1e-7), 0); l.forEach(([d, v], k) => { j[i * 4 + k] = v; w[i * 4 + k] = 1 / (d + 1e-7) / sum; }); } return { j, w, rest: Q.slice(from * 3, to * 3) }; }
 /** tube coordinates for skin: from the four nearest points of the tube, weighted by distance */
-function blend(outer, q, C, all, r0, R, tube) { const near = buckets(q.pos, (i) => i < all * C && i >= r0 * C, 0.004), B = outer.bind; for (let i = 0; i < outer.n; i++) { if (!outer.used[i]) continue; const l = near(B[i * 3], B[i * 3 + 1], B[i * 3 + 2], 4); let w = 0, x = 0, y = 0, t = 0; for (const [d, j] of l) { const k = 1 / (d + 1e-8), a = (j % C) / C * 2 * Math.PI; w += k; x += k * Math.cos(a); y += k * Math.sin(a); t += k * ((j / C | 0) - r0 + 0.5) / R; } if (w) { const n = Math.hypot(x, y) || 1; tube[i * 3] = x / n; tube[i * 3 + 1] = y / n; tube[i * 3 + 2] = t / w; } } }
+function blend(outer, q, C, all, r0, R, tube) { const near = buckets(q.pos, (i) => i < all * C && i >= r0 * C, 0.004), B = outer.bind; for (let i = 0; i < outer.n; i++) { if (!outer.used[i]) continue; const l = near(B[i * 3], B[i * 3 + 1], B[i * 3 + 2], 4); let w = 0, x = 0, y = 0, t = 0; for (const [d, j] of l) { const k = 1 / (d + 1e-8), a = (j % C + 0.5) / C * 2 * Math.PI; w += k; x += k * Math.cos(a); y += k * Math.sin(a); t += k * ((j / C | 0) - r0 + 0.5) / R; } if (w) { const n = Math.hypot(x, y) || 1; tube[i * 3] = x / n; tube[i * 3 + 1] = y / n; tube[i * 3 + 2] = t / w; } } }
 /** a fragment looks its liquid up with soakAt(); needs the attribute aTube */
-export const soakGLSL = /* glsl */`uniform sampler2D tSoak; uniform vec4 uSoak; varying vec3 vTube;
-  vec4 soakAt(vec2 o){ vec2 q = vec2(atan(vTube.y, vTube.x)/6.2831853, vTube.z) + o/uSoak.zw; return vTube.z < .004 ? vec4(0.) : textureLod(tSoak, q, 0.); }`;
+export const soakGLSL = /* glsl */`uniform sampler2D tSoak; uniform vec4 uSoak; varying vec3 vTube; uniform sampler2D tWhere; uniform vec2 uGrid;
+  vec2 tubeAt(){ return vec2(atan(vTube.y, vTube.x)/6.2831853, vTube.z); }
+  vec4 soakAt(vec2 o){ vec2 q = tubeAt() + o/uSoak.zw; return vTube.z < .004 ? vec4(0.) : textureLod(tSoak, q, 0.); }`;
