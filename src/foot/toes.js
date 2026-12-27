@@ -4,7 +4,7 @@ import { ss } from './layer.js';
  *
  * A pose is applied to the bind shape before the four big bones, by turning each vertex about the hinges in front of it, from the tip back.
  * The angle, not the position, is blended across a hinge, so a bent toe keeps its girth where linear skinning would pinch it. At rest nothing
- * runs and the bind arrays are used as they are: a foot that does not move its toes is bit for bit the baked one.
+ * runs and the bind arrays are used as they are: an idle foot keeps its fitted pad contours.
  *   flex    [toe][ball, middle, distal] rad, + = curl
  *   fan     [toe] rad about the vertical at the ball, + = toward the little toe
  * Which toe a vertex follows is baked (tools/toes.py). Hinge positions are proportions, not measurements.

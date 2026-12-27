@@ -137,7 +137,11 @@ export class Layer {
           if (lobes) for (const l of lobes) { if (l.a === 0) continue; const q = ((X - l.x) ** 2 + (Y - l.y) ** 2 + (Z - l.z) ** 2) / l.r2; if (q < 6) lift += l.a * Math.exp(-q); }
           const edge = c / 0.0035, lim = lift - o.clear - o.dent * Math.exp(-edge * edge), pen = d - lim; if (F) { F[i * 2] = -pen; F[i * 2 + 1] = c; }
           if (pen > 0) {
-            const inside = 1 - ss(-0.002, 0.024, c), m = pen * inside * (fixed ? 1 - fixed[i] : 1); X -= g[0] * m; Y -= g[1] * m; Z -= g[2] * m;
+            // A hard projection collapses neighbouring points of a curled pad
+            // onto the same plane. Retain depth order within 50 µm of the
+            // clearance allowance (at least 300 µm), keeping pressure intact.
+            const give = 0.00005 * ss(mz, mz + 0.025, Z) / (0.001 + pen);
+            const inside = 1 - ss(-0.002, 0.024, c), m = pen * (1 - give) * inside * (fixed ? 1 - fixed[i] : 1); X -= g[0] * m; Y -= g[1] * m; Z -= g[2] * m;
             // pressure = stiffness x overlap (taken before the upper gives way); the insole is left out, it only stops the heel at zero
             const f = o.force; if (f && Z < f.z && g[1] > -0.6) { const q = (pen + lift) * inside * this.area[i], ry = Y - f.y, rz = Z - f.z; f.moment -= (ry * g[2] - rz * g[1]) * q; f.grip += Math.hypot(ry, rz) * q; }
             pr = pen * inside; if (m > maxPen && g[1] > -0.5) { maxPen = m; this.maxAt = [X, Y, Z]; }
