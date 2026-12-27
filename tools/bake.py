@@ -2,7 +2,8 @@
 usage: python bake.py <workdir with body2.npz body3.npz> <out dir>
 Space: metres, Y up, Z toward the toes, X lateral (LEFT foot; the right one is mirrored at runtime).
 """
-import sys, json, os
+import sys, os
+import pack
 from anatomy import shape34, dimensions
 import numpy as np
 from scipy.spatial import cKDTree
@@ -10,7 +11,7 @@ from scipy.ndimage import gaussian_filter, map_coordinates, gaussian_filter1d
 from skimage.measure import marching_cubes, find_contours
 
 W, OUT = sys.argv[1:3]
-WORKERS = 18 // max(1, min(4, len([k for k in os.environ.get('ONLY', 'a,b,c,d').split(',') if k])))
+WORKERS = 18      # shared out between the parts below
 sstep = lambda a, b, x: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (b - a), 0, 1))
 norm = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
 
@@ -468,12 +469,16 @@ shoes = dict(          # EU 34. Heel, welt, strap and throat proportions follow 
 jobs = dict(sockThick=('sock', ('thick', .011, .285, .045, 1.2)), sockThin=('sock', ('thin', .010, .535, .030, .7)), **{k: ('shoe', a) for k, a in shoes.items()})
 def run(k):
     t, a = jobs[k]; return bake_sock(*a) if t == 'sock' else bake_shoe(k, **a)
-import multiprocessing as mp
-import pickle                                          # ONLY=maryjane,loafer re-bakes just those parts, the rest comes from the last run
-only = [k for k in os.environ.get('ONLY', '').split(',') if k] or list(jobs)
-with mp.get_context('fork').Pool(4) as pool:
-    for k, r in zip(only, pool.map(run, only, chunksize=1)): pickle.dump(r, open(f'{W}/{k}.pkl', 'wb'))
-res = {k: pickle.load(open(f'{W}/{k}.pkl', 'rb')) for k in jobs}
+import multiprocessing as mp, scipy, skimage
+# A part is reused while everything it is made from is the same: the body, the geometry code above `write`, its own numbers and the libraries.
+read = lambda p: open(p, 'rb').read(); here = os.path.dirname(os.path.abspath(__file__))
+made_from = pack.digest(read(__file__).split(b'- write\n')[0], read(f'{here}/anatomy.py'), read(f'{W}/body2.npz'), read(f'{W}/body3.npz'), np.__version__, scipy.__version__, skimage.__version__)
+key = {k: pack.digest(made_from, k, repr(j)) for k, j in jobs.items()}; res = {k: pack.recall(f'{W}/{k}.pkl', key[k]) for k in jobs}
+todo = [k for k in jobs if res[k] is None]; print('reused', [k for k in jobs if k not in todo], 'baking', todo)
+if todo:
+    WORKERS = 18 // len(todo)
+    with mp.get_context('fork').Pool(len(todo)) as pool:
+        for k, r in zip(todo, pool.imap(run, todo)): pack.remember(f'{W}/{k}.pkl', key[k], r); res[k] = r
 put_mesh('sockThick', res['sockThick']); put_mesh('sockThin', res['sockThin'])
 head['shoes'] = {}
 for k, a in shoes.items():
@@ -481,9 +486,8 @@ for k, a in shoes.items():
     for n, m in parts.items(): put_mesh(f'{k}.{n}', m)
     info['sdf']['data'] = put(S, '<f4'); info['parts'] = list(parts); head['shoes'][k] = info
 head.update(len=float(LEN), ankle=ANKLE.tolist(), knee=KNEE.tolist(), mtp=MTP.tolist(), toeOut=float(ROT[0]))
-open(f'{OUT}/shoefit.bin', 'wb').write(blob); json.dump(head, open(f'{OUT}/shoefit.json', 'w'))
 print('bytes', len(blob))
-import toes; toes.add(OUT)      # toe weights, hinges and skin thickness, appended behind the shapes
+import toes; pack.publish(OUT, *toes.add(head, blob))      # toe weights, hinges and skin thickness, appended behind the shapes
 if len(sys.argv) > 3:      # debug npz for preview renders
     for n, e in head['meshes'].items():
         g = lambda k, t, c: np.frombuffer(blob, t, e[k][1], e[k][0]).reshape(-1, c)

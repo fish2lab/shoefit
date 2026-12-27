@@ -10,7 +10,8 @@ import { PERIOD, STANCE } from '../src/foot/gait.js';
 
 const root = new URL('../', import.meta.url), read = (path) => readFileSync(new URL(path, root));
 const hash = (...buffers) => buffers.reduce((h, b) => h.update(b), createHash('sha256')).digest('hex');
-const header = read('public/assets/shoefit.json'), data = read('public/assets/shoefit.bin');
+const header = read('public/assets/shoefit.json'), { bin } = JSON.parse(header), data = read('public/assets/' + bin.file);
+if (hash(data) !== bin.sha256) throw Error(bin.file + ' does not match its header');
 const head = decodeAssets(JSON.parse(header), data.buffer.slice(data.byteOffset, data.byteOffset + data.length));
 const src = readdirSync(new URL('src/', root), { recursive: true }).filter((p) => p.endsWith('.js')).sort();
 const seed = 7, samples = 84, start = 0.25, warm = 50, dt = PERIOD / samples;

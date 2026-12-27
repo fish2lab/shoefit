@@ -1,8 +1,9 @@
 """Toe rig and skin thickness, baked on top of the finished foot. Nothing here moves a vertex: every array is added to the blob.
 usage: called by bake.py, or `python tools/toes.py public/assets` to redo only this part of an existing bake.
 """
-import json, sys
+import sys
 import numpy as np
+import pack
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import dijkstra
 from scipy.spatial import cKDTree
@@ -70,19 +71,17 @@ def rig(meshes):
     return joints, arrays
 
 
-def add(out):
-    head = json.load(open(f'{out}/shoefit.json')); blob = bytearray(open(f'{out}/shoefit.bin', 'rb').read())
+def add(head, blob):
     cut = head.get('core', len(blob)); blob = blob[:cut]; head['core'] = cut          # everything before `core` is the shape bake and stays as it is
     get = lambda m, k, t, c: np.frombuffer(blob, t, head['meshes'][m][k][1], head['meshes'][m][k][0]).reshape(-1, c).copy()
     M = {m: (get(m, 'pos', '<f4', 3).astype(float), get(m, 'idx', '<u4', 3), get(m, 'nrm', '<f4', 3).astype(float)) for m in ('skin', 'sockThin', 'sockThick')}
     joints, arrays = rig(M); head['toes'] = joints
     for m, d in arrays.items():
         for k, a in d.items(): head['meshes'][m][k] = [len(blob), int(a.size), a.dtype.str]; blob.extend(a.tobytes())
-    open(f'{out}/shoefit.bin', 'wb').write(blob); json.dump(head, open(f'{out}/shoefit.json', 'w'))
     for j in joints: print(np.round(j['tip'], 1), [np.round(q, 1).tolist() for q in j['joints']])
     t = arrays['skin']['thick'] * 1000; p = M['skin'][0] * 1000
     for name, s in dict(toes=(p[:, 2] > 185) & (p[:, 1] < 30), heel=(p[:, 2] < 40) & (p[:, 1] < 40), arch=(abs(p[:, 2] - 95) < 15) & (p[:, 1] < 50), ankle=(p[:, 1] > 60) & (p[:, 1] < 80)).items(): print(name, 'thickness mm', np.percentile(t[s], [5, 50, 95]).round(1))
-    print('added', len(blob) - cut, 'bytes after', cut)
+    print('added', len(blob) - cut, 'bytes after', cut); return head, blob
 
 
-if __name__ == '__main__': add(sys.argv[1])
+if __name__ == '__main__': pack.publish(sys.argv[1], *add(*pack.load(sys.argv[1])))

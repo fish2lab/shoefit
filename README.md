@@ -182,7 +182,7 @@ node tools/measure.mjs --frames 21 --toes rest,curl,lift   # 不开浏览器：�
 (echo "globalThis.ARGS={out:'/abs/new',root:'$PWD'}"; cat tools/lib.js tools/record.js) | ego-browser nodejs && tools/encode.sh /abs/new fit wet   # 加 only:'new' 录制后，编码参数改为 scenes
 ```
 
-重新烘焙需要 bpy、NumPy、SciPy、scikit-image：
+重新烘焙需要 bpy、NumPy、SciPy、scikit-image。工作目录里的部件缓存带输入摘要（身体网格、造型代码、该部件参数、库版本），只重烘变了的部件；`shoefit.json` 按内容摘要指名 `shoefit-*.bin`，两者一起提交：
 
 ```sh
 python tools/bake_gait.py Neutral_FW.glb src/foot/gait_data.js
