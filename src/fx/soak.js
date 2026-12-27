@@ -74,8 +74,8 @@ export const FLUIDS = {
     name: '半透粘液', mu: 0.34, gamma: 0.052, yield: 0.42, shear: 2.0, pin: 0.58, wick: 0.05, ink: 0, dry: 0.04, stringy: 1.0,
     rate: 0.34, radius: 0.0062,
     absorbA: [0, 0, 0], absorbB: [0, 0, 0],
-    filmTint: [0.97, 0.955, 0.935], filmOpt: [0.52, 2.95, 3.25, 0.92],
-    gelColor: [0.97, 0.955, 0.935], gelOpacity: 0.72,
+    filmTint: [0.985, 0.968, 0.925], filmOpt: [0.52, 3.05, 3.45, 0.92],
+    gelColor: [0.985, 0.968, 0.925], gelOpacity: 0.74,
   },
 };
 const target = (w, h, filter = LinearFilter, type = FloatType) => { const t = new WebGLRenderTarget(w, h, { type, format: RGBAFormat, minFilter: filter, magFilter: filter, depthBuffer: false }); t.texture.wrapS = RepeatWrapping; return t; };

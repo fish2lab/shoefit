@@ -7,12 +7,12 @@ import { GEL_STYLES } from '../fx/gel.js';
 import { evalAnchor } from '../fx/strings.js';
 
 export const TOOLS = {
-  orbit:  { name: '浏览', hint: '拖拽旋转 · 双击对焦 · 点搭扣开关' },
-  fluid:  { name: '涂液', hint: '按住拖动在腿/脚/鞋上涂抹流体与拉丝' },
-  splat:  { name: '水枪液柱', hint: '点击发射一束约 2mL 小液柱（一次一射），命中后润湿并形成流挂与微溅' },
-  tickle: { name: '挠痒/拉丝', hint: '轻划脚趾触发卷趾反射，或拖拽拉出粘丝；海绵场景可直接按压' },
+  orbit:  { name: '浏览', hint: '拖拽360°旋转 · 双击鞋子/脚对焦 · 点搭扣开关' },
+  fluid:  { name: '涂液', hint: '按住拖动在腿/脚/鞋面涂抹，或对准鞋口往鞋里注液' },
+  splat:  { name: '水枪液柱', hint: '点击发射 ~2mL 液柱：命中鞋面流挂拉丝，对准鞋口往鞋里灌注积液' },
+  tickle: { name: '挠痒/拉丝', hint: '轻划脚趾触发卷趾反射，或在脚/鞋上拖拽拉出粘丝' },
   tear:   { name: '撕丝袜', hint: '在薄丝袜上点击或划开自然破洞与抽丝' },
-  dryer:  { name: '热风', hint: '按住吹干瓷砖湿痕与腿上液膜，并吹动松开鞋带' },
+  dryer:  { name: '热风', hint: '按住吹干湿痕、吹散鞋内雾气与积液' },
 };
 
 const FLOOR_PLANE = new Plane(new Vector3(0, 1, 0), 0);
@@ -106,7 +106,7 @@ class DryerWind {
  * memory-foam finger pokes, procedural footstep audio triggers, and automatic viscous stringing.
  */
 export class TactileLab {
-  constructor({ stage, rig, S, set, getAct, gel, strings, audio }) {
+  constructor({ stage, rig, S, set, getAct, gel, strings, takenOff = null, audio }) {
     this.stage = stage;
     this.rig = rig;
     this.S = S;
@@ -114,6 +114,7 @@ export class TactileLab {
     this.getAct = getAct;
     this.gel = gel;
     this.strings = strings;
+    this.takenOff = takenOff;
     this.audio = audio;
 
     this.ray = new Raycaster();
@@ -155,7 +156,7 @@ export class TactileLab {
     for (const l of act?.legs || []) l?.outer?.whole();
   }
 
-  /** Raycast against active legs, shoes, buckles, and floor plane. */
+  /** Raycast against active legs, worn shoes (including interior lining!), standalone solid TakenOffShoes, buckles, and floor plane. */
   pick(e) {
     this._ndc(e);
     const act = this.getAct();
@@ -178,20 +179,41 @@ export class TactileLab {
         meshes.push(outerMesh);
         meta.set(outerMesh, { kind: 'leg', leg, layer: leg.outer });
       }
-      for (const k of ['upper', 'sole', 'heel', 'strap', 'trim', 'saddle']) {
+      for (const k of ['upper', 'lining', 'sole', 'heel', 'strap', 'trim', 'saddle']) {
         const m = leg.parts?.[k];
         if (m?.isMesh) {
           if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
           meshes.push(m);
-          meta.set(m, { kind: 'part', leg, part: k, mesh: m });
+          meta.set(m, { kind: 'part', leg, part: k, mesh: m, isInside: k === 'lining' });
         }
       }
+    }
+
+    // Standalone / taken-off solid shoes (full upper, interior lining, insole pool mouth, strap, buckle, sole, heel!)
+    for (const item of this.takenOff?.pickables() || []) {
+      if (!item.mesh.geometry.boundingSphere) item.mesh.geometry.computeBoundingSphere();
+      meshes.push(item.mesh);
+      meta.set(item.mesh, {
+        kind: item.isBuckle ? 'shoeBuckle' : 'shoeObj',
+        shoeIdx: item.shoeIdx,
+        pair: item.pair,
+        part: item.part,
+        isInside: item.isInside,
+        mesh: item.mesh,
+      });
     }
 
     const hits = meshes.length ? this.ray.intersectObjects(meshes, false) : [];
     if (hits.length) {
       const h = hits[0], info = meta.get(h.object);
-      const res = { ...info, point: h.point.clone(), normal: h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize() : new Vector3(0, 1, 0), face: h.face, bary: h.barycoord };
+      const nrm = h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize() : new Vector3(0, 1, 0);
+      let flipNormal = false;
+      // Ensure DoubleSide interior surfaces (lining, insole pool, crystal inner wall) orient outward toward incoming ray
+      if (nrm.dot(this.ray.ray.direction) > 0) {
+        nrm.negate();
+        flipNormal = true;
+      }
+      const res = { ...info, point: h.point.clone(), normal: nrm, face: h.face, bary: h.barycoord };
       if (info.kind === 'leg' && h.face && h.barycoord) {
         const g = h.object.geometry, f = h.face, bc = h.barycoord;
         res.anchor = { type: 'leg', leg: info.leg, layer: info.layer, idx: [f.a, f.b, f.c], bary: [bc.x, bc.y, bc.z] };
@@ -211,7 +233,11 @@ export class TactileLab {
         }
       } else if (info.kind === 'part' && h.face && h.barycoord) {
         const f = h.face, bc = h.barycoord;
-        res.anchor = { type: 'part', leg: info.leg, mesh: info.mesh, idx: [f.a, f.b, f.c], bary: [bc.x, bc.y, bc.z] };
+        res.anchor = { type: 'part', leg: info.leg, mesh: info.mesh, idx: [f.a, f.b, f.c], bary: [bc.x, bc.y, bc.z], flipNormal };
+      } else if ((info.kind === 'shoeObj' || info.kind === 'shoeBuckle') && h.face && h.barycoord) {
+        const f = h.face, bc = h.barycoord;
+        res.anchor = { type: 'mesh', mesh: info.mesh, idx: [f.a, f.b, f.c], bary: [bc.x, bc.y, bc.z], flipNormal };
+        res.shoeHit = { shoeIdx: info.shoeIdx, pair: info.pair, part: info.part, isInside: info.isInside };
       }
       return res;
     }
@@ -227,7 +253,10 @@ export class TactileLab {
     if (this.S.tool !== 'orbit') return;
     const hit = this.pick(e);
     if (hit && hit.kind !== 'floor') {
-      this.rig.focusOn(hit.point, 0.42);
+      const targetPt = hit.kind === 'shoeObj' || hit.kind === 'shoeBuckle'
+        ? this.takenOff.shoeCenter(hit.shoeIdx, _v.clone())
+        : hit.point;
+      this.rig.focusOn(targetPt, hit.kind === 'shoeObj' ? 0.34 : 0.42);
       this.stage.still.wake();
     }
   }
@@ -236,14 +265,17 @@ export class TactileLab {
     if (e.button !== 0 || this.downId !== null) return;
     const tool = this.S.tool || 'orbit';
 
-    // In ink scene with orbit/fluid tool, let ink.js handle brush painting on the leg directly
-    if (this.S.scene === 'ink' && (tool === 'orbit' || tool === 'fluid')) return;
+    // In ink scene with orbit/fluid tool, let ink.js handle brush painting on the leg directly (unless clicking a solid resting shoe!)
+    if (this.S.scene === 'ink' && (tool === 'orbit' || tool === 'fluid')) {
+      const preHit = this.pick(e);
+      if (preHit?.kind !== 'shoeObj' && preHit?.kind !== 'shoeBuckle') return;
+    }
 
     // Alt-click in orbit mode smoothly focuses camera; clicking buckle toggles strap!
     if (tool === 'orbit') {
       if (e.altKey) {
         const hit = this.pick(e);
-        if (hit) { this.rig.focusOn(hit.point, 0.45); e.stopImmediatePropagation(); }
+        if (hit) { this.rig.focusOn(hit.point, hit.kind === 'shoeObj' ? 0.34 : 0.45); e.stopImmediatePropagation(); }
         return;
       }
       // Shift-drag in foam scene pokes the memory foam / sand / ice!
@@ -259,9 +291,9 @@ export class TactileLab {
           return;
         }
       }
-      // Check direct click on shoe buckle to clasp/unclasp!
+      // Check direct click on shoe buckle (worn OR standalone TakenOffShoes) to clasp/unclasp!
       const hit = this.pick(e);
-      if (hit?.kind === 'buckle') {
+      if (hit?.kind === 'buckle' || hit?.kind === 'shoeBuckle') {
         this.set({ open: !this.S.open });
         this.audio.buckle(!this.S.open);
         e.stopImmediatePropagation();
@@ -358,14 +390,15 @@ export class TactileLab {
       .addScaledVector(toTarget, -standOff)
       .addScaledVector(right, 0.11)
       .addScaledVector(up, -0.045);
-    const style = this.S.gel || 'jelly';
-    const st = GEL_STYLES[style] || GEL_STYLES.jelly;
+    const style = this.S.gel || 'cream';
+    const st = GEL_STYLES[style] || GEL_STYLES.cream;
     const act = this.getAct();
     if (act?.soak && this.S.scene === 'ink' && st.soakId) act.soak.setMedium(st.soakId);
     this.gel.squirt(origin, hit.point, style, {
       anchor: hit.anchor,
       hitUv: hit.tube,
       normal: hit.normal,
+      shoeHit: hit.shoeHit || null,
       speed: 2.25,
       volumeMl: 2.0,
       onHit: () => this.audio.splat(0.70),
@@ -373,30 +406,30 @@ export class TactileLab {
   }
 
   _dabFluid(hit) {
-    const medId = this.S.medium || 'honey';
-    const med = FLUIDS[medId] || FLUIDS.honey;
+    const medId = this.S.medium || 'cream';
+    const med = FLUIDS[medId] || FLUIDS.cream;
     const act = this.getAct();
     if (act?.soak && hit.kind === 'leg' && hit.tube && act.soak.leg === hit.leg) {
       act.soak.setMedium(medId);
       act.soak.splat(hit.tube.u, hit.tube.v, med.radius * 1.4, 0.045);
     }
     if (hit.anchor) {
-      const styleId = medId in GEL_STYLES ? medId : (medId === 'water' || medId === 'oil' ? 'clear' : 'jelly');
+      const styleId = medId in GEL_STYLES ? medId : (medId === 'water' || medId === 'oil' ? 'clear' : 'cream');
       const bl = this.gel.attach(hit.anchor, styleId, {
         radius: 0.008 + Math.random() * 0.005,
         impact: 0.65,
-        satellites: med.stringy > 0.5 ? 2 : 0,
         soak: act?.soak,
         strings: this.strings,
+        takenOff: this.takenOff,
+        shoeHit: hit.shoeHit || null,
         hitUv: hit.tube,
       });
       if (bl && med.stringy > 0.3 && this.gel.blobs.length >= 2) {
-        // Connect to previous recent fluid dab if close enough (creates rich honey/jelly coat webbing!)
         const prev = this.gel.blobs[this.gel.blobs.length - 2];
-        if (prev?.anchor && prev.attached && prev.pos.distanceTo(hit.point) < 0.085) {
+        if (prev?.anchor && prev.attached && !prev.isPuddle && prev.pos.distanceTo(hit.point) < 0.085) {
           this.strings.spawn(prev.anchor, hit.anchor, {
             color: med.gelColor, opacity: Math.max(0.7, med.gelOpacity),
-            radius: 0.0014, maxLen: 0.12, sag: 0.012,
+            radius: 0.0014, maxLen: 0.12, sag: 0.014,
           });
         }
       }
@@ -421,33 +454,35 @@ export class TactileLab {
       act.foam.poke.set(hit.point.x, hit.point.z, 0.026, 12.5);
       return;
     }
-    if (hit.kind === 'leg' || hit.kind === 'part') {
-      // Trigger organic undulating toe curl & fan reflex!
-      if (!this.tickleSaved && this.S.toes !== 'hand') this.tickleSaved = this.S.toes;
-      const t = performance.now() * 0.009;
-      for (let d = 0; d < 5; d++) {
-        this.tickleReflex[d] = Math.max(-0.8, Math.min(0.95, 0.72 * Math.sin(t + d * 0.75) + 0.25));
-      }
-      this.tickleFan = 0.45 + 0.35 * Math.sin(t * 0.7);
-      this.tickleDecay = 1.6;
-      if (this.S.toes !== 'hand') this.S.toes = 'hand';
-      for (let d = 0; d < 5; d++) this.S.toe[d] = this.tickleReflex[d];
-      this.S.fan = this.tickleFan;
-      if (isDown) this.audio.tickle();
+    if (hit.kind === 'leg' || hit.kind === 'part' || hit.kind === 'shoeObj') {
+      if (hit.kind === 'leg' || hit.kind === 'part') {
+        // Trigger organic undulating toe curl & fan reflex!
+        if (!this.tickleSaved && this.S.toes !== 'hand') this.tickleSaved = this.S.toes;
+        const t = performance.now() * 0.009;
+        for (let d = 0; d < 5; d++) {
+          this.tickleReflex[d] = Math.max(-0.8, Math.min(0.95, 0.72 * Math.sin(t + d * 0.75) + 0.25));
+        }
+        this.tickleFan = 0.45 + 0.35 * Math.sin(t * 0.7);
+        this.tickleDecay = 1.6;
+        if (this.S.toes !== 'hand') this.S.toes = 'hand';
+        for (let d = 0; d < 5; d++) this.S.toe[d] = this.tickleReflex[d];
+        this.S.fan = this.tickleFan;
+        if (isDown) this.audio.tickle();
 
-      // Gentle swing impulse if seated leg
-      if (hit.leg?.motion && 'v' in hit.leg.motion) {
-        hit.leg.motion.v += (Math.random() - 0.5) * 0.18;
+        // Gentle swing impulse if seated leg
+        if (hit.leg?.motion && 'v' in hit.leg.motion) {
+          hit.leg.motion.v += (Math.random() - 0.5) * 0.18;
+        }
       }
 
-      // On pointer down, start pulling a gleaming 3D viscous filament from the surface!
+      // On pointer down, start pulling a gleaming 3D viscous filament from the foot OR solid shoe surface!
       if (isDown && hit.anchor) {
-        const med = FLUIDS[this.S.medium] || FLUIDS.honey;
-        const st = GEL_STYLES[this.S.gel] || GEL_STYLES.honey;
+        const med = FLUIDS[this.S.medium] || FLUIDS.cream;
+        const st = GEL_STYLES[this.S.gel] || GEL_STYLES.cream;
         const col = med.stringy > 0.25 ? med.gelColor : st.color;
         this.pullPointer = { type: 'pointer', pos: hit.point.clone().addScaledVector(hit.normal, 0.015) };
         this.pullStrand = this.strings.spawn(hit.anchor, this.pullPointer, {
-          color: col, opacity: 0.88, radius: 0.0022, maxLen: 0.24, sag: 0.022, life: 15,
+          color: col, opacity: 0.88, radius: 0.0020, maxLen: 0.24, sag: 0.022, life: 15,
         });
       }
     }
@@ -488,6 +523,7 @@ export class TactileLab {
   clearFx() {
     this.gel.clear();
     this.strings.clear();
+    this.takenOff?.clearLiquid();
     const act = this.getAct();
     for (const l of act?.legs || []) l?.tears?.clear();
     if (act?.foam) act.foam.clear();
@@ -503,7 +539,6 @@ export class TactileLab {
     // Decay temporary tickle toe reflex smoothly back to rest
     if (this.tickleDecay > 0) {
       this.tickleDecay -= dt;
-      const k = Math.max(0, this.tickleDecay / 1.6);
       for (let d = 0; d < 5; d++) this.S.toe[d] *= Math.exp(-dt * 2.2);
       this.S.fan *= Math.exp(-dt * 2.4);
       if (this.tickleDecay <= 0 && this.tickleSaved) {
@@ -513,16 +548,21 @@ export class TactileLab {
       this.stage.still.wake();
     }
 
-    // Update 3D gel splatter, organic surface rivulets & 3D viscous filaments/pendants
+    // Update 3D gel splatter, organic surface rivulets, solid shoe pools & 3D viscous filaments/pendants
     const med = FLUIDS[this.S.medium] || FLUIDS.cream;
-    this.gel.update(dt, { legs, soak: act?.soak || null, strings: this.strings, belt });
+    this.gel.update(dt, { legs, soak: act?.soak || null, strings: this.strings, takenOff: this.takenOff, belt });
     this.strings.autoSpawn(legs, this.gel, med, dt, belt);
-    this.strings.update(dt, belt);
+    this.strings.update(dt, belt, {
+      takenOff: this.takenOff,
+      onDropFloor: (d) => this.gel.spawnFloorPuddle(d.pos, d.colorArr, d.opacity, 0.014 + Math.random() * 0.008),
+    });
+    this.takenOff?.update(dt, { drying: this.dryer.active, fog: this.S.fog });
     this.dryer.update(dt);
   }
 
   get busy() {
-    return this.gel.active || this.strings.active || this.dryer.active || this.tickleDecay > 0;
+    const poolMoving = this.takenOff?.group?.visible && this.takenOff.pairs.some((p) => p.pool.fillMl > 0.01);
+    return this.gel.active || this.strings.active || this.dryer.active || this.tickleDecay > 0 || !!poolMoving;
   }
 
   dispose() {

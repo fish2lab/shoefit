@@ -38,13 +38,23 @@ stage.scene.add(gel.group || gel.mesh, strings.mesh, steam.mesh);
 const [head] = await Promise.all([loadAssets(), stage.load(), loadTextures()]);
 const takenOff = new TakenOffShoes(head);
 stage.scene.add(takenOff.group);
-let lastWornShoe = S.shoe !== 'none' ? S.shoe : 'loafer';
+let lastWornShoe = S.shoe !== 'none' ? S.shoe : 'maryjane';
 let def, act;                                        // scene definition and its running instance
-const tools = new TactileLab({ stage, rig, S, set: (o) => set(o), getAct: () => act, gel, strings, audio });
+const tools = new TactileLab({ stage, rig, S, set: (o) => set(o), getAct: () => act, gel, strings, takenOff, audio });
 
 function syncTakenOff() {
+  if (S.scene === 'shoe') {
+    const id = (S.shoe && S.shoe !== 'none' && S.shoe !== 'rainbag') ? S.shoe : 'maryjane';
+    takenOff.setShoe(id);
+    takenOff.setOpen(!!S.open);
+    takenOff.place('shoe', true);
+    return;
+  }
   if (S.shoe !== 'none') lastWornShoe = S.shoe;
-  if (S.shoe === 'none') takenOff.setShoe(lastWornShoe === 'rainbag' ? 'maryjane' : lastWornShoe);
+  if (S.shoe === 'none') {
+    takenOff.setShoe(lastWornShoe === 'rainbag' ? 'maryjane' : lastWornShoe);
+    takenOff.setOpen(!!S.open);
+  }
   takenOff.place(S.scene, S.shoe === 'none', act?.belt || 0);
 }
 
@@ -85,12 +95,13 @@ function enter(id, o) {
   const state = { ...S, speed: 1, observe: false, ...next.state, ...o, scene: id };
   if (!Object.hasOwn(SOCKS, state.foot) || !Object.hasOwn(SHOES, state.shoe)) throw Error('unknown shoe or sock');
   if (next.shod && state.shoe === 'none') throw Error(id + ' requires shoes');
-  gel.clear(); strings.clear(); steam.clear();
+  gel.clear(); strings.clear(); steam.clear(); takenOff.clearLiquid();
   act?.dispose(); def = next; Object.assign(S, state); steam.enabled = !!S.steam; dirty = true;
   sound.listener.reset();
-  act = def.create({ stage, head, S, set, gel, strings, steam, audio }); act.build();
+  act = def.create({ stage, head, S, set, gel, strings, steam, takenOff, audio }); act.build();
   syncTakenOff(); applyLegLook(); light();
   rig.controls.maxPolarAngle = def.under ?? Math.PI / 2 - 0.01;
+  rig.controls.minDistance = def.id === 'shoe' ? 0.14 : 0.16;
   rig.use(def.cams, (n, out) => act.aim(n, out));
   setCam(def.cams[cam] ? cam : def.cam, false);
   panel.sync();
@@ -104,8 +115,8 @@ function set(o) {
   if ('tint' in o && !('denier' in o) && STOCKING_TINTS[o.tint]) o = { ...o, denier: STOCKING_TINTS[o.tint].denier };
   Object.assign(S, o); stage.still.wake();
   dirty ||= Object.keys(o).some((k) => !['playing', 'observe', 'blur', 'cam', 'focus', 'look', 'tool', 'gel', 'sound'].includes(k) && was[k] !== S[k]);
-  if (['foot', 'shoe', 'pair'].some((k) => S[k] !== was[k])) { gel.clear(); strings.clear(); fogState.build = 0.35; act.build(); syncTakenOff(); }
-  else if (S.open !== was.open) act.clasp?.();
+  if (['foot', 'shoe', 'pair'].some((k) => S[k] !== was[k])) { gel.clear(); strings.clear(); if (S.shoe !== was.shoe) takenOff.clearLiquid(); fogState.build = 0.35; act.build(); syncTakenOff(); }
+  else if (S.open !== was.open) { act.clasp?.(); takenOff.setOpen(!!S.open); }
   if (S.medium !== was.medium) act.setMedium?.(S.medium);
   if (S.substrate !== was.substrate) act.setSubstrate?.(S.substrate);
   if (S.look !== was.look) light();
@@ -172,5 +183,5 @@ window.shoefit = { THREE, S, stat, stage, rig, sound, SCENES, set, draw, gel, st
   /** the picture a page at rest arrives at */
   settle() { stage.still.settle(rig.controls.target, soft()); },
   step(dp, dt, show = true) { S.phase += dp; sim(dt); if (show) draw(); },
-  read() { const l = act.legs[0], s = l.strap, mm = (v, d = 2) => +(v * 1000).toFixed(d); return { gap: mm(l.heelGap()), tension: s ? +s.tension.toFixed(2) : null, buckle: s ? mm(s.travel()) : null, press: mm(l.outer.maxPen), lobes: l.lobes?.map((k) => mm(k.a)), ...l.toes.read(), ...l.sockRead(), ...l.loadRead(l.lastP), sim: +stat.sim.toFixed(2), ...act.read?.() }; } };
+  read() { const l = act.legs[0]; if (!l) return { sim: +stat.sim.toFixed(2), ...act.read?.() }; const s = l.strap, mm = (v, d = 2) => +(v * 1000).toFixed(d); return { gap: mm(l.heelGap()), tension: s ? +s.tension.toFixed(2) : null, buckle: s ? mm(s.travel()) : null, press: mm(l.outer.maxPen), lobes: l.lobes?.map((k) => mm(k.a)), ...l.toes.read(), ...l.sockRead(), ...l.loadRead(l.lastP), sim: +stat.sim.toFixed(2), ...act.read?.() }; } };
 draw(); stage.still.warm(); document.body.dataset.ready = '1';

@@ -12,6 +12,7 @@ const cams = {
   heel: { name: '后跟', from: [0.62, 0.07, -0.10], at: [0.06, 0.325, 0.010] },
   front: { name: '正面', from: [0.10, 0.10, 1.05], at: [0, 0.300, 0.075] },
   detail: { name: '鞋面', from: [0.24, 0.13, 0.30], at: [0.07, 0.315, 0.110] },
+  shoes: { name: '脱下鞋', from: [0.26, 0.32, 0.34], at: [-0.02, 0.042, 0.120] },
 };
 /** Sitting on a counter chair with both legs hanging. The swing is a simulation (foot/swing.js), so it follows time and not the gait phase. */
 export default {

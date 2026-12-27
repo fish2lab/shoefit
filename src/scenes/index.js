@@ -6,6 +6,7 @@ import glass from './glass.js';
 import foam from './foam.js';
 import windshield from './windshield.js';
 import seat from './seat.js';
+import shoe from './shoe.js';
 import mirror from './mirror.js';
 import ink from './ink.js';
 /**
@@ -14,4 +15,4 @@ import ink from './ink.js';
  * and create({stage, head, S, set}) returns
  *   { legs, build(), aim(cam, out), advance(dt), update(dt), dispose(), draw?(), changed?(), clasp?(), hud?(), read?() }
  */
-export const SCENES = [walk, fit, wet, tile, glass, foam, windshield, seat, mirror, ink];
+export const SCENES = [walk, fit, wet, tile, glass, foam, windshield, seat, shoe, mirror, ink];

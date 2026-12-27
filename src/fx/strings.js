@@ -5,7 +5,7 @@ import {
 
 const MAX_STRANDS = 64;   // unified pool for both two-anchor catenary loops & single-anchor vertical hanging pendants
 const SEGS = 22;          // smooth catenary / pendant rings along each filament
-const RAD = 8;            // circular cross section per ring
+const RAD = 12;           // smooth round cross section per ring (zero polygonal facets even in macro close-up!)
 const RING_V = RAD;
 const STRAND_V = (SEGS + 1) * RING_V;
 const STRAND_I = SEGS * RAD * 6;
@@ -16,12 +16,35 @@ const _a = new Vector3(), _b = new Vector3(), _mid = new Vector3(), _tan = new V
 const _u = new Vector3(), _v = new Vector3(), _pt = new Vector3(), _nm = new Vector3();
 
 /** Evaluate any dynamic surface anchor into world-space position and outward normal.
- *  Matches materials/patch.js toBend() + legged() + root.matrixWorld to sub-millimetre accuracy. */
+ *  Supports world/pointer points, skinned leg surfaces, worn shoe parts, and standalone solid shoe meshes! */
 export function evalAnchor(anc, outPos, outNrm) {
   if (!anc) return false;
   if (anc.type === 'world' || anc.type === 'pointer') {
     outPos.copy(anc.pos);
     if (outNrm) outNrm.copy(anc.normal || _nm.set(0, 1, 0));
+    return true;
+  }
+  if (anc.type === 'mesh') {
+    const { mesh, idx, bary } = anc;
+    if (!mesh?.geometry || !mesh.visible) return false;
+    const pos = mesh.geometry.attributes.position?.array;
+    const nrm = mesh.geometry.attributes.normal?.array;
+    if (!pos) return false;
+    let px = 0, py = 0, pz = 0, nx = 0, ny = 0, nz = 0;
+    const addV = (vi, w) => {
+      const k = vi * 3;
+      px += pos[k] * w; py += pos[k + 1] * w; pz += pos[k + 2] * w;
+      if (nrm) { nx += nrm[k] * w; ny += nrm[k + 1] * w; nz += nrm[k + 2] * w; }
+    };
+    if (bary) { addV(idx[0], bary[0]); addV(idx[1], bary[1]); addV(idx[2], bary[2]); }
+    else addV(idx, 1);
+    mesh.updateWorldMatrix(true, false);
+    outPos.set(px, py, pz).applyMatrix4(mesh.matrixWorld);
+    if (outNrm) {
+      if (nrm) outNrm.set(nx, ny, nz).transformDirection(mesh.matrixWorld).normalize();
+      else outNrm.set(0, 1, 0);
+      if (anc.flipNormal) outNrm.negate();
+    }
     return true;
   }
   if (anc.type === 'leg') {
@@ -99,7 +122,10 @@ export function evalAnchor(anc, outPos, outNrm) {
     else addV(idx, 1);
     mesh.updateWorldMatrix(true, false);
     outPos.set(px, py, pz).applyMatrix4(mesh.matrixWorld);
-    if (outNrm) outNrm.set(nx, ny, nz).transformDirection(mesh.matrixWorld).normalize();
+    if (outNrm) {
+      outNrm.set(nx, ny, nz).transformDirection(mesh.matrixWorld).normalize();
+      if (anc.flipNormal) outNrm.negate();
+    }
     return true;
   }
   return false;
@@ -132,40 +158,40 @@ const STRING_FRAG = /* glsl */`
     if (!gl_FrontFacing) N = -N;
     vec3 V = normalize(cameraPosition - vWPos);
     float ndv = max(dot(N, V), 0.0);
-    float fres = 0.04 + 0.96 * pow(1.0 - ndv, 3.2);
+    float fres = 0.04 + 0.96 * pow(1.0 - ndv, 3.1);
     vec3 R = reflect(-V, N);
 
-    // Three studio light directions matching Stage lighting + tall grazing window highlight
     vec3 L1 = normalize(vec3(0.30, 0.92, 0.25));
     vec3 L2 = normalize(vec3(-0.66, 0.54, -0.52));
     vec3 L3 = normalize(vec3(0.35, 0.16, 0.92));
-    float spec1 = pow(max(dot(R, L1), 0.0), 260.0) * 4.4;
-    float spec2 = pow(max(dot(R, L2), 0.0), 95.0) * 1.1;
-    float spec3 = pow(max(dot(R, L3), 0.0), 170.0) * 2.8;
-    float wrap = 0.52 + 0.48 * max(dot(N, L1), 0.0);
+    float spec1 = pow(max(dot(R, L1), 0.0), 280.0) * 4.8;
+    float spec2 = pow(max(dot(R, L2), 0.0), 100.0) * 1.1;
+    float spec3 = pow(max(dot(R, L3), 0.0), 185.0) * 3.0;
+    float glint = pow(max(dot(R, L1), 0.0), 700.0) * 6.0;
+    float wrap = 0.54 + 0.46 * max(dot(N, L1), 0.0);
 
     float thick = clamp(vThin, 0.0, 1.0);
     vec3 tint = vCol.rgb;
     float milk = smoothstep(0.62, 0.88, dot(tint, vec3(0.3, 0.5, 0.2)));
 
     // Subtle underside refraction darkening on plump hanging teardrop bulbs (N.y < 0)
-    float underShade = smoothstep(0.10, -0.65, N.y) * smoothstep(0.35, 0.95, thick) * 0.26;
+    float underShade = smoothstep(0.12, -0.62, N.y) * smoothstep(0.32, 0.95, thick) * 0.28;
 
-    // Opalescent pearl-milk viscous thread (clear glassy waist, creamy glowing meniscus & hanging bulb) vs luminous jewel gel
-    vec3 pearlCore = mix(tint * 0.82, tint * 1.02, wrap) * (1.0 - underShade) + vec3(0.98, 0.96, 0.94) * pow(1.0 - ndv, 2.0) * 0.24;
+    // Warm creamy-ivory opalescent viscous thread (glassy translucent waist -> creamy luminous meniscus & bulb, Ref 0-9!)
+    vec3 pearlCore = mix(vec3(0.84, 0.80, 0.75), tint * 1.04, 0.35 + 0.65 * wrap) * (1.0 - underShade)
+                   + vec3(1.0, 0.98, 0.94) * pow(1.0 - ndv, 2.0) * 0.24;
     vec3 jewelDeep = tint * mix(vec3(0.52), tint * 0.68, 0.5);
     vec3 jewelCore = mix(tint * 0.58, jewelDeep, 1.0 - ndv) * (0.55 + 0.45 * wrap) * (1.0 - underShade)
                    + tint * pow(max(dot(-V, normalize(L1 + N * 0.48)), 0.0), 2.4) * 0.65;
     vec3 core = mix(jewelCore, pearlCore, milk);
 
-    // Pure-white dielectric wet highlight spine
-    vec3 sheen = vec3(1.0, 0.995, 0.99) * (spec1 + spec2 * 0.8 + spec3)
-               + mix(vec3(0.95, 0.98, 1.0), tint, 0.22) * fres * 0.85;
+    // Pure-white dielectric wet highlight spine + sparkling pinpoint catchlights
+    vec3 sheen = vec3(1.0, 0.995, 0.985) * (spec1 + spec2 * 0.8 + spec3 + glint)
+               + mix(vec3(0.95, 0.98, 1.0), tint, 0.18 * (1.0 - milk)) * fres * 0.88;
     vec3 col = core + sheen;
 
-    // Thickness-graded translucency: delicate thin neck stays glassy, flared roots & hanging teardrop tips read opalescent-creamy!
-    float baseA = mix(0.24, 0.80, smoothstep(0.08, 0.92, thick) * (0.55 + 0.45 * (1.0 - ndv * 0.45)));
-    float alpha = clamp(vCol.a * baseA + fres * 0.45 + clamp(spec1 + spec3, 0.0, 1.0) * 0.92, 0.18, 0.95);
+    float baseA = mix(0.22, 0.82, smoothstep(0.06, 0.90, thick) * (0.55 + 0.45 * (1.0 - ndv * 0.45)));
+    float alpha = clamp(vCol.a * baseA + fres * 0.46 + clamp(spec1 + spec3 + glint, 0.0, 1.0) * 0.92, 0.16, 0.96);
     gl_FragColor = vec4(col, alpha);
   }
 `;
@@ -173,8 +199,7 @@ const STRING_FRAG = /* glsl */`
 /**
  * 3D Viscous Filament & Hanging Pendant Engine (拉丝 + 悬垂液滴).
  * Renders up to 64 dynamic two-anchor U-shaped catenary loops AND vertical hanging pendant icicles
- * in a single draw call, complete with flared wet meniscus cones, Plateau-Rayleigh beading,
- * swinging hanging teardrop bulbs, snap recoil, and pinch-off falling droplets.
+ * in a single draw call (depthWrite: true so DOF keeps hanging strands razor-sharp!).
  */
 export class Strings {
   constructor() {
@@ -191,7 +216,6 @@ export class Strings {
     this.thin = new Float32Array(totalV);
     const idx = new Uint32Array(totalI);
 
-    // Pre-build static topology for all strand & pendant tubes
     let io = 0;
     for (let s = 0; s < MAX_STRANDS; s++) {
       const base = s * STRAND_V;
@@ -205,7 +229,6 @@ export class Strings {
         }
       }
     }
-    // Pre-build octahedral diamond droplets for pinch-off
     const dVert = MAX_STRANDS * STRAND_V;
     const octF = [
       [0, 2, 3], [0, 3, 4], [0, 4, 5], [0, 5, 2],
@@ -239,8 +262,8 @@ export class Strings {
 
   /** Spawn a two-anchor viscous catenary loop / filament connecting anchor a and anchor b. */
   spawn(a, b, {
-    color = [0.97, 0.955, 0.935], opacity = 0.78,
-    radius = 0.0020, maxLen = 0.14, sag = 0.020, life = 11,
+    color = [0.985, 0.968, 0.925], opacity = 0.78,
+    radius = 0.0020, maxLen = 0.16, sag = 0.020, life = 13,
   } = {}) {
     if (!evalAnchor(a, _a) || !evalAnchor(b, _b)) return null;
     if (this.strands.length >= MAX_STRANDS) this.strands.shift();
@@ -248,7 +271,7 @@ export class Strings {
     mid.y -= sag * 0.5;
     const strand = {
       kind: 'bridge',
-      a, b, color: new Color().setRGB(color[0], color[1], color[2]), opacity,
+      a, b, color: new Color().setRGB(color[0], color[1], color[2]), colorArr: color.slice(), opacity,
       radius, restLen: Math.max(0.006, _a.distanceTo(_b)), maxLen, sag, life, age: 0,
       mid, midVel: new Vector3(),
       snapped: false, snapT: 0, breakS: 0.42 + Math.random() * 0.16,
@@ -259,30 +282,29 @@ export class Strings {
   }
 
   /**
-   * Spawn a single-anchor vertical hanging viscous pendant drip (like Ref 2 & 3's heel/arch/toe icicle):
+   * Spawn a single-anchor vertical hanging viscous pendant drip (Ref 2, 3, 4, 7/8):
    * flared wet meniscus root -> slender glistening neck -> plump swaying teardrop bulb at the bottom tip!
    */
   spawnPendant(a, {
-    color = [0.97, 0.955, 0.935], opacity = 0.78,
-    radius = 0.0018, length = 0.042, life = 12,
+    color = [0.985, 0.968, 0.925], opacity = 0.80,
+    radius = 0.0018, length = 0.044, life = 13,
   } = {}) {
     if (!evalAnchor(a, _a, _n)) return null;
-    if (_a.y < 0.025) return null; // needs vertical clearance above the floor
-    // Avoid stacking two pendants on the exact same mm
+    if (_a.y < 0.020) return null;
     for (const s of this.strands) {
       if (s.kind === 'pendant' && !s.snapped && evalAnchor(s.a, _v0) && _v0.distanceTo(_a) < 0.011) return null;
     }
     if (this.strands.length >= MAX_STRANDS) this.strands.shift();
-    const maxClear = Math.max(0.015, _a.y - 0.008);
+    const maxClear = Math.max(0.014, _a.y - 0.006);
     const targetLen = Math.min(length, maxClear);
     const tip = _a.clone();
     tip.y -= 0.008;
     const strand = {
       kind: 'pendant',
-      a, b: null, color: new Color().setRGB(color[0], color[1], color[2]), opacity,
+      a, b: null, color: new Color().setRGB(color[0], color[1], color[2]), colorArr: color.slice(), opacity,
       radius, len: 0.008, targetLen, life, age: 0,
       tip, tipVel: new Vector3(), lastAnc: _a.clone(),
-      bulb: 0.85 + Math.random() * 0.35,
+      bulb: 0.90 + Math.random() * 0.38,
       snapped: false, snapT: 0, pinched: false,
       phase: Math.random() * 6.28,
     };
@@ -291,20 +313,21 @@ export class Strings {
   }
 
   /** Spawn a tiny falling recoil/pinch-off droplet at world pos */
-  spawnDrop(pos, vel, color, opacity, r = 0.0022) {
+  spawnDrop(pos, vel, color, opacity, r = 0.0022, colorArr = null) {
     if (this.drops.length >= MAX_DROPS) this.drops.shift();
-    this.drops.push({ pos: pos.clone(), vel: vel.clone(), color: color.clone(), opacity, r, age: 0 });
+    const arr = colorArr ? colorArr.slice() : [color.r, color.g, color.b];
+    this.drops.push({ pos: pos.clone(), vel: vel.clone(), color: color.clone(), colorArr: arr, opacity, r, age: 0 });
   }
 
-  /** Automatic viscous stringing: floor liftoff bridges, hanging underside U-loops & heel-slip filaments */
+  /** Automatic viscous stringing: floor liftoff bridges, foot-to-shoe vertical columns & heel-slip filaments */
   autoSpawn(legs, gel, medium, dt, belt = 0) {
     const hasStringyGel = gel?.rivulets?.some((r) => r.st.stringy > 0.45) || gel?.blobs?.some((b) => b.st?.stringy > 0.45);
     if ((!medium || medium.stringy < 0.25) && !hasStringyGel) return;
     this.autoCool = Math.max(0, this.autoCool - dt);
     if (this.autoCool > 0 || this.strands.length >= MAX_STRANDS - 8) return;
     const style = {
-      color: medium?.gelColor || [0.97, 0.955, 0.935],
-      opacity: Math.max(0.72, medium?.gelOpacity || 0.76),
+      color: medium?.gelColor || [0.985, 0.968, 0.925],
+      opacity: Math.max(0.74, medium?.gelOpacity || 0.78),
       radius: 0.0014 + 0.0011 * (medium?.stringy ?? 0.85),
       maxLen: 0.08 + 0.10 * (medium?.stringy ?? 0.85),
       sag: 0.018,
@@ -373,12 +396,11 @@ export class Strings {
     this.geometry.setDrawRange(0, 0);
   }
 
-  update(dt, belt = 0) {
+  update(dt, belt = 0, { takenOff = null, onDropFloor = null } = {}) {
     const dBelt = belt - this.prevBelt;
     this.prevBelt = belt;
     const h = Math.min(Math.max(dt, 1e-4), 0.04);
 
-    // Advance bridges & hanging pendants
     let keep = 0;
     for (let i = 0; i < this.strands.length; i++) {
       const s = this.strands[i];
@@ -389,29 +411,27 @@ export class Strings {
       if (s.kind === 'pendant') {
         if (!evalAnchor(s.a, _a, _n)) continue;
         s.age += h;
-        const maxClear = Math.max(0.012, _a.y - 0.006);
+        const maxClear = Math.max(0.012, _a.y - 0.005);
         const wantLen = Math.min(s.targetLen, maxClear);
-        // Viscous downward creep of the hanging teardrop thread
         if (!s.snapped) {
           s.len += (wantLen - s.len) * Math.min(1, h * 0.95);
-          // Damped pendulum response to leg motion & gravity
           const targetTip = _v0.copy(_a).setY(_a.y - s.len);
-          targetTip.x += Math.sin(s.age * 2.1 + s.phase) * 0.0012;
-          targetTip.z += Math.cos(s.age * 1.7 + s.phase) * 0.0012;
+          targetTip.x += Math.sin(s.age * 2.0 + s.phase) * 0.0012;
+          targetTip.z += Math.cos(s.age * 1.6 + s.phase) * 0.0012;
           s.tipVel.addScaledVector(_v1.subVectors(targetTip, s.tip), 52 * h);
           s.tipVel.multiplyScalar(Math.exp(-7.5 * h));
           s.tip.addScaledVector(s.tipVel, h);
-          if (s.tip.y < 0.004) s.tip.y = 0.004;
+          if (s.tip.y < 0.003) s.tip.y = 0.003;
 
-          // Pinch off a falling droplet once mature, then gently recoil & regrow slightly
-          if (!s.pinched && s.age > s.life * 0.55 && s.len > 0.022) {
+          // Pinch off a falling droplet once mature (lands into takenOff shoe pool OR spawns a glossy floor puddle!)
+          if (!s.pinched && s.age > s.life * 0.48 && s.len > 0.020) {
             s.pinched = true;
-            this.spawnDrop(s.tip, new Vector3(s.tipVel.x * 0.4, -0.04, s.tipVel.z * 0.4), s.color, s.opacity, s.radius * 1.25);
+            this.spawnDrop(s.tip, new Vector3(s.tipVel.x * 0.3, -0.04, s.tipVel.z * 0.3), s.color, s.opacity, s.radius * 1.25, s.colorArr);
             s.len *= 0.48;
             s.targetLen *= 0.68;
             s.bulb *= 0.78;
           }
-          if (s.age > s.life || _a.y < 0.014) {
+          if (s.age > s.life || _a.y < 0.012) {
             s.snapped = true;
             s.snapT = 0;
           }
@@ -424,7 +444,6 @@ export class Strings {
         continue;
       }
 
-      // Standard two-anchor catenary strand / U-shaped hanging loop
       if (!evalAnchor(s.a, _a) || !evalAnchor(s.b, _b)) continue;
       s.age += h;
       const dist = _a.distanceTo(_b);
@@ -434,7 +453,7 @@ export class Strings {
           s.snapT = 0;
           _pt.lerpVectors(_a, _b, s.breakS);
           _pt.y -= s.sag * 4 * s.breakS * (1 - s.breakS);
-          this.spawnDrop(_pt, new Vector3((Math.random() - 0.5) * 0.12, 0.06 + Math.random() * 0.08, (Math.random() - 0.5) * 0.12), s.color, s.opacity, s.radius * 0.85);
+          this.spawnDrop(_pt, new Vector3((Math.random() - 0.5) * 0.12, 0.06 + Math.random() * 0.08, (Math.random() - 0.5) * 0.12), s.color, s.opacity, s.radius * 0.85, s.colorArr);
         } else {
           const target = _v0.lerpVectors(_a, _b, 0.5);
           const sagAmt = Math.min(0.065, s.sag * Math.max(0.65, dist / 0.065) + 0.0025 * Math.sin(s.age * 3.2 + s.phase));
@@ -451,7 +470,7 @@ export class Strings {
     }
     this.strands.length = keep;
 
-    // Update falling pinch-off droplets
+    // Update falling pinch-off droplets -> deposit into solid shoes OR spawn glossy floor puddles!
     let dKeep = 0;
     for (let i = 0; i < this.drops.length; i++) {
       const d = this.drops[i];
@@ -459,12 +478,16 @@ export class Strings {
       d.vel.y -= 9.81 * h;
       d.pos.addScaledVector(d.vel, h);
       if (dBelt) d.pos.z -= dBelt;
-      if (d.pos.y <= 0.001 || d.age > 2.2) continue;
+      if (takenOff && takenOff.hitTestDrop(d.pos, d.colorArr, d.opacity, 0.42) >= 0) continue;
+      if (d.pos.y <= 0.0018) {
+        onDropFloor?.(d);
+        continue;
+      }
+      if (d.age > 2.2) continue;
       this.drops[dKeep++] = d;
     }
     this.drops.length = dKeep;
 
-    // Rebuild batched vertex buffers for active tubes (both bridges and vertical pendants!)
     const { pos, nrm, col, thin } = this;
     for (let sIdx = 0; sIdx < this.strands.length; sIdx++) {
       const s = this.strands[sIdx];
@@ -474,7 +497,6 @@ export class Strings {
         evalAnchor(s.a, _a, _n);
         const recoil = s.snapped ? (1 - s.snapT * s.snapT) : 1;
         _b.lerpVectors(_a, s.tip, recoil);
-        // Gentle Bezier midpoint pulling slightly outward along root normal so it peels smoothly off the heel/sole
         _mid.lerpVectors(_a, _b, 0.45).addScaledVector(_n, 0.0022 * recoil);
         const fade = s.snapped ? (1 - s.snapT) : Math.min(1, s.age * 5);
 
@@ -498,14 +520,12 @@ export class Strings {
           else _u.set(1, 0, 0).cross(_tan).normalize();
           _v.crossVectors(_tan, _u).normalize();
 
-          // Iconic Reference 2 & 3 pendant silhouette: flared meniscus base -> slender glossy neck -> plump rounded hanging teardrop bulb!
-          const rootFlare = 2.35 * Math.exp(-13.5 * t);
-          const neck = 0.34 * (1 + 0.16 * Math.sin(t * 22 + s.phase));
-          const bulb = s.bulb * 1.48 * Math.exp(-(((t - 0.88) / 0.09) ** 2));
+          const rootFlare = 2.45 * Math.exp(-13.5 * t);
+          const neck = 0.34 * (1 + 0.18 * Math.sin(t * 22 + s.phase));
+          const bulb = s.bulb * 1.52 * Math.exp(-(((t - 0.88) / 0.09) ** 2));
           const tipCap = t > 0.93 ? Math.sqrt(Math.max(0, 1 - ((t - 0.93) / 0.07) ** 2)) : 1;
           const rad = s.radius * (rootFlare + neck + bulb) * tipCap;
-          // Longitudinal tilt on the rounded hanging teardrop bottom so N.y < 0 casts a realistic refractive undercut!
-          const tipTilt = t > 0.88 ? Math.min(1, (t - 0.88) / 0.12) * 0.82 : (t < 0.12 ? -0.45 * (1 - t / 0.12) : 0);
+          const tipTilt = t > 0.88 ? Math.min(1, (t - 0.88) / 0.12) * 0.84 : (t < 0.12 ? -0.45 * (1 - t / 0.12) : 0);
           const thickNorm = Math.min(1, (rad / Math.max(s.radius * 1.55, 1e-5)) * 0.85 + (bulb > 0.3 ? 0.25 : 0));
 
           for (let k = 0; k < RAD; k++) {
@@ -532,7 +552,6 @@ export class Strings {
         continue;
       }
 
-      // Two-anchor catenary loop / viscous bridge
       evalAnchor(s.a, _a); evalAnchor(s.b, _b);
       const dist = Math.max(1e-4, _a.distanceTo(_b));
       const stretch = Math.max(0.5, dist / Math.max(s.restLen, 0.012));
@@ -576,10 +595,9 @@ export class Strings {
         else _u.set(1, 0, 0).cross(_tan).normalize();
         _v.crossVectors(_tan, _u).normalize();
 
-        const endFlare = 1.65 * Math.exp(-11.0 * t) + 1.65 * Math.exp(-11.0 * (1 - t));
-        // Slight thickening at the lowest gravity trough of a U-loop (t ≈ 0.5) where viscous fluid pools!
-        const troughPool = s.sag > 0.016 ? 0.42 * Math.exp(-(((t - 0.5) / 0.16) ** 2)) : 0;
-        const waist = 1 / Math.pow(stretch, 0.70);
+        const endFlare = 1.75 * Math.exp(-10.5 * t) + 1.75 * Math.exp(-10.5 * (1 - t));
+        const troughPool = s.sag > 0.015 ? 0.48 * Math.exp(-(((t - 0.5) / 0.16) ** 2)) : 0;
+        const waist = 1 / Math.pow(stretch, 0.68);
         const bead = nearSnap > 0 ? 1 + 0.38 * nearSnap * Math.sin(t * 30 + s.phase) : 1;
         const rad = s.radius * 0.66 * (waist * 0.46 * bead + 0.52 * endFlare + troughPool) * rScale;
         const thickNorm = Math.min(1, rad / Math.max(s.radius * 1.35, 1e-5));

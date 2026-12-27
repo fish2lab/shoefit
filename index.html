@@ -19,18 +19,18 @@
 <aside id="panel">
   <button id="blur" class="on">背景虚化 ON</button>
   <div class="row" data-group="look" data-out="grid"></div>
-  <div class="row" data-group="foot" data-out="grid"></div>
-  <div id="tint-row" class="row" data-group="tint" data-out="grid"></div>
+  <div class="row" data-group="foot" data-out="grid shoe-solo"></div>
+  <div id="tint-row" class="row" data-group="tint" data-out="grid shoe-solo"></div>
   <div class="row wrap" data-group="shoe" data-out="grid"></div>
   <div class="row" data-group="pair" data-in="pair"><button value="one">单只</button><button value="both">双只</button></div>
-  <div class="row" data-group="toes" data-out="grid"></div>
+  <div class="row" data-group="toes" data-out="grid shoe-solo"></div>
   <div class="row" data-group="heat" data-in="heat"><button value="gap">间隙</button><button value="press">压入</button><button value="load">足底压强</button></div>
   <div class="row" data-group="move" data-in="move"><button value="stand">站立踏步</button><button value="walk">行走</button></div>
   <div class="row" data-group="substrate" data-in="foam"></div>
   <div class="row" data-group="wade" data-in="wet"><button value="walk">走过水洼</button><button value="stand">站在水里</button></div>
   <div class="row" data-in="ink"><button id="again">换干净的，重涂</button><small>选流体介质，在腿上按住拖动</small></div>
   <div class="row" data-group="cam"></div>
-  <div class="row"><button id="play">暂停</button><button id="unbuckle" data-out="grid">解开搭扣</button><button id="snag" data-out="grid">勾丝</button></div>
+  <div class="row"><button id="play" data-out="shoe-solo">暂停</button><button id="unbuckle" data-out="grid">解开搭扣</button><button id="snag" data-out="grid shoe-solo">勾丝</button></div>
   <button id="observe" data-in="wet move">停步观察</button>
   <details id="more"><summary>细调与读数</summary>
     <label>步速<input id="speed" type="range" min="0" max="1.6" step="0.01" value="1"></label>

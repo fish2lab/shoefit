@@ -11,13 +11,13 @@ const J_RAD = 10;
 const JET_V = (J_SEGS + 1) * J_RAD;
 const JET_I = J_SEGS * J_RAD * 6;
 
-const MAX_RIVULETS = 36;
-const R_SEGS = 16;          // smooth longitudinal profile from feathered smear -> curved vein -> plump teardrop bulb
-const R_RAD = 9;            // open convex arch (0..PI) hugging the curved skin/sock/shoe surface with zero gap
+const MAX_RIVULETS = 44;
+const R_SEGS = 22;          // smooth spline longitudinal profile: wispy smear -> beaded organic vein -> plump teardrop bulb
+const R_RAD = 9;            // open convex arch (0..PI) hugging curved skin, stocking, or glossy leather with zero gap
 const RIV_V = (R_SEGS + 1) * R_RAD;
 const RIV_I = R_SEGS * (R_RAD - 1) * 6;
 
-const MAX_SPLATS = 96;
+const MAX_SPLATS = 112;     // includes glossy multi-lobed floor puddles & splash hubs
 const MAX_SPARKS = 48;
 
 const G_JET = 9.81;
@@ -26,14 +26,15 @@ const _p = new Vector3(), _n = new Vector3(), _v = new Vector3(), _tan = new Vec
 const _u = new Vector3(), _w = new Vector3(), _t1 = new Vector3(), _t2 = new Vector3();
 const _pt = new Vector3(), _sc = new Vector3(), _q = new Quaternion(), _m = new Matrix4();
 const _pA = new Vector3(), _pB = new Vector3(), _nA = new Vector3(), _nB = new Vector3();
+const _p0 = new Vector3(), _p3 = new Vector3();
 
 /** Preset liquid styles for the single-shot ~2 mL squirt jet tool. */
 export const GEL_STYLES = {
-  cream: { name: '半透粘液', color: [0.97, 0.955, 0.935], opacity: 0.74, slump: 0.54, stringy: 1.00, soakId: 'cream' },
-  jelly: { name: '樱花啫喱', color: [1.0, 0.42, 0.66],   opacity: 0.68, slump: 0.48, stringy: 0.95, soakId: 'jelly' },
-  honey: { name: '琥珀蜂蜜', color: [0.95, 0.46, 0.03],  opacity: 0.78, slump: 0.58, stringy: 1.00, soakId: 'honey' },
-  clear: { name: '晶透清水', color: [0.84, 0.95, 1.0],   opacity: 0.42, slump: 0.92, stringy: 0.15, soakId: 'water' },
-  ink:   { name: '蓝黑墨水', color: [0.03, 0.08, 0.28],  opacity: 0.88, slump: 0.88, stringy: 0.25, soakId: 'ink'   },
+  cream: { name: '半透粘液', color: [0.985, 0.968, 0.925], opacity: 0.76, slump: 0.54, stringy: 1.00, soakId: 'cream' },
+  jelly: { name: '樱花啫喱', color: [1.0, 0.42, 0.66],     opacity: 0.68, slump: 0.48, stringy: 0.95, soakId: 'jelly' },
+  honey: { name: '琥珀蜂蜜', color: [0.95, 0.46, 0.03],    opacity: 0.78, slump: 0.58, stringy: 1.00, soakId: 'honey' },
+  clear: { name: '晶透清水', color: [0.84, 0.95, 1.0],     opacity: 0.42, slump: 0.92, stringy: 0.15, soakId: 'water' },
+  ink:   { name: '蓝黑墨水', color: [0.03, 0.08, 0.28],    opacity: 0.88, slump: 0.88, stringy: 0.25, soakId: 'ink'   },
 };
 
 /* ---------------- Shader 1: Continuous Sleek ~2 mL Tubular Liquid Jet Stream ---------------- */
@@ -66,40 +67,40 @@ const JET_FRAG = /* glsl */`
     vec3 L1 = normalize(vec3(0.30, 0.92, 0.24));
     vec3 L2 = normalize(vec3(0.35, 0.14, 0.92));
     vec3 L3 = normalize(vec3(-0.68, 0.52, -0.52));
-    float sp1 = pow(max(dot(R, L1), 0.0), 280.0) * 4.8;
-    float sp2 = pow(max(dot(R, L2), 0.0), 160.0) * 3.0;
+    float sp1 = pow(max(dot(R, L1), 0.0), 300.0) * 5.0;
+    float sp2 = pow(max(dot(R, L2), 0.0), 170.0) * 3.2;
     float sp3 = pow(max(dot(R, L3), 0.0), 90.0) * 1.1;
     float caustic = pow(max(dot(-V, normalize(L1 + N * 0.55)), 0.0), 2.4) * 1.1;
 
     vec3 tint = vCol.rgb;
     float milk = smoothstep(0.62, 0.88, dot(tint, vec3(0.3, 0.5, 0.2)));
     float isDark = smoothstep(0.84, 0.92, vCol.a) * (1.0 - milk);
-    float wrap = 0.52 + 0.48 * max(dot(N, L1), 0.0);
+    float wrap = 0.54 + 0.46 * max(dot(N, L1), 0.0);
 
     vec3 clearBody = tint * (0.36 + 0.54 * (1.0 - ndv)) + tint * caustic * 0.65;
-    vec3 pearlBody = tint * (0.76 + 0.24 * wrap) + vec3(0.98, 0.96, 0.94) * fres * 0.22;
+    vec3 pearlBody = mix(vec3(0.85, 0.81, 0.76), tint * 1.03, wrap) + vec3(1.0, 0.98, 0.94) * fres * 0.24;
     vec3 darkBody  = tint * (0.50 + 0.50 * wrap);
     vec3 body = mix(mix(clearBody, darkBody, isDark), pearlBody, milk);
 
     vec3 col = body
-             + vec3(1.0, 0.995, 0.99) * (sp1 + sp2 + sp3)
-             + mix(vec3(0.94, 0.98, 1.0), tint, 0.24) * fres * 0.85;
+             + vec3(1.0, 0.995, 0.985) * (sp1 + sp2 + sp3)
+             + mix(vec3(0.94, 0.98, 1.0), tint, 0.20 * (1.0 - milk)) * fres * 0.88;
 
-    float alpha = mix(vCol.a * (0.32 + 0.62 * (1.0 - ndv * 0.45)), vCol.a, max(isDark, milk * 0.65));
+    float alpha = mix(vCol.a * (0.32 + 0.62 * (1.0 - ndv * 0.45)), vCol.a, max(isDark, milk * 0.68));
     alpha = clamp(alpha + fres * 0.46 + clamp(sp1 + sp2, 0.0, 1.0) * 0.88, 0.20, 0.96);
     gl_FragColor = vec4(col, alpha);
   }
 `;
 
-/* ---------------- Shader 2: Continuous Surface-Hugging Organic 3D Rivulet Ribbon ----------------
- * Matches Reference Images 1-3:
- *  - Feathered translucent upper smear & thin side margins (glassy wet sheen, skin/stocking visible through)
- *  - Thick raised convex veins & plump hanging teardrop bulbs (pearlescent milky / glowing jewel translucency)
- *  - Soft dark refractive/contact undercut shadow beneath the downward-facing bulb belly (N.y < 0)
- *  - Razor-sharp pure-white dielectric specular highlight streaks & pinpoint catchlights along the convex crest! */
+/* ---------------- Shader 2: Continuous Surface-Hugging Multi-Lobe Organic 3D Rivulet Ribbon ----------------
+ * Directly models the optical cues across Reference Images 0-9:
+ *  - Wispy, smoky-clear feathered upper tail & edges (silky fade with zero scissor-cut border even on black patent leather!)
+ *  - Warm creamy-ivory luminous core concentrated in swollen intermediate lobes & overhanging teardrop bulbs (Ref 0, 4, 9)
+ *  - Soft dark refractive contact undercut shadow beneath overhanging lower lips (N.y < 0)
+ *  - Blazing pure-white wet crest reflection streaks + razor-sharp pinpoint catchlights! */
 const RIV_VERT = /* glsl */`
   attribute vec4 aCol;
-  attribute vec2 aThick; // x: local physical thickness (0=feathered margin, 1=plump bulb), y: smooth edge feather (0..1)
+  attribute vec2 aThick; // x: local physical thickness (0=wispy smear, 1=plump bulb), y: smooth edge feather (0..1)
   varying vec3 vWPos;
   varying vec3 vWNrm;
   varying vec4 vCol;
@@ -124,87 +125,103 @@ const RIV_FRAG = /* glsl */`
     if (!gl_FrontFacing) N = -N;
     vec3 V = normalize(cameraPosition - vWPos);
     float ndv = max(dot(N, V), 0.0);
-    float fres = pow(1.0 - ndv, 3.0);
+    float fres = pow(1.0 - ndv, 2.9);
     vec3 R = reflect(-V, N);
 
     vec3 L1 = normalize(vec3(0.28, 0.92, 0.26));
     vec3 L2 = normalize(vec3(-0.68, 0.52, -0.52));
     vec3 L3 = normalize(vec3(0.36, 0.16, 0.92));
-    // Razor-sharp wet crest highlight streaks + pinpoint teardrop catchlights
-    float spec1 = pow(max(dot(R, L1), 0.0), 340.0) * 5.6;
+    float spec1 = pow(max(dot(R, L1), 0.0), 340.0) * 5.8;
     float spec2 = pow(max(dot(R, L2), 0.0), 120.0) * 1.1;
-    float spec3 = pow(max(dot(R, L3), 0.0), 220.0) * 3.4;
-    float broad = pow(max(dot(R, L1), 0.0), 38.0) * 0.24 + pow(max(dot(R, L3), 0.0), 30.0) * 0.20;
+    float spec3 = pow(max(dot(R, L3), 0.0), 210.0) * 3.6;
+    float pinGlint = pow(max(dot(R, L1), 0.0), 760.0) * 7.2;
+    float broad = pow(max(dot(R, L1), 0.0), 36.0) * 0.26 + pow(max(dot(R, L3), 0.0), 28.0) * 0.22;
 
     float thick = clamp(vThick.x, 0.0, 1.0);
-    float feather = clamp(vThick.y, 0.0, 1.0);
+    // Double-smooth feathering for silky wispy edge fade (crucial on black patent leather & dark stockings, Ref 4 & 9!)
+    float feather = smoothstep(0.0, 1.0, clamp(vThick.y, 0.0, 1.0));
+    float softEdge = feather * (0.45 + 0.55 * feather);
+
     vec3 tint = vCol.rgb;
     float milk = smoothstep(0.62, 0.88, dot(tint, vec3(0.3, 0.5, 0.2)));
     float isDark = smoothstep(0.84, 0.92, vCol.a) * (1.0 - milk);
 
-    // Soft refractive/contact undercut shadow along the downward-facing belly of thick veins & teardrop bulbs!
-    float under = smoothstep(0.18, -0.58, N.y) * smoothstep(0.22, 0.85, thick);
-    float sideUndercut = smoothstep(0.32, 0.04, feather) * smoothstep(0.30, 0.88, thick) * (0.35 + 0.65 * max(0.0, -N.y + 0.25));
-    float undercutDark = clamp(under * 0.42 + sideUndercut * 0.28, 0.0, 0.52);
+    // Soft dark refractive/contact undercut shadow beneath downward-facing bulging lobes & overhanging teardrop bulbs
+    float under = smoothstep(0.20, -0.56, N.y) * smoothstep(0.24, 0.85, thick);
+    float sideUndercut = smoothstep(0.38, 0.04, feather) * smoothstep(0.30, 0.88, thick) * (0.35 + 0.65 * max(0.0, -N.y + 0.25));
+    float undercutDark = clamp(under * 0.46 + sideUndercut * 0.30, 0.0, 0.56);
 
-    float wrap = 0.54 + 0.46 * max(dot(N, L1), 0.0);
-    float caustic = pow(max(dot(-V, normalize(L1 + N * 0.52)), 0.0), 2.5) * 1.1;
+    float wrap = 0.56 + 0.44 * max(dot(N, L1), 0.0);
+    float caustic = pow(max(dot(-V, normalize(L1 + N * 0.52)), 0.0), 2.5) * 1.15;
 
-    // Opalescent pearl-milk (Ref 1-3) vs translucent jewel (honey/jelly) vs ink
-    vec3 pearlCol = mix(vec3(0.84, 0.78, 0.75), tint * 1.02, wrap) * (1.0 - undercutDark);
+    // Warm creamy-ivory luminous core vs misty-translucent thin film (Ref 0, 2, 4, 9!)
+    vec3 pearlEdge = vec3(0.86, 0.85, 0.84);
+    vec3 pearlCore = mix(vec3(0.88, 0.84, 0.78), tint * 1.04, wrap);
+    vec3 pearlCol = mix(pearlEdge, pearlCore, smoothstep(0.15, 0.78, thick)) * (1.0 - undercutDark);
+
     vec3 deepJewel = tint * mix(vec3(0.54), tint * 0.70, 0.5);
     vec3 jewelCol = (mix(tint * 0.50, deepJewel, pow(1.0 - ndv, 1.4) * 0.75 + thick * 0.30) + tint * caustic * 0.72) * (1.0 - undercutDark);
     vec3 darkCol = tint * (0.48 + 0.52 * wrap);
     vec3 baseCol = mix(mix(jewelCol, darkCol, isDark), pearlCol, milk);
 
-    // Pure-white dielectric wet reflection streaks independent of fluid tint
-    vec3 specCol = vec3(1.0, 0.995, 0.99) * (spec1 + spec2 + spec3)
-                 + mix(vec3(0.96, 0.98, 1.0), tint, 0.16 * (1.0 - milk)) * (fres * 0.92 + broad);
+    // Pure-white dielectric wet highlight streaks + curved crescent rim sheen + pinpoint sparkles
+    vec3 specCol = vec3(1.0, 0.995, 0.985) * (spec1 + spec2 + spec3 + pinGlint)
+                 + mix(vec3(0.96, 0.98, 1.0), tint, 0.14 * (1.0 - milk)) * (fres * 0.96 + broad);
     vec3 col = baseCol + specCol;
 
-    // Thickness-graded translucency: feathered upper smear & margins stay glassy clear; thick vein & bulb pool softly opalescent (never chalk!)
-    float thickOp = smoothstep(0.06, 0.92, thick);
-    float bodyA = mix(vCol.a * (0.12 + 0.68 * thickOp), vCol.a * (0.14 + 0.66 * thickOp), milk);
-    float shadowA = undercutDark * 0.54;
-    float specA = clamp(spec1 + spec3, 0.0, 1.0) * 0.94 + fres * 0.38;
-    float alpha = clamp((bodyA + shadowA + specA) * feather, 0.0, 0.94);
-    if (alpha < 0.015) discard;
+    float thickOp = smoothstep(0.06, 0.90, thick);
+    float bodyA = mix(vCol.a * (0.10 + 0.70 * thickOp), vCol.a * (0.11 + 0.72 * thickOp), milk);
+    float shadowA = undercutDark * 0.52;
+    float specA = clamp(spec1 + spec3 + pinGlint, 0.0, 1.0) * 0.95 + fres * 0.42;
+    float alpha = clamp((bodyA + shadowA + specA) * softEdge, 0.0, 0.95);
+    if (alpha < 0.012) discard;
     gl_FragColor = vec4(col, alpha);
   }
 `;
 
-/* ---------------- Shader 3: Thin Glossy Surface Splash & Micro-Droplets ---------------- */
+/* ---------------- Shader 3: Glossy Multi-Lobed Floor Puddles (Ref 5, 7, 8!), Splash Hubs & Micro-Droplets ---------------- */
 const SPLAT_VERT = /* glsl */`
   attribute vec4 aTint;
-  attribute vec4 aState; // x: splat progress (0=micro spark, 1=flat wet splash), y: runlet slump, z: seed, w: irregular amp
+  attribute vec4 aState; // x: splat progress (0=flying spark, 1=landed), y: runlet slump OR negative = puddle flag!, z: seed, w: irregular amp
   varying vec3 vWPos;
   varying vec3 vWNrm;
   varying vec4 vTint;
   varying float vThick;
   varying float vSplat;
   varying float vEdge;
+  varying float vPuddle;
 
   vec3 deform(vec3 p, vec4 st) {
     float sp = st.x;
-    float yFlat = mix(p.y, max(p.y, -0.02) * 0.55 + 0.015, sp);
+    float isPud = step(st.y, -0.5);
+    float run = max(0.0, st.y) * sp;
+    float yFlat = mix(p.y, max(p.y, -0.02) * (isPud > 0.5 ? 0.42 : 0.55) + 0.012, sp);
     float rXZ = length(p.xz);
     float ang = atan(p.z, p.x);
-    float tail = mix(1.0, 0.66 + 0.42 * smoothstep(-0.9, 0.7, p.x), sp);
+    float tail = isPud > 0.5 ? 1.0 : mix(1.0, 0.66 + 0.42 * smoothstep(-0.9, 0.7, p.x), sp);
     float rip = 1.0 + st.w * sp * (
-      0.16 * sin(ang * 2.0 + st.z) +
-      0.11 * sin(ang * 4.0 + st.z * 1.7) +
-      0.06 * cos(ang * 6.0 - st.z)
-    ) * smoothstep(0.18, 0.96, rXZ);
+      0.18 * sin(ang * 2.0 + st.z) +
+      0.13 * sin(ang * 3.0 - st.z * 1.3) +
+      0.09 * sin(ang * 5.0 + st.z * 2.1)
+    ) * smoothstep(0.15, 0.96, rXZ);
     vec3 q = vec3(p.x * rip, yFlat, p.z * rip * tail);
-    float run = st.y * sp;
-    q.x += run * smoothstep(-0.35, 0.95, p.x) * (0.35 + 0.65 * smoothstep(-0.01, 0.55, q.y));
-    q.y *= 1.0 + 0.22 * clamp(run * 0.35, 0.0, 1.0) * smoothstep(0.25, 0.95, p.x);
+    // Floor puddle: silky flat meniscus pillow (smooth dome + subtle curved rim lip, NO hard crater wall!)
+    if (isPud > 0.5) {
+      float dome = max(0.0, 1.0 - rXZ * rXZ * 0.85);
+      float rimLip = exp(-pow((rXZ - 0.86) / 0.14, 2.0)) * 0.10 * sp;
+      float coreDome = exp(-rXZ * rXZ * 3.8) * 0.24 * sp;
+      q.y = max(0.0, q.y) * (0.46 + dome * 0.32 + rimLip + coreDome);
+    } else {
+      q.x += run * smoothstep(-0.35, 0.95, p.x) * (0.35 + 0.65 * smoothstep(-0.01, 0.55, q.y));
+      q.y *= 1.0 + 0.22 * clamp(run * 0.35, 0.0, 1.0) * smoothstep(0.25, 0.95, p.x);
+    }
     return q;
   }
 
   void main() {
     vTint = aTint;
     vSplat = aState.x;
+    vPuddle = step(aState.y, -0.5);
     vec3 p = deform(position, aState);
     vec3 n0 = normalize(position);
     vec3 tA = normalize(abs(n0.y) < 0.9 ? cross(vec3(0.0, 1.0, 0.0), n0) : cross(vec3(1.0, 0.0, 0.0), n0));
@@ -216,7 +233,7 @@ const SPLAT_VERT = /* glsl */`
     if (dot(nLoc, n0) < 0.0) nLoc = -nLoc;
 
     vThick = smoothstep(0.0, 0.52, p.y);
-    vEdge = smoothstep(0.45, 0.98, length(position.xz));
+    vEdge = smoothstep(0.28, 0.98, length(position.xz));
     vec4 wp = modelMatrix * instanceMatrix * vec4(p, 1.0);
     vWPos = wp.xyz;
     vWNrm = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * nLoc);
@@ -231,6 +248,7 @@ const SPLAT_FRAG = /* glsl */`
   varying float vThick;
   varying float vSplat;
   varying float vEdge;
+  varying float vPuddle;
 
   void main() {
     vec3 N = normalize(vWNrm);
@@ -243,9 +261,10 @@ const SPLAT_FRAG = /* glsl */`
     vec3 L1 = normalize(vec3(0.30, 0.92, 0.24));
     vec3 L2 = normalize(vec3(-0.70, 0.50, -0.50));
     vec3 L3 = normalize(vec3(0.35, 0.14, 0.92));
-    float spec1 = pow(max(dot(R, L1), 0.0), 340.0) * 5.4;
+    float spec1 = pow(max(dot(R, L1), 0.0), 340.0) * 5.6;
     float spec2 = pow(max(dot(R, L2), 0.0), 110.0) * 1.1;
-    float spec3 = pow(max(dot(R, L3), 0.0), 200.0) * 3.1;
+    float spec3 = pow(max(dot(R, L3), 0.0), 210.0) * 3.4;
+    float pinGlint = pow(max(dot(R, L1), 0.0), 760.0) * 7.0;
     float card = pow(max(dot(R, L1), 0.0), 34.0) * 0.26 + pow(max(dot(R, L3), 0.0), 28.0) * 0.22;
 
     float caustic = pow(max(dot(-V, normalize(L1 + N * 0.55)), 0.0), 2.6) * 1.1;
@@ -253,35 +272,44 @@ const SPLAT_FRAG = /* glsl */`
     float milk = smoothstep(0.62, 0.88, dot(tint, vec3(0.3, 0.5, 0.2)));
     float isDark = smoothstep(0.84, 0.92, vTint.a) * (1.0 - milk);
     float wrap = 0.54 + 0.46 * max(dot(N, L1), 0.0);
-    float under = smoothstep(0.16, -0.55, N.y) * smoothstep(0.18, 0.82, vThick) * 0.36;
+    float under = smoothstep(0.16, -0.55, N.y) * smoothstep(0.18, 0.82, vThick) * 0.38;
+
+    // Special glassy floor puddle optics (Ref 5, 7, 8!):
+    // Translucent dark-wet glossy basin + cloudy pooled center + razor-thin DIRECTIONAL crescent rim highlight (ZERO 360° opaque white ring!)
+    float pudCore = smoothstep(0.68, 0.08, vEdge);
+    float pudRimBand = smoothstep(0.76, 0.90, vEdge) * (1.0 - smoothstep(0.92, 0.99, vEdge));
+    vec2 rimDir = normalize(vec2(N.x, N.z) + vec2(1e-4, 0.0));
+    float arcFront = pow(max(0.0, dot(rimDir, normalize(vec2(0.38, 0.92)))), 5.0);
+    float arcBack  = pow(max(0.0, dot(rimDir, normalize(vec2(-0.55, -0.83)))), 7.0) * 0.55;
+    float crescent = pudRimBand * (arcFront * 1.45 + arcBack);
 
     vec3 deepTint = tint * mix(vec3(0.56), tint * 0.70, 0.5);
     vec3 clearCol = (mix(tint * 0.46, deepTint, rim * 0.72 + vEdge * 0.32) + tint * caustic * 0.72) * (1.0 - under);
-    vec3 pearlCol = mix(vec3(0.85, 0.81, 0.78), tint * 1.02, wrap) * (1.0 - under);
+    vec3 pearlCol = mix(vec3(0.86, 0.82, 0.77), tint * 1.03, wrap) * (1.0 - under);
     vec3 darkCol  = tint * (0.48 + 0.52 * wrap);
-    vec3 baseCol = mix(mix(clearCol, darkCol, isDark), pearlCol, milk) * mix(0.74, 1.0, smoothstep(0.0, 0.22, vThick));
+    vec3 baseCol = mix(mix(clearCol, darkCol, isDark), pearlCol, milk) * mix(0.76, 1.0, smoothstep(0.0, 0.22, vThick));
+    if (vPuddle > 0.5) {
+      baseCol = mix(baseCol * 0.45, baseCol * 1.04, pudCore);
+    }
 
-    vec3 specCol = vec3(1.0, 0.995, 0.99) * (spec1 + spec2 + spec3)
-                 + mix(vec3(0.95, 0.98, 1.0), tint, 0.20 * (1.0 - milk)) * (fres * 1.0 + card);
+    vec3 specCol = vec3(1.0, 0.995, 0.985) * (spec1 + spec2 + spec3 + pinGlint + crescent * vPuddle * 2.2)
+                 + mix(vec3(0.95, 0.98, 1.0), tint, 0.18 * (1.0 - milk)) * (fres * (vPuddle > 0.5 ? 0.52 : 1.05) + card);
     vec3 col = baseCol + specCol;
 
     float clearA = mix(vTint.a * 0.22, min(0.86, vTint.a * 0.90), rim * 0.68 + vEdge * 0.32);
-    float pearlA = vTint.a * (0.24 + 0.68 * vThick);
+    float pearlA = vTint.a * (vPuddle > 0.5 ? (0.07 + 0.64 * pudCore * pudCore) : (0.20 + 0.68 * vThick));
     float alpha = mix(mix(clearA, vTint.a * (0.72 + 0.28 * vThick), isDark), pearlA, milk);
-    float feather = 1.0 - smoothstep(0.76, 1.0, vEdge) * 0.68 * vSplat;
-    alpha = clamp((alpha + under * 0.45 + fres * 0.48 + clamp(spec1 + spec3, 0.0, 1.0) * 0.90) * feather, 0.04, 0.96);
+    float feather = 1.0 - smoothstep(0.72, 1.0, vEdge) * (vPuddle > 0.5 ? 0.96 : 0.72) * vSplat;
+    float rimSpecA = clamp(spec1 + spec3 + pinGlint + crescent * vPuddle * 1.4, 0.0, 1.0) * 0.94;
+    alpha = clamp((alpha + under * 0.45 + fres * (vPuddle > 0.5 ? 0.18 : 0.48)) * feather + rimSpecA * (1.0 - smoothstep(0.94, 1.0, vEdge)), 0.01, 0.95);
     gl_FragColor = vec4(col, alpha);
   }
 `;
 
 /**
- * High-performance Single-Shot ~2 mL Liquid Jet, Surface-Hugging Organic Rivulets & Wet Splash System.
- * Zero per-frame mesh raycasting (< 0.2 ms/frame CPU, 3 batched draw calls total):
- *  - Each click fires ONE coherent ~2 mL arched liquid column gliding along an exact ballistic parabola.
- *  - On landing, pours into Soak (when active), traces 1-2 continuous surface-hugging 3D organic rivulet
- *    ribbons (feathered upper smear -> raised glossy vein -> plump hanging teardrop bulb slowly creeping
- *    downward along gravity), and spawns hanging vertical pendant drips & U-shaped catenary loops beneath
- *    suspended feet/heels/toes!
+ * High-performance Single-Shot ~2 mL Liquid Jet, Surface-Hugging Multi-Lobe Organic Rivulets,
+ * Glossy Floor Puddles & Solid-Shoe Liquid Interaction System.
+ * Zero per-frame raycasts (< 0.25 ms/frame CPU, 3 batched draw calls total).
  */
 export class GelSystem {
   constructor() {
@@ -289,13 +317,13 @@ export class GelSystem {
     this.rivulets = [];
     this.splats = [];
     this.sparks = [];
-    this.blobs = this.splats; // compatibility alias for Strings.autoSpawn & QA
+    this.blobs = this.splats;
     this.prevBelt = 0;
 
     this.group = new Group();
     this.mesh = this.group;
 
-    // 1. Batched continuous tubular jet geometry (1 draw call)
+    // 1. Batched continuous tubular jet geometry (depthWrite: true so mid-flight streams stay sharp in DOF!)
     const totalJV = MAX_JETS * JET_V;
     this.jPos = new Float32Array(totalJV * 3);
     this.jNrm = new Float32Array(totalJV * 3);
@@ -331,7 +359,7 @@ export class GelSystem {
     this.jetMesh.userData.noAO = true;
     this.group.add(this.jetMesh);
 
-    // 2. Batched surface-hugging 3D organic rivulet ribbons (1 draw call for up to 36 creeping rivulets!)
+    // 2. Batched surface-hugging multi-lobe 3D organic rivulet ribbons (up to 44 smooth creeping rivulets!)
     const totalRV = MAX_RIVULETS * RIV_V;
     this.rPos = new Float32Array(totalRV * 3);
     this.rNrm = new Float32Array(totalRV * 3);
@@ -368,9 +396,9 @@ export class GelSystem {
     this.rivMesh.userData.noAO = true;
     this.group.add(this.rivMesh);
 
-    // 3. Instanced glossy wet splashes + tiny ballistic splash micro-droplets (1 draw call)
+    // 3. Instanced glossy floor puddles, impact splashes & ballistic splash micro-droplets
     const cap = MAX_SPLATS + MAX_SPARKS;
-    const sGeo = this.splatGeo = new SphereGeometry(1, 18, 14);
+    const sGeo = this.splatGeo = new SphereGeometry(1, 20, 14);
     this.aTint = new InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(DynamicDrawUsage);
     this.aState = new InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(DynamicDrawUsage);
     sGeo.setAttribute('aTint', this.aTint);
@@ -387,21 +415,19 @@ export class GelSystem {
     this.splatMesh.userData.noAO = true;
     this.group.add(this.splatMesh);
 
-    // Reusable per-frame spine scratch arrays for rivulet mesh construction
     this._spPos = Array.from({ length: R_SEGS + 1 }, () => new Vector3());
     this._spNrm = Array.from({ length: R_SEGS + 1 }, () => new Vector3());
+    this._rawPos = Array.from({ length: 12 }, () => new Vector3());
+    this._rawNrm = Array.from({ length: 12 }, () => new Vector3());
   }
 
   get active() {
     return this.jets.length > 0 || this.rivulets.length > 0 || this.splats.length > 0 || this.sparks.length > 0;
   }
 
-  /**
-   * Fire ONE single crisp ~2 mL arched liquid column from nozzle `origin` to `target` (or `anchor`).
-   * Volume check: r = 1.9 mm, L = 16.5 cm => V = pi * 1.9^2 * 165 = 1.87 mL (~2 mL!).
-   */
+  /** Fire ONE crisp ~2 mL arched liquid column from nozzle `origin` to `target` (or `anchor`). */
   squirt(origin, target, styleId = 'cream', {
-    anchor = null, hitUv = null, normal = null, speed = 2.35, volumeMl = 2.0, onHit = null,
+    anchor = null, hitUv = null, normal = null, shoeHit = null, speed = 2.35, volumeMl = 2.0, onHit = null,
   } = {}) {
     const st = GEL_STYLES[styleId] || GEL_STYLES.cream;
     if (this.jets.length >= MAX_JETS) this.jets.shift();
@@ -418,6 +444,7 @@ export class GelSystem {
       target: tgt,
       anchor: anchor || { type: 'world', pos: tgt.clone(), normal: (normal || UP).clone(), scrolls: true },
       hitUv: hitUv || null,
+      shoeHit: shoeHit || null,
       flightT, dur,
       radius, volumeMl,
       age: 0,
@@ -433,10 +460,43 @@ export class GelSystem {
     return this.squirt(origin, target, styleId, opts);
   }
 
-  /** Directly attach a sleek wet liquid patch + optional creeping rivulet onto an anchor (fluid dab tool). */
-  attach(anchor, styleId = 'cream', { radius = 0.007, soak = null, strings = null, hitUv = null, splashDir = null, runlet = false } = {}) {
+  /** Spawn a glassy multi-lobed floor puddle with bright crescent meniscus rim (Ref 0, 5, 7, 8!). */
+  spawnFloorPuddle(pos, colorArr = [0.985, 0.968, 0.925], opacity = 0.78, radius = 0.018) {
+    // Coalesce into an existing nearby puddle instead of cluttering!
+    for (const sp of this.splats) {
+      if (sp.isPuddle && sp.pos.distanceTo(pos) < sp.radius * 0.85 + radius * 0.65) {
+        sp.radius = Math.min(0.048, Math.hypot(sp.radius, radius * 0.65));
+        sp.height = Math.min(0.0022, sp.height + 0.00025);
+        return sp;
+      }
+    }
+    const anc = { type: 'world', pos: new Vector3(pos.x, 0.0005, pos.z), normal: new Vector3(0, 1, 0), scrolls: true };
+    return this._pushSplat({
+      styleId: 'cream', st: GEL_STYLES.cream,
+      colorArr: colorArr.slice(), opacity,
+      attached: true, anchor: anc, isPuddle: true,
+      pos: anc.pos.clone(), nrm: UP.clone(), tanDir: new Vector3(1, 0, 0),
+      radius, streak: 1.05 + Math.random() * 0.25,
+      height: Math.min(0.0018, 0.0009 + radius * 0.025),
+      splatT: 0.25, slump: -1, age: 0, stringCool: 1.0,
+      seed: Math.random() * 6.28, irreg: 0.52 + Math.random() * 0.35,
+    });
+  }
+
+  /** Directly attach wet liquid onto any anchor (legs, worn shoes, solid TakenOffShoes, or floor). */
+  attach(anchor, styleId = 'cream', { radius = 0.007, soak = null, strings = null, takenOff = null, shoeHit = null, hitUv = null, splashDir = null, runlet = false } = {}) {
     const st = GEL_STYLES[styleId] || GEL_STYLES.cream;
     if (!evalAnchor(anchor, _p, _n)) return null;
+
+    // Pouring/painting inside a solid shoe fills its 3D ShoePool!
+    if (shoeHit?.isInside && takenOff) {
+      takenOff.addLiquid(shoeHit.shoeIdx, _p, st.color, st.opacity, 0.85);
+    }
+
+    if (anchor.type === 'world') {
+      return this.spawnFloorPuddle(_p, st.color, st.opacity, Math.max(0.013, radius * 2.0));
+    }
+
     const dir = (splashDir ? splashDir.clone() : new Vector3((Math.random() - 0.5) * 0.4, -1, (Math.random() - 0.5) * 0.4));
     dir.addScaledVector(_n, -dir.dot(_n));
     if (dir.lengthSq() < 1e-6) dir.set(0, -1, 0).addScaledVector(_n, _n.y);
@@ -445,29 +505,29 @@ export class GelSystem {
 
     const sp = this._pushSplat({
       styleId, st,
-      colorArr: st.color.slice(), opacity: st.opacity,
-      attached: true, anchor,
+      colorArr: st.color.slice(), opacity: shoeHit?.isInside ? st.opacity * 0.55 : st.opacity * 0.72,
+      attached: true, anchor, isPuddle: false,
       pos: _p.clone(), nrm: _n.clone(), tanDir: dir,
-      radius: runlet ? radius * 0.52 : radius * 0.72,
-      streak: runlet ? (1.9 + Math.random() * 0.6) : (1.28 + Math.random() * 0.45),
-      height: Math.min(0.0014, radius * 0.16),
-      splatT: 0.28, slump: runlet ? 0.40 : 0.10, age: 0, stringCool: 0.35,
+      radius: runlet ? radius * 0.50 : radius * 0.65,
+      streak: runlet ? (1.8 + Math.random() * 0.5) : (1.25 + Math.random() * 0.40),
+      height: Math.min(0.0010, radius * 0.12),
+      splatT: 0.32, slump: runlet ? 0.35 : 0.10, age: 0, stringCool: 0.35,
       seed: Math.random() * 6.28, irreg: 0.38 + Math.random() * 0.3,
     });
 
     const hasSoak = !!(soak && anchor.type === 'leg' && soak.leg === anchor.leg && hitUv);
     if (hasSoak) {
       soak.splat(hitUv.u, hitUv.v, Math.max(0.0045, radius * 0.8), 0.08);
-    } else if ((anchor.type === 'leg' || anchor.type === 'part') && Math.random() < 0.65) {
-      this._spawnRivulet(anchor, styleId, st, { length: 0.036 + Math.random() * 0.028, width: 0.0028 + Math.random() * 0.0011, sway: (Math.random() - 0.5) * 0.45 });
+    } else if (!shoeHit?.isInside && (anchor.type === 'leg' || anchor.type === 'part' || anchor.type === 'mesh') && Math.random() < 0.70) {
+      this._spawnRivulet(anchor, styleId, st, { length: 0.032 + Math.random() * 0.026, width: 0.0026 + Math.random() * 0.0010, sway: (Math.random() - 0.5) * 0.45 });
     }
 
-    if (strings && st.stringy > 0.55 && this.splats.length >= 2) {
+    if (strings && st.stringy > 0.50 && this.splats.length >= 2) {
       const prev = this.splats[this.splats.length - 2];
-      if (prev && prev !== sp && prev.anchor && prev.pos.distanceTo(_p) < 0.085 && prev.pos.distanceTo(_p) > 0.015) {
+      if (prev && prev !== sp && prev.anchor && !prev.isPuddle && prev.pos.distanceTo(_p) < 0.090 && prev.pos.distanceTo(_p) > 0.015) {
         strings.spawn(prev.anchor, anchor, {
           color: st.color, opacity: Math.min(0.84, st.opacity + 0.08),
-          radius: 0.0013, maxLen: 0.115, sag: _p.y > 0.06 ? 0.024 : 0.012,
+          radius: 0.0013, maxLen: 0.12, sag: _p.y > 0.045 ? 0.020 : 0.010,
         });
       }
     }
@@ -480,8 +540,25 @@ export class GelSystem {
     return sp;
   }
 
-  /** Snap a nearby world point onto the closest live deformed surface vertex of a leg or shoe part (called ONCE at impact time!). */
+  /** Snap a nearby world point onto the closest surface vertex of a leg, worn shoe part, or standalone solid shoe mesh (called ONCE at impact!). */
   _snapAnchor(anchor, worldTarget) {
+    if (anchor?.type === 'mesh' && anchor.mesh?.geometry?.attributes?.position) {
+      const { mesh } = anchor;
+      mesh.updateWorldMatrix(true, false);
+      const inv = mesh.matrixWorld.clone().invert();
+      const want = worldTarget.clone().applyMatrix4(inv);
+      const p = mesh.geometry.attributes.position.array;
+      const n = p.length / 3;
+      const step = n > 2400 ? 2 : 1;
+      let best = -1, bestD = 0.00050;
+      for (let i = 0; i < n; i += step) {
+        const k = i * 3;
+        const dx = p[k] - want.x, dy = p[k + 1] - want.y, dz = p[k + 2] - want.z;
+        const d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 < bestD) { bestD = d2; best = i; }
+      }
+      return best >= 0 ? { type: 'mesh', mesh, idx: best, flipNormal: anchor.flipNormal } : null;
+    }
     if (anchor?.type === 'leg' && anchor.leg?.outer?.p) {
       const { leg, layer } = anchor;
       leg.root.updateWorldMatrix(true, false);
@@ -490,7 +567,7 @@ export class GelSystem {
       const p = layer.p, s = layer.s, used = layer.used, n = layer.n;
       const hy = leg.U.uHinge.value.x, hz = leg.U.uHinge.value.y, beta = leg.beta || 0;
       const m0 = leg.U.uLeg.value[0].elements, m1 = leg.U.uLeg.value[1].elements;
-      let best = -1, bestD = 0.00045; // within ~21 mm
+      let best = -1, bestD = 0.00045;
       for (let i = 0; i < n; i += 2) {
         if (used && !used[i]) continue;
         const k = i * 3;
@@ -542,12 +619,12 @@ export class GelSystem {
         const d2 = dx * dx + dy * dy + dz * dz;
         if (d2 < bestD) { bestD = d2; best = i; }
       }
-      return best >= 0 ? { type: 'part', leg, mesh, idx: best } : null;
+      return best >= 0 ? { type: 'part', leg, mesh, idx: best, flipNormal: anchor.flipNormal } : null;
     }
     return null;
   }
 
-  /** Trace a continuous curved 10-node surface-hugging spine following gravity down the leg/foot/shoe. */
+  /** Trace a continuous curved 10-node surface-hugging spine following gravity down skin, sock, or solid shoe. */
   _spawnRivulet(startAnchor, styleId, st, {
     length = 0.056, width = 0.0034, sway = 0, sideBias = 0, startProgress = 0.14,
   } = {}) {
@@ -561,28 +638,26 @@ export class GelSystem {
     const seed = Math.random() * 6.28;
 
     for (let s = 1; s <= nSteps; s++) {
-      // Gravity -Y projected onto local surface tangent, plus subtle organic meander / fork divergence
       const down = new Vector3(0, -1, 0).addScaledVector(curNrm, curNrm.y);
       if (down.lengthSq() < 0.025) {
-        // Near horizontal top of foot/instep: drift forward/sideways toward the sloped edge!
         down.set(sideBias || (Math.random() - 0.5) * 0.6, -0.35, 0.85).addScaledVector(curNrm, -0.35);
       }
       down.normalize();
       const side = new Vector3().crossVectors(curNrm, down);
       if (side.lengthSq() > 1e-6) side.normalize();
-      const bend = sway * Math.sin(s * 0.72 + seed) + sideBias * Math.exp(-s * 0.45);
+      const bend = sway * Math.sin(s * 0.78 + seed) + sideBias * Math.exp(-s * 0.42);
       const nextPt = curPos.clone()
         .addScaledVector(down, stepLen)
         .addScaledVector(side, stepLen * bend);
 
       const snapped = this._snapAnchor(curAnc, nextPt);
       if (!snapped || !evalAnchor(snapped, _pA, _nA)) break;
-      if (_pA.distanceTo(curPos) < 0.0022) break; // reached mesh boundary / bottom tip!
+      if (_pA.distanceTo(curPos) < 0.0020) break;
       nodes.push(snapped);
       curAnc = snapped;
       curPos.copy(_pA);
       curNrm.copy(_nA);
-      if (curPos.y <= 0.004) break;
+      if (curPos.y <= 0.0035) break;
     }
 
     if (nodes.length < 3) return null;
@@ -592,11 +667,15 @@ export class GelSystem {
       colorArr: st.color.slice(), opacity: st.opacity,
       nodes,
       width,
-      height: Math.min(0.0024, width * 0.54),
+      height: Math.min(0.0025, width * 0.56),
       progress: startProgress,
       speed: 0.24 + st.slump * 0.34,
       age: 0,
       seed,
+      // Asymmetric intermediate viscous lobes along the meandering vein (Ref 9!)
+      lobe1: 0.36 + Math.random() * 0.14,
+      lobe2: 0.62 + Math.random() * 0.12,
+      lobeAmp: 0.35 + Math.random() * 0.35,
       tipPos: curPos.clone(),
       tipNrm: curNrm.clone(),
       tipAnchor: nodes[nodes.length - 1],
@@ -607,8 +686,8 @@ export class GelSystem {
     return riv;
   }
 
-  _spawnImpact(jet, hitPos, hitNrm, hitVel, { soak, strings }) {
-    const { st, styleId, anchor, hitUv } = jet;
+  _spawnImpact(jet, hitPos, hitNrm, hitVel, { soak, strings, takenOff }) {
+    const { st, styleId, anchor, hitUv, shoeHit } = jet;
     const tanV = hitVel.clone().addScaledVector(hitNrm, -hitVel.dot(hitNrm));
     const tanLen = tanV.length();
     if (tanLen > 0.15) tanV.divideScalar(tanLen);
@@ -618,69 +697,129 @@ export class GelSystem {
       else tanV.normalize();
     }
 
-    const hasSoak = !!(soak && anchor.type === 'leg' && soak.leg === anchor.leg && hitUv);
+    // ---- Case A: Hit the floor -> glossy multi-lobed translucent floor puddle (Ref 0, 5, 7, 8!) ----
+    if (anchor.type === 'world') {
+      const pud = this.spawnFloorPuddle(hitPos, st.color, st.opacity, 0.019 + Math.random() * 0.009);
+      this._spawnSparks(hitPos, hitNrm, tanV, st);
+      jet.onHit?.(pud, anchor);
+      return;
+    }
 
-    // 1. Compact glossy splash hub at impact point (when rivulets are spawned on legs/shoes, keep hub ultra-thin & feathered so no "mushroom cap" hides the rivulet smear!)
-    const spawnsRiv = !hasSoak && (anchor.type === 'leg' || anchor.type === 'part');
+    // ---- Case B: Hit INSIDE a solid shoe (lining / insole pool mouth) -> fill ShoePool + ripple + strap/rim filaments (Ref 4 & 6!) ----
+    if (shoeHit?.isInside && takenOff) {
+      takenOff.addLiquid(shoeHit.shoeIdx, hitPos, st.color, st.opacity, jet.volumeMl);
+      // Optional delicate wall-lining rivulet dripping down into the pool if hit high on the inner leather wall
+      if (shoeHit.part === 'lining' && hitPos.y > 0.032) {
+        this._spawnRivulet(anchor, styleId, st, { length: 0.026, width: 0.0026, sway: (Math.random() - 0.5) * 0.4 });
+      }
+      // If the shoe has a Mary Jane strap, spin a gleaming filament from the strap across the open mouth (Ref 4!)
+      const strapMesh = shoeHit.pair?.parts?.strap;
+      if (strings && strapMesh && st.stringy > 0.5 && Math.random() < 0.65) {
+        const strapAnc = this._snapAnchor({ type: 'mesh', mesh: strapMesh }, hitPos.clone().add(new Vector3(0, 0.035, 0)));
+        if (strapAnc) {
+          strings.spawn(strapAnc, anchor, {
+            color: st.color, opacity: Math.min(0.86, st.opacity + 0.08),
+            radius: 0.0014, maxLen: 0.13, sag: 0.014, life: 16,
+          });
+        }
+      }
+      this._spawnSparks(hitPos, UP, tanV, st, 4);
+      jet.onHit?.(null, anchor);
+      return;
+    }
+
+    const hasSoak = !!(soak && anchor.type === 'leg' && soak.leg === anchor.leg && hitUv);
+    const spawnsRiv = !hasSoak && (anchor.type === 'leg' || anchor.type === 'part' || anchor.type === 'mesh');
+
+    // 1. Subtle ultra-thin splash hub (never forms a chalk mushroom cap over feathered rivulets!)
     const main = this._pushSplat({
       styleId, st,
-      colorArr: st.color.slice(), opacity: spawnsRiv ? st.opacity * 0.36 : st.opacity,
-      attached: true, anchor,
+      colorArr: st.color.slice(), opacity: spawnsRiv ? st.opacity * 0.34 : st.opacity,
+      attached: true, anchor, isPuddle: false,
       pos: hitPos.clone(), nrm: hitNrm.clone(), tanDir: tanV.clone(),
-      radius: hasSoak ? 0.0036 : (spawnsRiv ? (0.0038 + Math.random() * 0.0010) : (0.0052 + Math.random() * 0.0014)),
+      radius: hasSoak ? 0.0036 : (spawnsRiv ? (0.0036 + Math.random() * 0.0010) : (0.0052 + Math.random() * 0.0014)),
       streak: hasSoak ? 1.20 : (1.32 + Math.random() * 0.25),
-      height: spawnsRiv ? 0.00032 : (hasSoak ? 0.00095 : 0.00125),
+      height: spawnsRiv ? 0.00030 : (hasSoak ? 0.00095 : 0.00125),
       splatT: 0.35, slump: 0.12, age: 0, stringCool: 0.4,
       seed: Math.random() * 6.28, irreg: 0.36,
     });
 
-    // 2. Continuous surface-hugging organic 3D rivulet(s) ending in plump hanging teardrop bulbs (Ref 1!)
-    if (!hasSoak && (anchor.type === 'leg' || anchor.type === 'part')) {
+    // 2. Continuous surface-hugging multi-lobe 3D rivulets down legs OR glossy solid shoe leather/straps!
+    if (spawnsRiv) {
+      const onShoe = anchor.type === 'mesh' || anchor.type === 'part';
+      const baseLen = onShoe ? (0.034 + Math.random() * 0.026) : (0.050 + Math.random() * 0.034);
       const mainRiv = this._spawnRivulet(anchor, styleId, st, {
-        length: 0.048 + Math.random() * 0.032,
-        width: 0.0032 + Math.random() * 0.0011,
-        sway: (Math.random() - 0.5) * 0.55,
+        length: baseLen,
+        width: (onShoe ? 0.0029 : 0.0033) + Math.random() * 0.0011,
+        sway: (Math.random() - 0.5) * 0.65,
       });
-      // 65% chance of an organic Y-forked secondary rivulet branch (like left side of Reference Image 1!)
-      if (mainRiv && Math.random() < 0.65) {
+      if (mainRiv && Math.random() < 0.68) {
         const forkBias = (Math.random() < 0.5 ? 1 : -1) * (0.65 + Math.random() * 0.35);
         this._spawnRivulet(anchor, styleId, st, {
-          length: 0.030 + Math.random() * 0.022,
-          width: 0.0024 + Math.random() * 0.0008,
-          sway: (Math.random() - 0.5) * 0.4,
+          length: baseLen * 0.65,
+          width: 0.0023 + Math.random() * 0.0008,
+          sway: (Math.random() - 0.5) * 0.45,
           sideBias: forkBias,
         });
       }
+
+      // Special Mary Jane strap interaction (Ref 4!): hitting the strap hangs a gleaming drip/catenary straight off the strap AND drips a splash into the insole pool below!
+      if (shoeHit?.part === 'strap' && takenOff) {
+        if (strings && st.stringy > 0.45) {
+          strings.spawnPendant(anchor, {
+            color: st.color, opacity: Math.min(0.86, st.opacity + 0.08),
+            radius: 0.0017, length: 0.024 + Math.random() * 0.020, life: 15,
+          });
+        }
+        // Secondary trickle into the insole directly under the strap
+        takenOff.addLiquid(shoeHit.shoeIdx, hitPos.clone().setY(0.025), st.color, st.opacity, jet.volumeMl * 0.45);
+      } else if (shoeHit && hitPos.y > 0.045 && takenOff) {
+        // Splashing right on the upper collar rim spills a little over into the insole too (Ref 4 & 6!)
+        takenOff.addLiquid(shoeHit.shoeIdx, hitPos.clone().setY(0.025), st.color, st.opacity, jet.volumeMl * 0.25);
+      }
     }
 
-    // 3. Connect nearby viscous impacts with a delicate 3D U-shaped catenary loop (Ref 2!)
-    if (strings && st.stringy > 0.50 && this.splats.length >= 2) {
+    // 3. Connect nearby viscous impacts with a delicate 3D U-shaped catenary loop (skip low floor-hugging sole points so loops never clip under the arch!)
+    if (strings && st.stringy > 0.50 && hitPos.y > 0.028 && shoeHit?.part !== 'sole' && this.splats.length >= 2) {
       for (let k = this.splats.length - 2; k >= Math.max(0, this.splats.length - 8); k--) {
         const prev = this.splats[k];
-        if (!prev || prev === main || prev.anchor === anchor) continue;
+        if (!prev || prev === main || prev.isPuddle || prev.anchor === anchor || prev.pos.y < 0.028) continue;
         const d = prev.pos.distanceTo(hitPos);
-        if (d > 0.016 && d < 0.092) {
-          const hanging = hitPos.y > 0.055 && prev.pos.y > 0.055;
+        if (d > 0.016 && d < 0.095) {
+          const hanging = hitPos.y > 0.042 && prev.pos.y > 0.042;
           strings.spawn(prev.anchor, anchor, {
-            color: st.color, opacity: Math.min(0.84, st.opacity + 0.08),
-            radius: 0.0013, maxLen: 0.125, sag: hanging ? (0.022 + Math.random() * 0.014) : 0.010,
+            color: st.color, opacity: Math.min(0.86, st.opacity + 0.08),
+            radius: 0.0013, maxLen: 0.13, sag: hanging ? (0.018 + Math.random() * 0.014) : 0.009, life: 14,
           });
           break;
         }
       }
     }
 
-    // 4. Spawn 6 tiny sparkling splash micro-droplets (analytic ballistic -> floor y=0, ZERO raycasts!)
+    // 4. Sparkling ballistic micro-droplets
+    this._spawnSparks(hitPos, hitNrm, tanV, st);
+
+    // 5. Soak lubrication deposit when hitting active Soak leg
+    if (hasSoak) {
+      soak.splat(hitUv.u, hitUv.v, 0.0068, Math.min(0.95, jet.volumeMl * 0.45));
+    }
+
+    jet.onHit?.(main, anchor);
+  }
+
+  _spawnSparks(hitPos, hitNrm, tanV, st, count = 6) {
     _t1.copy(tanV);
-    _t2.crossVectors(hitNrm, _t1).normalize();
-    for (let k = 0; k < 6; k++) {
+    _t2.crossVectors(hitNrm, _t1);
+    if (_t2.lengthSq() < 1e-6) _t2.set(1, 0, 0);
+    else _t2.normalize();
+    for (let k = 0; k < count; k++) {
       if (this.sparks.length >= MAX_SPARKS) this.sparks.shift();
-      const ang = (k / 6) * Math.PI * 2 + (Math.random() - 0.5) * 0.7;
-      const spd = 0.32 + Math.random() * 0.62;
+      const ang = (k / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.7;
+      const spd = 0.28 + Math.random() * 0.55;
       const vel = new Vector3()
         .addScaledVector(_t1, Math.cos(ang) * spd)
         .addScaledVector(_t2, Math.sin(ang) * spd)
-        .addScaledVector(hitNrm, 0.16 + Math.random() * 0.26);
+        .addScaledVector(hitNrm, 0.14 + Math.random() * 0.24);
       this.sparks.push({
         colorArr: st.color.slice(), opacity: st.opacity * 0.92,
         pos: hitPos.clone().addScaledVector(hitNrm, 0.002),
@@ -691,13 +830,6 @@ export class GelSystem {
         seed: Math.random() * 6.28,
       });
     }
-
-    // 5. Initial Soak hit pulse if leg has active lubrication solver
-    if (hasSoak) {
-      soak.splat(hitUv.u, hitUv.v, 0.0068, Math.min(0.95, jet.volumeMl * 0.45));
-    }
-
-    jet.onHit?.(main, anchor);
   }
 
   clear() {
@@ -712,13 +844,23 @@ export class GelSystem {
 
   _jetPoint(jet, targetPos, u, out) {
     const T = jet.flightT;
-    const t = u * T;
     out.lerpVectors(jet.origin, targetPos, u);
     out.y += 0.5 * G_JET * T * T * u * (1 - u);
     return out;
   }
 
-  update(dt, { soak = null, strings = null, belt = 0 } = {}) {
+  /** Catmull-Rom smooth vector interpolation between P1 and P2 given neighbors P0 and P3. */
+  _catmull(p0, p1, p2, p3, t, out) {
+    const t2 = t * t, t3 = t2 * t;
+    out.set(
+      0.5 * ((2 * p1.x) + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
+      0.5 * ((2 * p1.y) + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3),
+      0.5 * ((2 * p1.z) + (-p0.z + p2.z) * t + (2 * p0.z - 5 * p1.z + 4 * p2.z - p3.z) * t2 + (-p0.z + 3 * p1.z - 3 * p2.z + p3.z) * t3),
+    );
+    return out;
+  }
+
+  update(dt, { soak = null, strings = null, takenOff = null, belt = 0 } = {}) {
     const dBelt = belt - this.prevBelt;
     this.prevBelt = belt;
     const h = Math.min(Math.max(dt, 1e-4), 0.035);
@@ -736,7 +878,7 @@ export class GelSystem {
         jet.landed = true;
         _v.subVectors(jet.target, jet.origin).divideScalar(jet.flightT);
         _v.y -= 0.5 * G_JET * jet.flightT;
-        this._spawnImpact(jet, jet.target, _n, _v, { soak, strings });
+        this._spawnImpact(jet, jet.target, _n, _v, { soak, strings, takenOff });
       }
       if (jet.landed && jet.age < jet.flightT + jet.dur && soak && jet.anchor.type === 'leg' && soak.leg === jet.anchor.leg && jet.hitUv) {
         const share = Math.min(1, h / jet.dur);
@@ -802,59 +944,61 @@ export class GelSystem {
       this.jetGeo.setDrawRange(0, 0);
     }
 
-    // ---- 2. Advance & build continuous surface-hugging 3D organic rivulet ribbons ----
+    // ---- 2. Advance & build smooth Catmull-Rom multi-lobe surface-hugging 3D rivulets ----
     let rKeep = 0;
-    const { rPos, rNrm, rCol, rThick, _spPos, _spNrm } = this;
+    const { rPos, rNrm, rCol, rThick, _spPos, _spNrm, _rawPos, _rawNrm } = this;
     for (let i = 0; i < this.rivulets.length; i++) {
       const riv = this.rivulets[i];
-      if (!evalAnchor(riv.nodes[0], _pA, _nA)) continue;
-      riv.age += h;
-      // Smooth decelerating viscous downward creep along the pre-snapped surface spine
-      const remain = 1 - riv.progress;
-      riv.progress = Math.min(1, riv.progress + remain * riv.speed * h * 2.1 + h * 0.045);
-
       const nCount = riv.nodes.length;
-      const maxSpan = (nCount - 1) * riv.progress;
       let valid = true;
-
-      // Evaluate current animated world-space spine points & normals
-      for (let r = 0; r <= R_SEGS; r++) {
-        const f = r / R_SEGS;
-        const idxF = f * maxSpan;
-        const i0 = Math.min(nCount - 2, Math.floor(idxF));
-        const frac = idxF - i0;
-        if (!evalAnchor(riv.nodes[i0], _pA, _nA) || !evalAnchor(riv.nodes[i0 + 1], _pB, _nB)) {
+      for (let nIdx = 0; nIdx < nCount; nIdx++) {
+        if (!evalAnchor(riv.nodes[nIdx], _rawPos[nIdx], _rawNrm[nIdx])) {
           valid = false;
           break;
         }
-        _spPos[r].lerpVectors(_pA, _pB, frac);
-        _spNrm[r].lerpVectors(_nA, _nB, frac).normalize();
       }
       if (!valid) continue;
+
+      riv.age += h;
+      const remain = 1 - riv.progress;
+      riv.progress = Math.min(1, riv.progress + remain * riv.speed * h * 2.1 + h * 0.045);
+
+      const maxSpan = (nCount - 1) * riv.progress;
+      for (let r = 0; r <= R_SEGS; r++) {
+        const f = r / R_SEGS;
+        const idxF = f * maxSpan;
+        const i1 = Math.min(nCount - 2, Math.floor(idxF));
+        const frac = idxF - i1;
+        const i0 = Math.max(0, i1 - 1);
+        const i2 = i1 + 1;
+        const i3 = Math.min(nCount - 1, i1 + 2);
+        this._catmull(_rawPos[i0], _rawPos[i1], _rawPos[i2], _rawPos[i3], frac, _spPos[r]);
+        _spNrm[r].lerpVectors(_rawNrm[i1], _rawNrm[i2], frac).normalize();
+      }
 
       riv.tipPos.copy(_spPos[R_SEGS]);
       riv.tipNrm.copy(_spNrm[R_SEGS]);
 
-      // Spawn Reference 2 & 3 hanging vertical pendant drip ONLY from genuine downward-facing underside surfaces (heel, arch, sole edge, toes — NEVER mid-shin!)
-      if (strings && riv.st.stringy > 0.45 && riv.progress >= 0.78 && riv.tipPos.y > 0.055) {
+      // Spawn hanging vertical pendant drip ONLY from genuine downward-facing underside surfaces (heel, arch, sole, toes, strap)
+      if (strings && riv.st.stringy > 0.45 && riv.progress >= 0.78 && riv.tipPos.y > 0.032) {
         if (!riv.pendantDone && riv.tipNrm.y < -0.06) {
           riv.pendantDone = true;
           strings.spawnPendant(riv.tipAnchor, {
-            color: riv.colorArr, opacity: Math.min(0.84, riv.opacity + 0.08),
+            color: riv.colorArr, opacity: Math.min(0.86, riv.opacity + 0.08),
             radius: Math.min(0.0020, riv.width * 0.46),
-            length: 0.030 + Math.random() * 0.036,
-            life: 13,
+            length: Math.min(riv.tipPos.y - 0.01, 0.032 + Math.random() * 0.038),
+            life: 14,
           });
         }
-        if (!riv.loopDone && riv.tipNrm.y < 0.06 && this.rivulets.length >= 2) {
+        if (!riv.loopDone && riv.tipNrm.y < 0.08 && this.rivulets.length >= 2) {
           for (let j = 0; j < rKeep; j++) {
             const other = this.rivulets[j];
             const d = other.tipPos.distanceTo(riv.tipPos);
-            if (d > 0.018 && d < 0.082 && other.tipPos.y > 0.055 && other.tipNrm.y < 0.10) {
+            if (d > 0.018 && d < 0.085 && other.tipPos.y > 0.035 && other.tipNrm.y < 0.10) {
               riv.loopDone = true;
               strings.spawn(other.tipAnchor, riv.tipAnchor, {
-                color: riv.colorArr, opacity: Math.min(0.84, riv.opacity + 0.08),
-                radius: 0.0014, maxLen: 0.125, sag: 0.022 + Math.random() * 0.016, life: 13,
+                color: riv.colorArr, opacity: Math.min(0.86, riv.opacity + 0.08),
+                radius: 0.0014, maxLen: 0.13, sag: 0.022 + Math.random() * 0.016, life: 14,
               });
               break;
             }
@@ -862,7 +1006,6 @@ export class GelSystem {
         }
       }
 
-      // Build arched half-dome ribbon along the curved surface spine
       const baseV = rKeep * RIV_V;
       const c = riv.colorArr, op = riv.opacity;
       for (let r = 0; r <= R_SEGS; r++) {
@@ -876,32 +1019,32 @@ export class GelSystem {
         _tan.normalize();
         _u.crossVectors(N, _tan).normalize();
 
-        // Iconic Reference 1 profile:
-        //  f = 0.00..0.20 : wide feathered thin upper smear
-        //  f = 0.20..0.76 : slender curved raised convex vein
-        //  f = 0.76..0.95 : plump rounded hanging teardrop bulb!
-        //  f = 0.95..1.00 : smooth hemispherical tip closure
-        const topSmear = 0.72 * Math.exp(-(((f - 0.06) / 0.14) ** 2));
-        const veinWave = 0.56 * (1 + 0.13 * Math.sin(f * 15 + riv.seed));
-        const bulbW = 0.68 * Math.exp(-(((f - 0.87) / 0.095) ** 2));
+        // Multi-lobe viscous organic profile (Ref 0, 1, 9!):
+        //  - Wispy feathered upper smear (f = 0..0.28)
+        //  - Asymmetric swollen tear-beads along meandering mid-vein (lobe1 & lobe2)
+        //  - Plump rounded overhanging teardrop bulb at lower head (f = 0.78..0.96)
+        const topSmear = 0.76 * Math.exp(-(((f - 0.05) / 0.15) ** 2));
+        const lobe1 = riv.lobeAmp * 0.44 * Math.exp(-(((f - riv.lobe1) / 0.085) ** 2));
+        const lobe2 = riv.lobeAmp * 0.52 * Math.exp(-(((f - riv.lobe2) / 0.090) ** 2));
+        const veinBase = 0.44 * (1 + 0.14 * Math.sin(f * 16 + riv.seed));
+        const bulbW = 0.74 * Math.exp(-(((f - 0.87) / 0.095) ** 2));
         const tipCap = f > 0.93 ? Math.sqrt(Math.max(0, 1 - ((f - 0.93) / 0.07) ** 2)) : 1;
-        const halfW = riv.width * (topSmear + veinWave + bulbW) * tipCap;
+        const halfW = riv.width * (topSmear + veinBase + lobe1 + lobe2 + bulbW) * tipCap;
 
-        const topThin = Math.min(1, f / 0.26);
-        const bulbH = 1 + 0.96 * Math.exp(-(((f - 0.88) / 0.095) ** 2));
-        const domeH = riv.height * (0.10 + 0.56 * topThin) * bulbH * tipCap;
+        const topThin = Math.min(1, f / 0.30);
+        const lobeH = 1 + (lobe1 + lobe2) * 0.95 + 1.02 * Math.exp(-(((f - 0.88) / 0.095) ** 2));
+        const domeH = riv.height * (0.08 + 0.52 * topThin) * lobeH * tipCap;
 
-        const topFeather = Math.min(1, f / 0.24);
-        // Downward normal tilt right on the bottom belly of the plump teardrop bulb (creates Reference 1's undercut shadow!)
-        const tipTilt = f > 0.86 ? ((f - 0.86) / 0.14) * 0.92 : (f < 0.14 ? -0.35 * (1 - f / 0.14) : 0);
-        const slopeRatio = Math.min(2.2, (domeH / Math.max(halfW, 1e-4)) * 1.55);
+        const topFeather = Math.min(1, f / 0.28);
+        const tipTilt = f > 0.85 ? ((f - 0.85) / 0.15) * 0.95 : (f < 0.16 ? -0.35 * (1 - f / 0.16) : 0);
+        const slopeRatio = Math.min(2.3, (domeH / Math.max(halfW, 1e-4)) * 1.65);
 
         for (let k = 0; k < R_RAD; k++) {
           const s = k / (R_RAD - 1);
           const ang = s * Math.PI;
-          const cx = -Math.cos(ang); // -1..+1 across rivulet width
-          const sy = Math.sin(ang);  // 0 at margins, 1 at crest
-          const lift = domeH * Math.pow(sy, 0.78) - 0.00018 * (1 - sy); // tucked 0.18 mm at margins for zero gap
+          const cx = -Math.cos(ang);
+          const sy = Math.sin(ang);
+          const lift = domeH * Math.pow(sy, 0.76) - 0.00018 * (1 - sy);
 
           let nx = _u.x * (cx * slopeRatio) + N.x * Math.max(0.16, sy) + _tan.x * tipTilt;
           let ny = _u.y * (cx * slopeRatio) + N.y * Math.max(0.16, sy) + _tan.y * tipTilt;
@@ -916,8 +1059,8 @@ export class GelSystem {
           rPos[v3 + 2] = P.z + _u.z * (cx * halfW) + N.z * lift;
           rNrm[v3] = nx; rNrm[v3 + 1] = ny; rNrm[v3 + 2] = nz;
           rCol[v4] = c[0]; rCol[v4 + 1] = c[1]; rCol[v4 + 2] = c[2]; rCol[v4 + 3] = op;
-          rThick[v2] = Math.min(1, (domeH / 0.0021) * (0.28 + 0.72 * sy));
-          rThick[v2 + 1] = topFeather * Math.min(1, sy / 0.24) * (f > 0.97 ? (1 - f) / 0.03 : 1);
+          rThick[v2] = Math.min(1, (domeH / 0.0021) * (0.24 + 0.76 * sy));
+          rThick[v2 + 1] = topFeather * Math.min(1, sy / 0.28) * (f > 0.97 ? (1 - f) / 0.03 : 1);
         }
       }
 
@@ -934,7 +1077,7 @@ export class GelSystem {
       this.rivGeo.setDrawRange(0, 0);
     }
 
-    // ---- 3. Update surface-hugging wet splashes ----
+    // ---- 3. Update surface splashes & glossy floor puddles ----
     const tint = this.aTint.array, state = this.aState.array;
     let outN = 0, sKeep = 0;
     for (let i = 0; i < this.splats.length; i++) {
@@ -945,17 +1088,19 @@ export class GelSystem {
       sp.stringCool = Math.max(0, sp.stringCool - h);
       sp.pos.copy(_p);
       sp.nrm.copy(_n);
-      sp.splatT = Math.min(1, sp.splatT + h * 12);
+      sp.splatT = Math.min(1, sp.splatT + h * (sp.isPuddle ? 4.5 : 12));
 
-      const slope = Math.sqrt(Math.max(0, 1 - _n.y * _n.y));
-      if (slope > 0.22 && sp.st.slump > 0.01) {
-        sp.slump = Math.min(0.85, sp.slump + h * sp.st.slump * slope * 0.24);
+      if (!sp.isPuddle) {
+        const slope = Math.sqrt(Math.max(0, 1 - _n.y * _n.y));
+        if (slope > 0.22 && sp.st.slump > 0.01) {
+          sp.slump = Math.min(0.85, sp.slump + h * sp.st.slump * slope * 0.24);
+        }
       }
 
       const down = _t1.set(0, -1, 0).addScaledVector(_n, _n.y);
-      if (down.lengthSq() > 0.04) {
+      if (!sp.isPuddle && down.lengthSq() > 0.04) {
         down.normalize();
-        down.lerp(sp.tanDir, Math.exp(-sp.slump * 1.1));
+        down.lerp(sp.tanDir, Math.exp(-Math.max(0, sp.slump) * 1.1));
         down.addScaledVector(_n, -down.dot(_n));
         if (down.lengthSq() > 1e-6) down.normalize();
       } else {
@@ -965,23 +1110,24 @@ export class GelSystem {
       }
       _t2.crossVectors(down, _n).normalize();
 
-      const rW = sp.radius * (0.76 + 0.24 * sp.splatT);
+      const grow = sp.isPuddle ? (0.45 + 0.55 * sp.splatT) : (0.76 + 0.24 * sp.splatT);
+      const rW = sp.radius * grow;
       const rL = rW * (1.0 + (sp.streak - 1.0) * sp.splatT);
-      const ht = sp.height * (1.18 - 0.18 * sp.splatT);
-      _pt.copy(_p).addScaledVector(_n, -0.0002);
-      _m.makeBasis(down.multiplyScalar(rL), _v.copy(_n).multiplyScalar(ht), _t2.multiplyScalar(rW * 0.84));
+      const ht = sp.height * (sp.isPuddle ? 1.0 : (1.18 - 0.18 * sp.splatT));
+      _pt.copy(_p).addScaledVector(_n, sp.isPuddle ? 0.0001 : -0.0002);
+      _m.makeBasis(down.multiplyScalar(rL), _v.copy(_n).multiplyScalar(ht), _t2.multiplyScalar(rW * (sp.isPuddle ? 0.94 : 0.84)));
       _m.setPosition(_pt);
       this.splatMesh.setMatrixAt(outN, _m);
 
       const o = outN * 4;
       tint[o] = sp.colorArr[0]; tint[o + 1] = sp.colorArr[1]; tint[o + 2] = sp.colorArr[2]; tint[o + 3] = sp.opacity;
-      state[o] = sp.splatT; state[o + 1] = sp.slump; state[o + 2] = sp.seed; state[o + 3] = sp.irreg;
+      state[o] = sp.splatT; state[o + 1] = sp.isPuddle ? -1.0 : sp.slump; state[o + 2] = sp.seed; state[o + 3] = sp.irreg;
       outN++;
       this.splats[sKeep++] = sp;
     }
     this.splats.length = sKeep;
 
-    // ---- 4. Update tiny sparkling splash micro-droplets (analytic gravity -> floor y=0, zero raycasts) ----
+    // ---- 4. Update sparkling splash micro-droplets ----
     let spkKeep = 0;
     for (let i = 0; i < this.sparks.length; i++) {
       const k = this.sparks[i];
@@ -991,6 +1137,7 @@ export class GelSystem {
         k.vel.y -= G_JET * h;
         k.pos.addScaledVector(k.vel, h);
         if (dBelt) k.pos.z -= dBelt;
+        if (takenOff && takenOff.hitTestDrop(k.pos, k.colorArr, k.opacity, 0.12) >= 0) continue;
         if (k.pos.y <= 0.0008) {
           k.pos.y = 0.0006;
           k.landed = true;
@@ -1011,7 +1158,7 @@ export class GelSystem {
       } else {
         const fade = k.age > 2.5 ? Math.max(0.05, 1 - (k.age - 2.5)) : 1;
         _q.identity();
-        _sc.set(k.radius * 1.45 * fade, k.radius * 0.25 * fade, k.radius * 1.45 * fade);
+        _sc.set(k.radius * 1.55 * fade, k.radius * 0.25 * fade, k.radius * 1.55 * fade);
         _m.compose(k.pos, _q, _sc);
       }
 

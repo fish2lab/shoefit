@@ -15,6 +15,7 @@ const cams = {
   foot: { name: '脚背', from: [0.42, 0.20, 0.34], at: [0.070, 0.300, 0.110] },
   drip: { name: '滴落', from: [0.98, 0.30, 0.72], at: [0.060, 0.145, 0.085] },
   front: { name: '正面', from: [0.12, 0.10, 0.98], at: [0.050, 0.370, 0.060] },
+  shoes: { name: '脱下鞋', from: [0.26, 0.32, 0.34], at: [-0.02, 0.042, 0.120] },
 };
 /** what the brush does by itself: points on the resting leg it passes (m, + x is the outside of it), ml. First down the shin, then across it: a wide edge breaks into several runs. Last over the instep, more than the toes can hold */
 const STROKES = [{ at: 0.5, take: 1.3, way: [[0.036, 0.262, 0.060], [0.036, 0.215, 0.066]], ml: 0.30 }, { at: 3.6, take: 2.4, way: [[-0.012, 0.238, 0.092], [0.016, 0.236, 0.088], [0.034, 0.232, 0.066]], ml: 0.95 },
