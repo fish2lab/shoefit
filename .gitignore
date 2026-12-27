@@ -2,3 +2,5 @@ node_modules
 dist
 .DS_Store
 __pycache__
+# reference mirrors: 130 MB, several without a licence, read only and never shipped
+docs/refs/
