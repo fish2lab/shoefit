@@ -21,7 +21,7 @@ function makeBrush() {
 }
 /** A leg at rest with ink running down it: sheer nylon, cotton or bare skin, whichever it wears. The brush pours by itself first; after that, draw on the leg with the pointer. */
 export default {
-  id: 'ink', name: '墨水', cams, cam: 'hero', panel: ['shoe-off', 'ink'], under: true, state: { shoe: 'none', foot: 'thin' },
+  id: 'ink', name: '墨水', cams, cam: 'hero', panel: ['shoe-off', 'ink'], under: 2.3, state: { shoe: 'none', foot: 'thin' },
   create({ stage, head, S }) {
     const { renderer } = stage, soak = new Soak(renderer, { cols: 512, rows: 768, step: 1 / 1000, reach: 0.44, film: true }), worn = () => soak.uniforms, legs = [new Leg(head, 1), new Leg(head, -1)], chair = makeChair({ seat: SEAT }), floor = makeFloor(), brush = makeBrush(), ray = new Raycaster(), px = new Vector2(), el = renderer.domElement;
     chair.group.position.z = -0.075; stage.scene.add(chair.group, brush, ...legs.map((l) => l.group)); stage.dress({ floor }); let last = S.phase, clock = 0, hand = null, from = null; const near = legs[0], v = new Vector3(), n = new Vector3(), look = { sock: (U, cuff, sock) => sock.material(U, cuff, worn()), skin: (U, veiled, back) => makeSkin(U, veiled, back, S.foot === 'bare' ? worn() : null) };

@@ -26,9 +26,9 @@ function enter(id, o) {
   if (!Object.hasOwn(SOCKS, state.foot) || !Object.hasOwn(SHOES, state.shoe)) throw Error('unknown shoe or sock');
   if (next.shod && state.shoe === 'none') throw Error(id + ' requires shoes');
   act?.dispose(); def = next; Object.assign(S, state); dirty = true;
-  act = def.create({ stage, head, S, set }); act.build(); light(); rig.controls.maxPolarAngle = def.under ? 2.3 : Math.PI / 2 - 0.01; rig.use(def.cams, (n, o) => act.aim(n, o)); setCam(def.cams[cam] ? cam : def.cam); panel.sync();
+  act = def.create({ stage, head, S, set }); act.build(); light(); rig.controls.maxPolarAngle = def.under ?? Math.PI / 2 - 0.01; rig.use(def.cams, (n, o) => act.aim(n, o)); setCam(def.cams[cam] ? cam : def.cam); panel.sync();
 }
-const light = () => stage.look.set(def.flat ? 'studio' : S.look);
+const light = () => stage.look.set(def.flat ? 'studio' : S.look, def.clear ? 0 : 1);
 function setCam(n, glide) { S.cam = n; if (glide) rig.glide(n); else rig.set(n); act.framed?.(n); panel.sync(); }
 /** change state the way the panel does: rebuilds only what the change needs */
 function set(o) {

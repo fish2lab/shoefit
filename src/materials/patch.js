@@ -131,12 +131,12 @@ export const treadGLSL = /* glsl */`
     return bar*rib;
   }`;
 
-/** underside of a sole, or of a foot without a shoe, for fx/underside.js: red = height above the floor in mm, green = tread, blue = how wet it is. soak {uniforms, glsl, offer}: blue is what the sock gives off, um */
+/** underside of a sole, or of a foot without a shoe, for fx/underside.js: red = height above the floor in mm, green = tread, blue = how wet it is, alpha = how hard a bare or stockinged sole presses, kPa. Where it does it is on the floor: the solved surface leaves out how far the foot sinks. soak {uniforms, glsl, offer}: blue is what the sock gives off, um */
 export function soleHeightMaterial(U, wet, skin = false, soak = null) {
-  return new ShaderMaterial({ side: DoubleSide, uniforms: { ...U, uShoe: { value: 0 }, uWet: wet, ...soak?.uniforms }, vertexShader: VERT_PARS + (soak ? 'attribute vec3 aTube; varying vec3 vTube;' : '') + 'varying vec3 vQ; varying float vY; void main(){' + (soak ? 'vTube = aTube;' : '') + ' vec4 w = modelMatrix*vec4(toBend(position, normal), 1.); vQ = position; vY = w.y; gl_Position = projectionMatrix*viewMatrix*w; }',
-    fragmentShader: /* glsl */`varying vec3 vQ; varying float vY; uniform float uWet;
+  return new ShaderMaterial({ side: DoubleSide, uniforms: { ...U, uShoe: { value: 0 }, uWet: wet, ...soak?.uniforms }, vertexShader: VERT_PARS + 'attribute float aLoad; varying float vLoad;' + (soak ? 'attribute vec3 aTube; varying vec3 vTube;' : '') + 'varying vec3 vQ; varying float vY; void main(){' + (soak ? 'vTube = aTube;' : '') + ' vec4 w = modelMatrix*vec4(toBend(position, normal), 1.); vQ = position; vY = w.y; vLoad = aLoad; gl_Position = projectionMatrix*viewMatrix*w; }',
+    fragmentShader: /* glsl */`varying vec3 vQ; varying float vY, vLoad; uniform float uWet;
       ${treadGLSL} ${soak ? soak.glsl : ''}
-      void main(){ gl_FragColor = vec4(vY*1000., ${skin ? '1.' : 'tread(vQ)'}, ${soak ? soak.offer : 'uWet'}, 1.); }` });
+      void main(){ gl_FragColor = vec4(${skin ? 'vY*1000.*(1. - smoothstep(2., 9., vLoad))' : 'vY*1000.'}, ${skin ? '1.' : 'tread(vQ)'}, ${soak ? soak.offer : 'uWet'}, ${skin ? 'vLoad' : '0.'}); }` });
 }
 
 export const P = (o) => new MeshPhysicalMaterial(o), rgb = (r, g, b) => new Color().setRGB(r, g, b);

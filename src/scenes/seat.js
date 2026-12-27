@@ -15,7 +15,7 @@ const cams = {
 };
 /** Sitting on a counter chair with both legs hanging. The swing is a simulation (foot/swing.js), so it follows time and not the gait phase. */
 export default {
-  id: 'seat', name: '坐姿摆腿', cams, cam: 'hero', panel: ['shoe-off'], under: true,
+  id: 'seat', name: '坐姿摆腿', cams, cam: 'hero', panel: ['shoe-off'], under: 2.3,
   create({ stage, head, S }) {
     // The seated pair never touches the tiles. Bind a single dry texel.
     const dry = new DataTexture(new Uint8Array(4), 1, 1); dry.needsUpdate = true;

@@ -53,13 +53,14 @@ export class Lighting {
     const cube = new WebGLCubeRenderTarget(256, { type: HalfFloatType, generateMipmaps: true, minFilter: LinearMipmapLinearFilter }), eye = new CubeCamera(0.1, 50, cube); r.toneMapping = 0; eye.update(r, s); r.toneMapping = tone; s.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
     return this.made[name] = { env, cube: cube.texture };
   }
-  set(name) {
-    const { stage, studio: was } = this, { scene, wall, lights: { key, rim, fill } } = stage, L = LOOKS[name], u = ROOM; if (!L) throw Error('unknown look ' + name); if (this.name === name) return; this.name = name; stage.still.wake();
-    for (const [l, c, k, p] of was.lights) { l.color.copy(c); l.intensity = k; l.position.copy(p); } scene.environment = was.env; scene.environmentIntensity = was.k; scene.background.copy(was.back); wall.material = was.wall; for (const n in u) { const v = u[n].value; if (v?.isColor || v?.isVector3) v.copy(was.room[n]); else u[n].value = was.room[n]; }
+  /** below: 1 a floor that keeps light from what faces down, 0 none */
+  set(name, below = 1) {
+    const { stage, studio: was } = this, { scene, wall, lights: { key, rim, fill } } = stage, L = LOOKS[name], u = ROOM; if (!L) throw Error('unknown look ' + name); u.uUnder.value = below * (L.under ?? 1); if (this.name === name) return; this.name = name; stage.still.wake();
+    for (const [l, c, k, p] of was.lights) { l.color.copy(c); l.intensity = k; l.position.copy(p); } scene.environment = was.env; scene.environmentIntensity = was.k; scene.background.copy(was.back); wall.material = was.wall; for (const n in u) { const v = u[n].value; if (v?.isColor || v?.isVector3) v.copy(was.room[n]); else if (n !== 'uUnder') u[n].value = was.room[n]; }
     stage.shadow = 1; key.shadow.radius = 1; stage.contact.u.k.value = 0.5; if (!L.room) return;
     const { env, cube } = this.room(name); scene.environment = env; scene.environmentIntensity = L.env; scene.background.setRGB(...L.back);
     for (const [l, [c, k, d]] of [[key, L.key], [rim, L.rim], [fill, L.fill]]) { l.color.setRGB(...c); l.intensity = k; l.position.set(...d).setLength(2.475); }
     stage.shadow = key.shadow.radius = L.shadow; stage.contact.u.k.value = L.contact; wall.material = stage.litWall; wall.material.color.setRGB(...L.wall);
-    u.tRoom.value = cube; u.uRoom.value = L.env; u.uSun.value.setRGB(...L.sun); u.uShade.value.setRGB(...L.shade); u.uUnder.value = L.under; u.uLamp.value.copy(key.position); u.uLampC.value.setRGB(...L.lamp); u.uBack.value = L.second;
+    u.tRoom.value = cube; u.uRoom.value = L.env; u.uSun.value.setRGB(...L.sun); u.uShade.value.setRGB(...L.shade); u.uLamp.value.copy(key.position); u.uLampC.value.setRGB(...L.lamp); u.uBack.value = L.second;
   }
 }
