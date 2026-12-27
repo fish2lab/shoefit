@@ -25,6 +25,7 @@ function set(o) {
   const was = { ...S }; Object.assign(S, o);
   if (['scene', 'move', 'wade'].some((k) => S[k] !== was[k])) return enter(S.scene, o.cam || (S.scene === was.scene ? S.cam : ''));
   if (['foot', 'shoe', 'pair'].some((k) => S[k] !== was[k])) act.build(); else if (S.open !== was.open) act.clasp?.();
+  if (S.phase !== was.phase) act.seek?.();
   if (S.cam !== was.cam || S.focus !== was.focus) setCam(S.cam); act.changed?.(); panel.sync();
 }
 const panel = makePanel({ S, set, scene: () => def, act: () => act, stat, stage });
@@ -45,7 +46,7 @@ requestAnimationFrame(frame);
 window.shoefit = { THREE, S, stat, stage, rig, SCENES, set, draw, get act() { return act; }, get legs() { return act.legs; }, renderer: stage.renderer,
   /** jump to a state and settle it: {scene, foot, shoe, pair, open, cam, phase, warm: frames, view} */
   goto({ warm = 50, view, phase = S.phase, ...o }) {
-    S.manual = true; S.playing = false; set(o); for (let i = warm; i >= 0; i--) { S.phase = phase - i / 84; sim(1 / 60); }
+    S.manual = true; S.playing = false; set(o); act.seek?.(); for (let i = warm; i >= 0; i--) { S.phase = phase - i / 84; sim(1 / 60); }
     setCam(S.cam); if (view) rig.view(view); draw(); return this.read();
   },
   step(dp, dt, show = true) { S.phase += dp; sim(dt); if (show) draw(); },

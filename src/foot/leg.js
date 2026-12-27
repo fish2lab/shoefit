@@ -139,7 +139,7 @@ export class Leg {
   update(p, dt, o) {
     // a scrubbed phase teleports the foot: put the strap back in its fitted pose and walk it to the new phase instead of letting it be run over
     const jump = (q) => q - Math.round(q); if (this.strap && dt > 0 && Math.abs(jump(p - (this.lastP ?? p))) > 0.045) { this.strap.reset(); const d = jump(p - 0.15); for (let k = 0; k < 8; k++) { this.lastP = 0.15 + d * k / 8; this.update(((this.lastP % 1) + 1) % 1, 1 / 60, o); } }
-    this.lastP = p;
+    this.lastP = p; this.options = o; this.lastDt = dt;
     this.surface(p, dt, o); if (!this.strap) { this.surfaceFinish(); this.knit(dt, o); }   // with a strap, normals are rebuilt once, after its imprint
     if (this.strap) {
       const s = this.strap; s.slack = o.slack || 0; const felt = this.motion?.felt || DOWN, g = felt.clone().transformDirection(this.world.clone().invert()).multiplyScalar(felt.length()), { outer, under } = this;

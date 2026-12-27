@@ -13,8 +13,8 @@ export function makePanel({ S, set, scene, act, stat, stage }) {
   const slider = (name, min, put) => { const l = document.createElement('label'), i = Object.assign(document.createElement('input'), { type: 'range', min, max: 1, step: 0.01, value: 0 }); i.setAttribute('value', 0); i.oninput = () => { put(+i.value); if (S.toes !== 'hand') set({ toes: 'hand' }); }; l.append(name, i); return l; };
   $('#hand').append(...['拇趾', '二趾', '三趾', '四趾', '小趾'].map((n, d) => slider(n, -1, (v) => { S.toe[d] = v; })), slider('张开', 0, (v) => { S.fan = v; }));
   for (const g of document.querySelectorAll('[data-group]')) g.onclick = (e) => { const v = e.target.value; if (v) set({ [g.dataset.group]: v }); };
-  for (const k of ['speed', 'slip', 'slack', 'mu']) $('#' + k).oninput = (e) => { S[k] = +e.target.value; };
-  $('#phase').oninput = (e) => { S.phase = +e.target.value; S.playing = false; sync(); };
+  for (const k of ['speed', 'slip', 'slack', 'mu']) $('#' + k).oninput = (e) => { set({ [k]: +e.target.value }); };
+  $('#phase').oninput = (e) => { set({ phase: +e.target.value, playing: false }); };
   $('#play').onclick = () => { S.playing = !S.playing; sync(); };
   $('#blur').onclick = () => { S.blur = !S.blur; sync(); };
   $('#unbuckle').onclick = () => set({ open: !S.open });

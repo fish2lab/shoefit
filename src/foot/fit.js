@@ -8,16 +8,48 @@ export const MAP = { w: 74, h: 34 };                 // plantar map: z across, x
 export class FitProbe {
   constructor(leg) { this.leg = leg; this.sum = new Float32Array(MAP.w * MAP.h); this.wt = new Float32Array(MAP.w * MAP.h); this.gap = new Float32Array(BINS).fill(NaN); }
   get sole() { return this.leg.soleOf; }
-  /** settle at mid-stance: the pose the standing numbers are taken in */
-  settle(o) { for (let k = 0; k < 10; k++) this.leg.update(STAND, 1 / 60, o); this.gap.fill(NaN); this.stand = this.measure(); }
-  /** call once per solved frame: fills the heel trace, refreshes the standing numbers whenever the gait passes mid-stance */
-  trace(p, paint) {
-    if (paint) { const { fit: F, n } = this.leg.outer; this.sole.solve(p); for (let i = 0; i < n; i++) F[i * 2] = this.sole.p[i] / 1e6; }      // paint: show pressure on the surface in place of clearance
-    const k = Math.round(p * BINS) % BINS; this.gap[k] = this.leg.heelGap(); if (!paint && Math.abs(p - STAND) < 0.5 / BINS) this.stand = this.measure();
+  /** Display bins never participate in the measurement. A cycle starts at any phase. */
+  reset(p = null) {
+    this.prev = p; this.progress = 0; this.max = 0; this.peak = null; this.rate = null;
+    this.stand = null; this.gap.fill(NaN);
   }
-  /** {toe: free length ahead of the longest toe, arch: mean clearance under the arch, held: share of the arch within 1 mm, ball: deepest squeeze beside the ball, kPa and area: peak pressure and contact area of the sole, rim: how far the flesh wells up at the topline} standing, and peak: highest heel lift of the cycle */
-  read() { return { ...this.stand, peak: this.gap.reduce((m, v) => (v > m ? v : m), 0) }; }
-  measure() {
+  configure(o) {
+    const { shoe, foot, strap } = this.leg;
+    const key = JSON.stringify([shoe, foot, o.fit, o.mu, o.slack, o.slip, o.speed, strap?.closed, o.toes, o.toe, o.fan]);
+    if (this.key !== key) { this.key = key; this.reset(this.prev); }
+  }
+  settle(o) {
+    for (let k = 0; k < 10; k++) this.leg.update(STAND, 1 / 60, o);
+    this.configure(o); this.reset(STAND); this.stand = this.measure();
+  }
+  /** The scene supplies unwrapped phase. A direct caller can pass just p in [0,1). */
+  trace(p, paint, phase) {
+    const l = this.leg;
+    this.configure(l.options);
+    let d = this.prev == null ? 0 : (phase ?? p) - this.prev;
+    if (phase == null) d -= Math.round(d);
+    if (d < -1e-9 || d > 0.045) { this.reset(); d = 0; }
+    if (d > 1e-9 && l.lastDt > 0) {
+      const rate = d / l.lastDt;
+      if (this.rate != null && Math.abs(rate - this.rate) > 1e-6) this.reset();
+      this.rate = rate;
+    }
+    this.prev = phase ?? p;
+    const h = l.heelGap();
+    this.gap[Math.round(p * BINS) % BINS] = h;
+    this.max = Math.max(this.max, h); this.progress += Math.max(0, d);
+    if (this.progress >= 1 - 1e-9) {
+      this.peak = this.max; this.progress = Math.max(0, this.progress - 1); this.max = 0;
+    }
+    // Capture clearance before pressure replaces it, including coarse samples crossing mid-stance.
+    if (Math.abs(p - STAND) < 1e-9 || (p > STAND && p - STAND < d - 1e-9)) this.stand = this.measure(p);
+    if (paint) {
+      const { fit: F, n } = l.outer; this.sole.solve(p);
+      for (let i = 0; i < n; i++) F[i * 2] = this.sole.p[i] / 1e6;
+    }
+  }
+  read() { return { ...this.stand, peak: this.peak }; }
+  measure(phase = STAND) {
     const { outer, last, M } = this.leg, { p: P, sn: N, fit: F, used, n } = outer; let tip = -1, tz = -1, count = 0, arch = 0, held = 0, ball = 0;
     for (let i = 0; i < n; i++) {
       const a = i * 3, z = P[a + 2]; if (!used[i] || F[i * 2 + 1] > 0) continue;
@@ -26,9 +58,9 @@ export class FitProbe {
       if (Math.abs(N[a]) > 0.5 && z > M.z - 0.022 && z < M.z + 0.030) ball = Math.max(ball, -F[i * 2]);
     }
     let toe = 0; if (tip >= 0) while (toe < 0.04 && last.sample(P[tip], P[tip + 1], tz + toe) < 0) toe += 0.0002;
-    return { toe, arch: arch / count, held: held / count, ball, ...this.press() };
+    return { standPhase: phase, toe, arch: arch / count, held: held / count, ball, ...this.press(phase) };
   }
-  press() { const s = this.sole.solve(STAND), t = this.leg.topline?.read(HeelSlip.material.tissue); return { kPa: s.peak / 1000, area: s.area * 1e4, rim: t?.rise || 0 }; }
+  press(phase) { const s = this.sole.solve(phase), t = this.leg.topline?.read(HeelSlip.material.tissue); return { kPa: s.peak / 1000, area: s.area * 1e4, rim: t?.rise || 0 }; }
   /** underside of the foot seen from below, [clearance, weight] per cell */
   plantar() {
     const { sum: S, wt: W } = this, { p: P, sn: N, fit: F, used, n } = this.leg.outer; S.fill(0); W.fill(0);
