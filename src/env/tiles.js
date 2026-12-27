@@ -9,7 +9,7 @@ export const tileBounce = (k = 1.5) => new HemisphereLight(new Color(0), new Col
 export const tileFinish = (damp, { size = 0.150, joint = 0.0024, dark = [0.0085, 0.0088, 0.0098], light = [0.40, 0.392, 0.372] } = {}) => ({
   key: 'tiles' + size, uniforms: { ...damp.uniforms },
   pars: /* glsl */`
-  uniform sampler2D tDamp; uniform float uBelt; uniform vec3 uSize;
+  uniform sampler2D tDamp; uniform float uBelt, uTravel; uniform vec3 uSize;
   float h2(vec2 p){ vec3 q = fract(p.xyx*vec3(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y)*q.z); }
   float v2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3. - 2.*f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + 1.), f.x), f.y); }
   vec3 lamp(vec3 r, vec3 dir, float size){ return vec3(exp((max(dot(r, normalize(dir)), 0.) - 1.)/size)); }
@@ -20,7 +20,7 @@ export const tileFinish = (damp, { size = 0.150, joint = 0.0024, dark = [0.0085,
     for (int k = 0; k < 9; k++) { vec2 o = vec2(float(k%3), float(k/3)) - 1., c = i + o; vec2 d = q - c - .5 - .7*(vec2(h2(c), h2(c + 17.3)) - .5); float r = (.24 + .36*h2(c + 5.1))*pow(clamp(w*(1.5 - h2(c + 9.7)), 0., 1.), .3333), l = length(d); if (l < r) { cover = 1. - smoothstep(r*.82, r, l); best = d/r; } }
     return vec3(best, cover); }`,
   shade: /* glsl */`
-  { vec2 b = vR.xy/vR.w, st = vec2(vW.x, vW.z + uBelt), t = st/${size.toFixed(4)}, id = floor(t), f = fract(t) - .5; vec3 eye = normalize(vW - cameraPosition); float D = length(vW - cameraPosition), j = hh(gl_FragCoord.xy)*6.2831, px = max(length(dFdx(st)), length(dFdy(st)));
+  { vec2 b = vR.xy/vR.w, st = vec2(vW.x, vW.z + uTravel), t = st/${size.toFixed(4)}, id = floor(t), f = fract(t) - .5; vec3 eye = normalize(vW - cameraPosition); float D = length(vW - cameraPosition), j = hh(gl_FragCoord.xy)*6.2831, px = max(length(dFdx(st)), length(dFdy(st)));
     // distance to the edge of the tile with slightly rounded corners, m
     vec2 e2 = .5 - abs(f); vec2 em = e2*${size.toFixed(4)} - ${(joint / 2).toFixed(5)}; float rc = .0022, edge = (em.x < rc && em.y < rc) ? rc - length(rc - em) : min(em.x, em.y);
     float tile = mix(smoothstep(-.5*px - .00012, .5*px + .00012, edge), .97, smoothstep(.004, .012, px)), black = .5 - .5*chess(st, vec2(length(vec2(dFdx(st.x), dFdy(st.x))), length(vec2(dFdx(st.y), dFdy(st.y))))), r1 = h2(id + 3.7), r2 = h2(id + 11.9), r3 = h2(id + 29.1);
@@ -28,7 +28,7 @@ export const tileFinish = (damp, { size = 0.150, joint = 0.0024, dark = [0.0085,
     vec2 wave = vec2(v2(st*31. + id*7.) - .5, v2(st*31. + id*7. + 40.) - .5)*.0042 + (vec2(v2(st*190.), v2(st*190. + 9.)) - .5)*.0016*(1. - smoothstep(.0015, .005, px));
     vec2 slope = vec2(r1 - .5, r2 - .5)*.0050 + wave + off*roll*.55;
     // what the sole left
-    vec2 q = vec2(st.y/uSize.x, (vW.x - uSize.z)/uSize.y + .5); vec2 dm = q.y > 0. && q.y < 1. ? texture2D(tDamp, q).rg : vec2(0.); float grain = v2(st*1500.)*.55 + v2(st*620.)*.45, w = dm.r, near = 1. - smoothstep(.00010, .00034, px);
+    vec2 q = vec2((vW.z + uBelt)/uSize.x, (vW.x - uSize.z)/uSize.y + .5); vec2 dm = q.y > 0. && q.y < 1. ? texture2D(tDamp, q).rg : vec2(0.); float grain = v2(st*1500.)*.55 + v2(st*620.)*.45, w = dm.r, near = 1. - smoothstep(.00010, .00034, px);
     float film = smoothstep(0., .30, w - .42*(grain - .30)*mix(.35, 1., near))*smoothstep(.0, .06, w); vec3 bd = near > 0. ? beads(st, .00105, clamp(w, 0., 1.)) : vec3(0.); bd.z *= near*smoothstep(.02, .10, w);
     float dew = .55*pow(clamp(dm.g/.45, 0., 1.), .667), haze = clamp(film*.86 + dew*(1. - film), 0., 1.);      // beads keep their footing while they shrink: cover goes as volume^2/3, .55 at most
     slope += bd.xy*bd.z*.42; vec3 nw = normalize(vec3(-slope.x, 1., -slope.y)), flatR = vec3(eye.x, -eye.y, eye.z), rr = reflect(eye, nw); rr.y = max(rr.y, .02); rr = normalize(rr);

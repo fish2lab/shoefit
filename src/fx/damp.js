@@ -25,7 +25,7 @@ export class Damp {
   constructor(renderer, { center = 0 } = {}) {
     this.renderer = renderer; const make = (w, h, type = FloatType) => { const t = new WebGLRenderTarget(w, h, { type, format: RGBAFormat, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false }); t.texture.wrapS = RepeatWrapping; return t; };
     this.under = new Underside(renderer, { length: LENGTH, width: WIDTH, center, size: N }); this.state = [make(...N), make(...N)]; this.heat = [make(N[0] / 2, N[1] / 2), make(N[0] / 2, N[1] / 2)]; this.edge = [make(...N, HalfFloatType), make(...N, HalfFloatType)]; this.wets = [{ value: 0 }, { value: 0 }];
-    this.uniforms = { tDamp: { value: this.state[0].texture }, uBelt: { value: 0 }, uSize: { value: new Vector3(LENGTH, WIDTH, center) } };
+    this.uniforms = { uTravel: { value: 0 }, tDamp: { value: this.state[0].texture }, uBelt: { value: 0 }, uSize: { value: new Vector3(LENGTH, WIDTH, center) } };
     const own = this.own = { ...this.uniforms, tDamp: { value: null }, tHeat: { value: null }, tEdge: { value: null }, tSole: { value: this.under.target.texture }, uDt: { value: 0 }, uKind: { value: new Vector2(1, 0) } }, pass = (body, more = {}) => new FullScreenQuad(new ShaderMaterial({ depthTest: false, depthWrite: false, vertexShader: VERT, uniforms: { ...own, ...more }, fragmentShader: /* glsl */`varying vec2 vUv; ${underGLSL} uniform sampler2D tDamp, tHeat, tEdge; uniform float uDt; uniform vec2 uKind; ${airGLSL} ${edgeGLSL}
       // um/s that dries here; dT: degrees above the room, up: how freely the air reaches it
       float drying(vec2 q, float dT, float gap){ return evaporation(dT)*edgeGain(texture2D(tEdge, q).r)*smoothstep(3., 14., gap); }
@@ -49,7 +49,7 @@ export class Damp {
   clear() { const { renderer: r } = this, was = r.getRenderTarget(), c = r.getClearColor(new Color()), a = r.getClearAlpha(); r.setClearColor(0, 0); for (const t of [...this.state, ...this.heat, ...this.edge]) { r.setRenderTarget(t); r.clear(); } r.setRenderTarget(was); r.setClearColor(c, a); }
   wade(legs) { const kind = (l) => (l.shoe === 'none' ? l.foot : 'shoe'), one = kind(legs[0]); legs.forEach((l, i) => { this.wets[i].value = MOISTURE[kind(l)]; }); this.own.uKind.value.set(VAPOUR[one], COVER[one] / WOOLLY * k * SKIN.e / (SKIN.e + TILE.e)); this.under.wade(legs, this.wets); }
   update(dt, belt) {
-    const { renderer: r, state, heat, edge, own, uniforms: u } = this, was = r.getRenderTarget(), ac = r.autoClear, b = this.blur.material.uniforms, draw = (pass, to) => { r.setRenderTarget(to); pass.render(r); }; u.uBelt.value = ((belt % LENGTH) + LENGTH) % LENGTH; this.under.render(); r.autoClear = false;
+    const { renderer: r, state, heat, edge, own, uniforms: u } = this, was = r.getRenderTarget(), ac = r.autoClear, b = this.blur.material.uniforms, draw = (pass, to) => { r.setRenderTarget(to); pass.render(r); }; this.uniforms.uTravel.value = belt; u.uBelt.value = ((belt % LENGTH) + LENGTH) % LENGTH; this.under.render(); r.autoClear = false;
     own.uDt.value = dt; own.tDamp.value = state[0].texture; b.uFirst.value = 1; b.uStep.value.set(1 / N[0], 0); draw(this.blur, edge[0]); own.tEdge.value = edge[0].texture; b.uFirst.value = 0; b.uStep.value.set(0, 1 / N[1]); draw(this.blur, edge[1]); own.tEdge.value = edge[1].texture;
     own.tHeat.value = heat[0].texture; draw(this.warm, heat[1]); heat.reverse(); own.tHeat.value = heat[0].texture; draw(this.pass, state[1]); state.reverse(); u.tDamp.value = state[0].texture; r.setRenderTarget(was); r.autoClear = ac;
   }

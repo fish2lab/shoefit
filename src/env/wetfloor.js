@@ -2,7 +2,7 @@
 export const wetFinish = (water) => ({
   key: 'wet', uniforms: water.uniforms,
   pars: /* glsl */`
-  uniform sampler2D tPond, tWave, tFilm; uniform float uBelt; uniform vec4 uWater;
+  uniform sampler2D tPond, tWave, tFilm; uniform float uBelt, uTravel; uniform vec4 uWater;
   float h2(vec2 p){ vec3 q = fract(p.xyx*vec3(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y)*q.z); }
   float v2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3. - 2.*f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + 1.), f.x), f.y); }
   vec2 onFloor(vec3 w){ return vec2((w.z + uBelt)/uWater.x, (w.x - uWater.z)/uWater.y + .5); }
@@ -11,7 +11,7 @@ export const wetFinish = (water) => ({
   vec3 lamp(vec3 r, vec3 dir, float size){ float c = max(dot(r, normalize(dir)), 0.); return vec3(exp((c - 1.)/size)); }`,
   shade: /* glsl */`
   { vec2 b = vR.xy/vR.w, q = onFloor(vW); vec3 eye = normalize(vW - cameraPosition), flatR = vec3(eye.x, -eye.y, eye.z); float D = length(vW - cameraPosition), j = hh(gl_FragCoord.xy)*6.2831;
-    float depth = texture2D(tPond, q).r, pool = smoothstep(.02, .35, depth), film = min(texture2D(tFilm, q).r/12., 1.)*(1. - pool); vec2 st = vec2(q.x*uWater.x, vW.x);      // belt coordinates, m
+    float depth = texture2D(tPond, q).r, pool = smoothstep(.02, .35, depth), film = min(texture2D(tFilm, q).r/12., 1.)*(1. - pool); vec2 st = vec2(vW.z + uTravel, vW.x);      // belt coordinates, m
     // the stone itself: broad tone, fine grain, a few pits that hold damp longer
     float tone = v2(st*7.)*.5 + v2(st*23.)*.3 + v2(st*71.)*.2, grain = v2(st*520.)*.6 + v2(st*1300.)*.4, px = fwidth(st.x*520.); grain = mix(grain, .5, clamp(px*1.2, 0., 1.));
     float halo = smoothstep(.0, .02, texture2D(tPond, q + vec2(.004, 0.)).r + texture2D(tPond, q - vec2(.004, 0.)).r + texture2D(tPond, q + vec2(0., .006)).r + texture2D(tPond, q - vec2(0., .006)).r);

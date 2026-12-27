@@ -50,7 +50,7 @@ export class Water {
         if (along(vUv) > .5*uSize.x - .10) f = 0.;
         gl_FragColor = vec4(f, took + uAgain*was.g, 0., 1.); }`, { uGone: { value: 0 }, uAgain: { value: 0 }, uOffer: { value: new Vector4(SHOE, 0.30, 1.4, 3.0) }, uFine2: { value: new Vector2(1 / N[0] / FINE, 1 / N[1] / FINE) } });
     /** what a floor shader needs to sample the water, see WET_FLOOR */
-    this.uniforms = { tPond: this.u.tPond, tWave: { value: null }, tFilm: this.u.tFilm, uBelt: this.u.uBelt, uWater: { value: new Vector4(length, this.width, center, N[0] / length / 1000) } };
+    this.uniforms = { uTravel: { value: 0 }, tPond: this.u.tPond, tWave: { value: null }, tFilm: this.u.tFilm, uBelt: this.u.uBelt, uWater: { value: new Vector4(length, this.width, center, N[0] / length / 1000) } };
     for (const t of [...this.state, ...this.film]) this.clear(t);
   }
   clear(t) { const { renderer: r } = this, was = r.getRenderTarget(), c = r.getClearColor(new Color()), a = r.getClearAlpha(); r.setRenderTarget(t); r.setClearColor(0, 0); r.clear(); r.setRenderTarget(was); r.setClearColor(c, a); }
@@ -62,7 +62,7 @@ export class Water {
   drop(x, z, belt, r, strength) { if (this.drops.length < DROPS) this.drops.push([(((z + belt) / this.length) % 1 + 1) % 1, (x - this.center) / this.width + 0.5, r, strength]); }
   /** taken: false if whoever pays for the prints has not yet seen what was taken last time */
   update(dt, belt, taken = true) {
-    const { renderer: r, u, state, film } = this, was = r.getRenderTarget(); u.uBelt.value = ((belt % this.length) + this.length) % this.length;
+    const { renderer: r, u, state, film } = this, was = r.getRenderTarget(); this.uniforms.uTravel.value = belt; u.uBelt.value = ((belt % this.length) + this.length) % this.length;
     this.under.render();
     const { step } = this;
     this.time = Math.min(this.time + dt, 4 * STEP); const wet = this.time >= step; u.uDrops.value = wet ? this.drops.length : 0; if (wet) { this.drops.forEach((q, i) => u.uDrop.value[i].set(...q)); this.drops.length = 0; }

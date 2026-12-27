@@ -31,7 +31,9 @@ export function shoeBend(p, max, geo) {
   return D * max * (1 - Math.exp(-up / max)) * (1 - smoothstep(p, STANCE + 0.02, 0.80));
 }
 export const load = (p) => at(GAIT.grf, p);
-export const heelLoad = (p, weight = load(p)) => weight * (1 - smoothstep(p, 0.26, 0.42)) * (p < STANCE ? 1 : 0);
+// The captured reaction already ramps up in the final 2% before strike.
+// Its heel share must also approach one there, or the pad snaps at phase zero.
+export const heelLoad = (p, weight = load(p)) => weight * (1 - smoothstep(p, 0.26, 0.42) + smoothstep(p, 0.98, 1));
 
 const rot = (y, z, r) => [y * Math.cos(r) - z * Math.sin(r), y * Math.sin(r) + z * Math.cos(r)];
 const angles = (p, g) => { const b = shoeBend(p, g.bend, g); return { b, r: shoePitch(p, g) * D - b }; };
