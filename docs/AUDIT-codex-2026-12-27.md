@@ -201,3 +201,18 @@ node tools/measure.mjs --only '^walk:loafer:thin$' --toes invalid-audit --frames
 - **层内自交为零**——`tools/measure.mjs` 分层测出的零是真实的，只是它证明不了层间无穿插（第 8 项）；这不是测量写错，而是结论被用超了。
 - **`docs/metrics.json` 里玛丽珍厚袜 8.19 mm**——看着与 `fit.json` 的 7.4 mm 冲突，但报告已注明前者是过期快照（`docs/REPORT-liquid-2026-12-27.md:62`），旧表本身只是历史记录，不是当前读数的对手。
 - **步行左右脚峰值**——`docs/REPORT-liquid-2026-12-27.md` 异常高的载荷是瞬间峰谷，应保留；只有静站（Stand）恒定同载才是真问题。
+## 18　资产与依赖的复现边界　影响中 · 代价低
+
+`tools/bake.py:472-486` 按部件名复用旧 pickle，先写 bin 和 JSON 再追加趾权重。`src/core/assets.js:2-10` 并行取文件，没有版本配对。给局部缓存加输入和工具摘要，完整写完后用带摘要的文件名发布，最后换入口。`package.json:6-17` 配合 `pnpm-lock.yaml:10-20` 已锁实际版本，建议冻结安装并记录 Vite 对 Node 的要求（本地 `node_modules/vite/package.json:180-181`）。按题设采用宽松许可，沿用 `THIRD_PARTY.md:7-22,42-47` 的来源记录，将传递依赖 postprocessing 6.39.6（本机包声明 Zlib）及字幕字体纳入各产物清单。
+
+## 19　特写先对齐材质坐标和光源　影响中 · 代价中
+
+`src/materials/skin.js:11-20,51-59` 把甲床写死在 34 码坐标，换脚型易错位。把趾局部坐标随 `tools/toes.py:68-78` 烘焙，借鉴 `docs/refs/2026-12-27/mengyizhang10_foot-study/dermis.js:43-44` 的关节褶皱坐标。`src/sock/tension.js:23-34` 的面积比无法区分等面积剪切，可参考 `R/refs/humanoit/src/clothing/ankle-strain.js:18-47` 分解纵横伸长。`src/env/mirror.js:19-30` 反射越界会夹到边缘，建议渐变到与 `src/env/studio.js:5-16` 同源的环境光。用 `R/hdri/studio_small_09_1k.hdr`（1024×512，本机无 hdmi 目录）做第二灯位对照。照 `R/mmd-research/2136092044397560149.mp4` 10.39 s 的同姿多列拍法，固定姿态并排看材质、法线和接触。pmx 目录实际样本为 `miku_v2.pmd`，实读 12,354 顶点、140 骨，适合核对骨架接口。
+
+## 看着有问题但其实已经做对了
+
+- **没加空中白雾。** `src/fx/damp.js:41-46` 已按间隙和饱和浓度写冷凝微珠。`docs/REPORT-liquid-2026-12-27.md:54-56` 解释了当前温湿度下保留贴地雾圈的理由。
+- **景深里还有模糊 pass。** `src/film/camera.js:11-18,52-63` 已做镜头采样与线性累积，补孔半径随采样数平方根缩小。直接删掉容易露出离散光斑。
+- **步态周期与原始采集不同。** `src/foot/gait_data.js:2` 的 1.3667 s 经 `tools/bake_gait.py:49-58` 对齐参考俯仰，播放采用 1.4 s，对应 `tools/capture.js:24-25` 的 84 帧。参考片同时用于拟合，不能再充当独立验证集。
+- **薄袜遇水变透，厚袜变暗。** `src/materials/wet.js:23-32` 分别调光学厚度和吸收。`docs/liquid.json:541-550` 的薄袜透过率 0.629→0.822、厚袜亮度比 0.74 支持设计方向，真实样品仍待标定。
+- **搭扣不跟着鞋面弯。** `src/shoe/hardware.js:4-13` 让六瓣扣保持刚性，`src/foot/leg.js:143` 通过枢轴跟随带子。应检查相对滑移，保留刚体形状。
