@@ -24,7 +24,7 @@ const LOOP = 17.0;
 export default {
   id: 'foam', name: '记忆海绵', cams, cam: 'hero',
   panel: ['move', 'foam', 'shoe-off'],
-  state: { shoe: 'none', foot: 'bare', move: 'stand', phase: 0 },
+  state: { shoe: 'none', foot: 'thin', move: 'stand', phase: 0 },
   create(ctx) {
     const { stage, S } = ctx;
     const walker = S.move === 'walk'

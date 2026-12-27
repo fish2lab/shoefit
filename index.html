@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>shoefit · 脚 / 袜 / 鞋贴合行走</title>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#14181c"><title>shoefit · 脚 / 袜 / 鞋贴合行走</title>
 <meta name="description" content="WebGL2 实时脚、袜、鞋贴合仿真、透明光学材质、记忆海绵、雨夜车窗、非牛顿流体拉丝与实体鞋内积液交互实验。">
 <link rel="canonical" href="https://shoefit.fcsu.dev/">
 <meta property="og:title" content="shoefit · 脚 / 袜 / 鞋实时仿真与触觉交互">
@@ -8,50 +8,68 @@
 <meta property="og:type" content="website">
 <link rel="stylesheet" href="/src/ui/style.css"></head>
 <body><canvas id="view"></canvas>
-<nav id="scenes" data-group="scene"></nav>
-<button id="prev" class="arrow" data-out="grid" aria-label="上一组合"></button><button id="next" class="arrow" data-out="grid" aria-label="下一组合"></button>
-<div id="name"></div><button id="toggle" aria-controls="panel" aria-expanded="true">隐藏</button>
-<section id="dock" aria-label="交互工具栏">
-  <div class="dock-main">
-    <div class="dock-main" data-group="tool"></div>
-    <button id="steam">热气</button>
-    <button id="clearfx">清理痕迹</button>
-    <button id="sound">音效 OFF</button>
+<header id="topbar" class="glass"><nav id="scenes" class="strip" data-group="scene" aria-label="场景"></nav></header>
+<button id="toggle" class="glass" aria-controls="topbar deck panel" aria-expanded="true"></button>
+<div id="deck">
+  <div id="combo" class="glass">
+    <button id="prev" data-icon="prev" data-out="grid" aria-label="上一组合"></button>
+    <div id="name" aria-live="polite"></div>
+    <button id="next" data-icon="next" data-out="grid" aria-label="下一组合"></button>
+    <button id="fold-dock" aria-controls="dock"></button>
   </div>
-  <div id="sub-medium" class="dock-sub" data-group="medium" hidden></div>
-  <div id="sub-gel" class="dock-sub" data-group="gel" hidden></div>
-  <div id="tool-hint"></div>
-</section>
-<aside id="panel">
-  <button id="blur" class="on">背景虚化 ON</button>
-  <div class="row" data-group="look" data-out="grid"></div>
-  <div class="row" data-group="foot" data-out="grid shoe-solo"></div>
-  <div id="tint-row" class="row" data-group="tint" data-out="grid shoe-solo"></div>
-  <div class="row wrap" data-group="shoe" data-out="grid"></div>
-  <div class="row" data-group="pair" data-in="pair"><button value="one">单只</button><button value="both">双只</button></div>
-  <div class="row" data-group="toes" data-out="grid shoe-solo"></div>
-  <div class="row" data-group="heat" data-in="heat"><button value="gap">间隙</button><button value="press">压入</button><button value="load">足底压强</button></div>
-  <div class="row" data-group="move" data-in="move"><button value="stand">站立踏步</button><button value="walk">行走</button></div>
-  <div class="row" data-group="substrate" data-in="foam"></div>
-  <div class="row" data-group="wade" data-in="wet"><button value="walk">走过水洼</button><button value="stand">站在水里</button></div>
-  <div class="row" data-in="ink"><button id="again">换干净的，重涂</button><small>选流体介质，在腿上按住拖动</small></div>
-  <div class="row" data-group="cam"></div>
-  <div class="row"><button id="play" data-out="shoe-solo">暂停</button><button id="unbuckle" data-out="grid">解开搭扣</button><button id="snag" data-out="grid shoe-solo">勾丝</button></div>
-  <button id="observe" data-in="wet move">停步观察</button>
-  <details id="more"><summary>细调与读数</summary>
-    <label>步速<input id="speed" type="range" min="0" max="1.6" step="0.01" value="1"></label>
-    <label>相位<input id="phase" type="range" min="0" max="1" step="0.001"></label>
-    <label data-out="grid">丝袜丹尼<input id="denier" type="range" min="0.16" max="1.05" step="0.01" value="0.50"></label>
-    <label data-out="grid">鞋内雾气<input id="fog" type="range" min="0" max="1" step="0.02" value="0.42"></label>
-    <div class="row" data-group="fit"><button value="force">离垫：受力</button><button value="curve">离垫：预设曲线</button></div>
-    <label>鞋帮摩擦<input id="mu" type="range" min="0" max="0.8" step="0.01" value="0.3"></label>
-    <label>跟抬起<input id="slip" type="range" min="0" max="2" step="0.01" value="1"></label>
-    <label data-out="grid">带子<input id="slack" type="range" min="-0.03" max="0.05" step="0.001" value="0"></label>
-    <div id="hand" data-out="grid"></div>
-    <canvas id="section" data-out="grid" width="440" height="150"></canvas><small data-out="grid">鞋内剖面：灰是鞋垫，浅色是脚底，橙是间隙</small>
-    <dl data-out="grid"><dt>跟离垫</dt><dd id="gap"></dd><dt>开 / 合 / 摩擦</dt><dd id="moment"></dd><dt>搭扣位移</dt><dd id="buckle"></dd><dt>带子张力</dt><dd id="tension"></dd><dt>最大压入</dt><dd id="press"></dd><dt>趾屈 / 趾底折痕</dt><dd id="bend"></dd><dt>袜口压强 / 陷入 后·前</dt><dd id="band"></dd><dt>织物拉伸 / 袜壁</dt><dd id="knit"></dd><dt>足底峰压 / 接触面积</dt><dd id="sole"></dd><dt>鞋口挤压 / 鞋面顶起</dt><dd id="rim"></dd></dl>
-    <dl><dt>帧率 / CPU</dt><dd id="fps"></dd></dl>
-  </details>
+  <section id="dock" class="glass" aria-label="交互工具栏">
+    <div id="tool-hint"></div>
+    <div id="sub-medium" class="strip sub" data-group="medium" aria-label="液体" hidden></div>
+    <div id="sub-gel" class="strip sub" data-group="gel" aria-label="液柱" hidden></div>
+    <div class="strip main">
+      <div class="tools" data-group="tool"></div>
+      <div class="acts"><button id="steam" data-icon="steam">热气</button><button id="sound" data-icon="mute">音效</button><button id="clearfx" data-icon="clear">清理痕迹</button></div>
+    </div>
+  </section>
+  <button id="open-panel" class="glass" data-icon="tune" aria-controls="panel" aria-expanded="false">参数</button>
+</div>
+<div id="scrim"></div>
+<aside id="panel" class="glass" aria-label="参数">
+  <header id="grip"><b>参数</b><button id="close-panel" data-icon="close" aria-label="收起参数"></button></header>
+  <div class="scroll">
+    <section class="grp"><h2>穿着</h2>
+      <div class="row" data-label="袜子" data-group="foot" data-out="grid shoe-solo"></div>
+      <div id="tint-row" class="row" data-label="颜色" data-group="tint" data-out="grid shoe-solo"></div>
+      <div class="row" data-label="鞋" data-group="shoe" data-out="grid"></div>
+      <div class="row" data-label="数量" data-group="pair" data-in="pair"><button value="one">单只</button><button value="both">双只</button></div>
+      <div class="row" data-label="脚趾" data-group="toes" data-out="grid shoe-solo"></div>
+      <div class="acts"><button id="unbuckle" data-out="grid">解开搭扣</button><button id="snag" data-out="grid shoe-solo">勾丝</button></div>
+    </section>
+    <section class="grp"><h2>场景</h2>
+      <div class="row" data-label="热图" data-group="heat" data-in="heat"><button value="gap">间隙</button><button value="press">压入</button><button value="load">足底压强</button></div>
+      <div class="row" data-label="动作" data-group="move" data-in="move"><button value="stand">站立踏步</button><button value="walk">行走</button></div>
+      <div class="row" data-label="材质" data-group="substrate" data-in="foam"></div>
+      <div class="row" data-label="水洼" data-group="wade" data-in="wet"><button value="walk">走过水洼</button><button value="stand">站在水里</button></div>
+      <div class="acts" data-in="ink"><button id="again">换干净的，重涂</button><small>选液体，在腿上按住拖动</small></div>
+    </section>
+    <section class="grp"><h2>画面</h2>
+      <div class="row" data-label="机位" data-group="cam"></div>
+      <div class="row" data-label="光线" data-group="look" data-out="grid"></div>
+      <button id="blur" class="switch on">背景虚化</button>
+    </section>
+    <section class="grp"><h2>播放</h2>
+      <div class="acts"><button id="play" data-out="shoe-solo">暂停</button><button id="observe" data-in="wet move">停步观察</button></div>
+    </section>
+    <details id="more" class="grp"><summary>细调与读数</summary>
+      <label>步速<input id="speed" type="range" min="0" max="1.6" step="0.01" value="1"></label>
+      <label>相位<input id="phase" type="range" min="0" max="1" step="0.001"></label>
+      <label data-out="grid">丝袜丹尼<input id="denier" type="range" min="0.16" max="1.05" step="0.01" value="0.50"></label>
+      <label data-out="grid">鞋内雾气<input id="fog" type="range" min="0" max="1" step="0.02" value="0.42"></label>
+      <div class="row" data-label="离垫" data-group="fit"><button value="force">受力</button><button value="curve">预设曲线</button></div>
+      <label>鞋帮摩擦<input id="mu" type="range" min="0" max="0.8" step="0.01" value="0.3"></label>
+      <label>跟抬起<input id="slip" type="range" min="0" max="2" step="0.01" value="1"></label>
+      <label data-out="grid">带子<input id="slack" type="range" min="-0.03" max="0.05" step="0.001" value="0" data-mm></label>
+      <div id="hand" data-out="grid"></div>
+      <canvas id="section" data-out="grid" width="440" height="150"></canvas><small data-out="grid">鞋内剖面：灰是鞋垫，浅色是脚底，橙是间隙</small>
+      <dl data-out="grid"><dt>跟离垫</dt><dd id="gap"></dd><dt>开 / 合 / 摩擦</dt><dd id="moment"></dd><dt>搭扣位移</dt><dd id="buckle"></dd><dt>带子张力</dt><dd id="tension"></dd><dt>最大压入</dt><dd id="press"></dd><dt>趾屈 / 趾底折痕</dt><dd id="bend"></dd><dt>袜口压强 / 陷入 后·前</dt><dd id="band"></dd><dt>织物拉伸 / 袜壁</dt><dd id="knit"></dd><dt>足底峰压 / 接触面积</dt><dd id="sole"></dd><dt>鞋口挤压 / 鞋面顶起</dt><dd id="rim"></dd></dl>
+      <dl><dt>帧率 / CPU</dt><dd id="fps"></dd></dl>
+    </details>
+  </div>
 </aside>
 <script>addEventListener("error",e=>window.__err=e.message+" "+e.filename+":"+e.lineno);addEventListener("unhandledrejection",e=>window.__err=String(e.reason?.stack||e.reason))</script>
 <script type="module" src="/src/main.js"></script></body></html>

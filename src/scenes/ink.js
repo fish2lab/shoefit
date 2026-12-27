@@ -1,5 +1,5 @@
 import { Color, CylinderGeometry, Group, LatheGeometry, Mesh, MeshPhysicalMaterial, Raycaster, Vector2, Vector3 } from 'three';
-import { makeChair } from '../env/chair.js';
+import { CUT, makeChair } from '../env/chair.js';
 import { makeFloor, PALE } from '../env/floor.js';
 import { Leg } from '../foot/leg.js';
 import { Swing } from '../foot/swing.js';
@@ -26,7 +26,7 @@ function makeBrush() {
 }
 /** A leg at rest with liquid running down it: sheer nylon, cotton or bare skin, whichever it wears. The brush pours by itself first; after that, draw on the leg with the pointer. */
 export default {
-  id: 'ink', name: '流体与滴落', cams, cam: 'hero', panel: ['shoe-off', 'ink'], under: 2.3, state: { shoe: 'none', foot: 'thin' },
+  id: 'ink', name: '流体与滴落', cams, cam: 'hero', panel: ['shoe-off', 'ink'], under: 2.3, over: 0.9, cut: CUT, state: { shoe: 'none', foot: 'thin' },
   create({ stage, head, S, gel, strings }) {
     const { renderer } = stage, soak = new Soak(renderer, { cols: 512, rows: 768, step: 1 / 1000, reach: 0.44, film: true }), worn = () => soak.uniforms, legs = [new Leg(head, 1), new Leg(head, -1)], chair = makeChair({ seat: SEAT }), floor = makeFloor(PALE), brush = makeBrush(), drip = new Drip(stage.scene, soak), ray = new Raycaster(), px = new Vector2(), el = renderer.domElement;
     chair.group.position.z = -0.075; stage.scene.add(chair.group, brush, ...legs.map((l) => l.group)); stage.dress({ floor }); let last = S.phase, clock = 0, hand = null, from = null, brushString = null, brushTipAnc = null; const near = legs[0], v = new Vector3(), n = new Vector3(), look = { sock: (U, cuff, sock) => sock.material(U, cuff, worn()), skin: (U, veiled, back) => makeSkin(U, veiled, back, S.foot === 'bare' ? worn() : null) };

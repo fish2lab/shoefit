@@ -18,7 +18,7 @@ import { makePanel } from './ui/panel.js';
 const q = new URLSearchParams(location.search), get = (k, d) => q.get(k) || d;
 /** everything the controls and the capture scripts can set */
 const S = {
-  scene: get('scene', 'walk'), look: get('look', get('light', 'studio')),
+  scene: get('scene', q.has('shot') ? 'walk' : 'foam'), look: get('look', get('light', 'studio')),
   foot: get('foot', 'thin'), shoe: get('shoe', 'maryjane'), pair: get('pair', 'one'),
   cam: get('cam', ''), phase: +get('phase', 0.96), move: get('move', 'stand'), wade: get('wade', 'walk'),
   speed: 1, observe: false, playing: !q.has('phase'), fit: get('fit', 'force'), mu: 0.30, slip: 1, slack: 0,
@@ -29,6 +29,7 @@ const S = {
   tint: get('tint', 'white'), denier: +(get('denier', '0.50')), fog: +(get('fog', '0.42')), sound: false, steam: q.has('steam'),
 };
 if (q.has('shot')) document.body.classList.add('shot');
+else if (SCENES.find((s) => s.id === S.scene)?.offline) S.scene = 'foam';
 
 const stage = new Stage(document.querySelector('#view'), q.has('shot')), rig = new Rig(stage.camera, stage.renderer.domElement), sound = new Sound(), stat = { cpu: 0, sim: 0 };
 const gel = new GelSystem(), strings = new Strings(), steam = new Steam(), audio = new FoleyAudio();
@@ -101,8 +102,9 @@ function enter(id, o) {
   act = def.create({ stage, head, S, set, gel, strings, steam, takenOff, audio }); act.build();
   syncTakenOff(); applyLegLook(); light();
   rig.controls.maxPolarAngle = def.under ?? Math.PI / 2 - 0.01;
+  rig.controls.minPolarAngle = def.over ?? 0;
   rig.controls.minDistance = def.id === 'shoe' ? 0.14 : 0.16;
-  rig.use(def.cams, (n, out) => act.aim(n, out));
+  rig.use(def.cams, (n, out) => act.aim(n, out), def);
   setCam(def.cams[cam] ? cam : def.cam, false);
   panel.sync();
 }
@@ -129,7 +131,10 @@ function set(o) {
   act.changed?.(); panel.sync();
 }
 const panel = makePanel({ S, set, scene: () => def, act: () => act, stat, stage, tools });
-enter(S.scene, Object.fromEntries(Object.entries(S).filter(([k]) => q.has(k)))); addEventListener('resize', () => stage.resize());
+enter(S.scene, Object.fromEntries(Object.entries(S).filter(([k]) => q.has(k)))); let tall = innerHeight > innerWidth;
+addEventListener('resize', () => { stage.resize(); const now = innerHeight > innerWidth; if (now !== tall && !S.manual) setCam(S.cam, false); tall = now; });      // a phone was turned
+// a phone settles its toolbars after the resize event
+new ResizeObserver(([{ target: v }]) => { if (stage.size !== `${v.clientWidth}x${v.clientHeight}`) stage.resize(); }).observe(stage.renderer.domElement);
 
 function sim(dt) {
   dirty = false; const t0 = performance.now(); act.update(dt); tools.update(dt);
@@ -155,7 +160,7 @@ function sim(dt) {
   if (!S.manual) sound.update(act, S, dt, !!def.clear);
 }
 const soft = () => S.blur && !def.flat;
-function draw() { rig.controls.update(); act.draw?.(); stage.draw(rig.controls.target, soft()); }
+function draw() { rig.update(); act.draw?.(); stage.draw(rig.controls.target, soft()); }
 
 let last = performance.now(), hud = 0;
 function frame(t) {
@@ -166,7 +171,7 @@ function frame(t) {
   const busy = S.playing || S.observe || dirty || tools.busy || steam.enabled || steam.active || hasPassiveSteam || !!rig.trip || !!rig.anim;
   if (S.playing || S.observe || tools.busy || steam.enabled || steam.active || hasPassiveSteam) sim(dt); else if (dirty) sim(1 / 60);
   rig.go(dt);
-  if (busy) stage.still.wake(); else rig.controls.update();
+  if (busy) stage.still.wake(); else rig.update();
   if (busy || !stage.still.next(rig.controls.target, soft())) { stage.adapt(t); draw(); } else stage.last = t;
   stat.cpu += (performance.now() - c0 - stat.cpu) * 0.05;
   if ((hud += dt) > 0.05) { hud = 0; panel.hud(); }

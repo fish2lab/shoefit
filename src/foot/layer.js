@@ -22,10 +22,11 @@ export class Layer {
     this.span = new Uint8Array(n * 2); for (let i = 0; i < n; i++) { let a = 4, b = 0; for (let k = 0; k < 4; k++) if (w[i * 4 + k] >= 1e-4) { a = Math.min(a, k); b = k + 1; } this.span[i * 2] = a; this.span[i * 2 + 1] = b; }      // first and last bone that holds each vertex
     this.base = { pos, nrm };              // the shape the bones move: the bake, or for a veiled foot the bake drawn in (shrink)
     this.posed = null;                     // {pos, nrm}: base with the toes turned, see toes.js; null = toes at rest
-    this.p = new Float32Array(n * 3); this.nr = new Float32Array(n * 3); this.press = new Float32Array(n); this.sn = new Float32Array(n * 3);   // sn: skinned bind normals. Contact uses these, never the dented surface's own normals (that feeds back)
+    this.p = new Float32Array(n * 3); this.nr = new Float32Array(n * 3); this.lays = 0; this.sent = 0; this.press = new Float32Array(n); this.sn = new Float32Array(n * 3);   // sn: skinned bind normals. Contact uses these, never the dented surface's own normals (that feeds back)
     this.s = new Float32Array(n);
     const g = this.geometry = new BufferGeometry(); const dyn = (a, k) => new BufferAttribute(a, k).setUsage(DynamicDrawUsage);
     g.setAttribute('position', dyn(this.p, 3)); g.setAttribute('normal', dyn(this.nr, 3)); g.setAttribute('aPress', dyn(this.press, 1));
+    g.attributes.position.onUpload(() => { this.sent = this.lays; });
     g.setAttribute('aS', dyn(this.s, 1)); g.setAttribute('aRest', new BufferAttribute(mesh.pos, 3));
     if (knit) { const c = new Float32Array(n * 3); for (let i = 0; i < n; i++) { c[i * 3] = Math.cos(knit[i * 2]); c[i * 3 + 1] = Math.sin(knit[i * 2]); c[i * 3 + 2] = knit[i * 2 + 1]; } g.setAttribute('aKnit', new BufferAttribute(c, 3)); }
     if (mesh.thick) g.setAttribute('aThick', new BufferAttribute(mesh.thick, 1));      // flesh behind each point, metres
@@ -65,7 +66,7 @@ export class Layer {
   /** the far part, once: as worn, before the bones; aS = 2 + the thigh's share tells the shader */
   lay() {
     const { far, p: P, nr: R, s, base: { pos: B, nrm: N }, o0, w } = this; for (const i of far) { const a = i * 3; for (let k = 0; k < 3; k++) { P[a + k] = B[a + k] + N[a + k] * o0[i]; R[a + k] = N[a + k]; } s[i] = 2 + w[i * 4]; if (this.fit) this.fit[i * 2 + 1] = 1; }
-    this.laid = B; let lo = Infinity, hi = 0; for (const i of this.live) { lo = Math.min(lo, i); hi = Math.max(hi, i); } this.range = [lo, hi - lo + 1];      // the first upload is always whole, later ones are this stretch
+    this.laid = B; this.lays++; let lo = Infinity, hi = 0; for (const i of this.live) { lo = Math.min(lo, i); hi = Math.max(hi, i); } this.range = [lo, hi - lo + 1];      // all of it goes up once after each lay(), then only this stretch
   }
   /** static thickness / squeeze per vertex, plus the shape change of an unloaded sole (heel pad rounds out, arch lifts off the insole) */
   bakeOffsets(off) {
@@ -214,7 +215,7 @@ export class Layer {
       N[a] += x; N[a + 1] += y; N[a + 2] += z; N[b] += x; N[b + 1] += y; N[b + 2] += z; N[c] += x; N[c + 1] += y; N[c + 2] += z;
     }
     for (let j = 0; j < live.length; j++) { const i = live[j] * 3; if (B[i + 1] >= calf) { N[i] = SN[i]; N[i + 1] = SN[i + 1]; N[i + 2] = SN[i + 2]; } const l = 1 / (Math.sqrt(N[i] * N[i] + N[i + 1] * N[i + 1] + N[i + 2] * N[i + 2]) || 1); N[i] *= l; N[i + 1] *= l; N[i + 2] *= l; }
-    const A = this.geometry.attributes, [from, count] = this.range; for (const q of [A.position, A.normal, A.aPress, A.aS, A.aFit]) if (q) { q.clearUpdateRanges(); q.addUpdateRange(from * q.itemSize, count * q.itemSize); q.needsUpdate = true; }
+    const A = this.geometry.attributes, [from, count] = this.range; for (const q of [A.position, A.normal, A.aPress, A.aS, A.aFit]) if (q) { q.clearUpdateRanges(); if (this.sent === this.lays) q.addUpdateRange(from * q.itemSize, count * q.itemSize); q.needsUpdate = true; }
   }
 }
 export { ss, POSE };

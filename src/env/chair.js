@@ -1,5 +1,7 @@
 import { Color, CylinderGeometry, Group, Mesh, MeshPhysicalMaterial, Quaternion, Vector3 } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+/** the thighs end behind the front edge of the seat: these corners stay out of the picture (Rig.reach) */
+export const CUT = [[-0.16, 0.64, -0.06], [0.16, 0.64, -0.06], [-0.16, 0.64, 0.02], [0.16, 0.64, 0.02]];
 /** A counter chair in dark oiled wood, high enough for the legs of whoever sits on it to hang free. Origin on the floor under the front edge of the seat, facing +z. */
 export function makeChair({ seat = 0.650, width = 0.42, depth = 0.40 } = {}) {
   const g = new Group(), wood = new MeshPhysicalMaterial({ color: new Color().setRGB(0.060, 0.030, 0.017), roughness: 0.46, clearcoat: 0.35, clearcoatRoughness: 0.32 });

@@ -36,7 +36,7 @@ export class Stage {
   sharpen(pr) { this.renderer.setPixelRatio(pr); this.resize(); }
   resize() {
     this.still.wake();
-    const w = innerWidth, h = innerHeight, { renderer: r, composer, camera } = this; r.setSize(w, h, false); composer.setPixelRatio(r.getPixelRatio()); composer.setSize(w, h);
+    const { renderer: r, composer, camera } = this, w = r.domElement.clientWidth || innerWidth, h = r.domElement.clientHeight || innerHeight; this.size = `${w}x${h}`; r.setSize(w, h, false); composer.setPixelRatio(r.getPixelRatio()); composer.setSize(w, h);
     camera.aspect = w / h; camera.fov = FOV * Math.max(1, 1.45 / camera.aspect); camera.updateProjectionMatrix(); if (this.floor) this.floor.foc.value = camera.projectionMatrix.elements[5] / 2;
   }
   /** A GPU that falls behind trades resolution for frame rate. When it keeps up again it gets some back, on trial: if that was too much, the next try waits twice as long. A new scene starts sharp. */
