@@ -225,8 +225,8 @@ def merge(ps):
     for p in ps: P.append(p['pos']); I.append(p['idx'] + o); N.append(p['nrm']); o += len(p['pos'])
     return dict(pos=np.vstack(P), idx=np.vstack(I), nrm=np.vstack(N))
 
-def bake_shoe(name, h0, drop, hz, heel_z, ease, heel_in, throat, spring, toe_tk, pipe, toe_len, toe_wide, toe_box, seat, saddle_z=None):
-    """heel_in = (back, front, side) taper of the heel block toward the floor; throat = (z, curvature, x, corner radius)"""
+def bake_shoe(name, h0, drop, hz, heel_z, ease, heel_in, throat, spring, toe_tk, pipe, toe_len, toe_wide, toe_box, room, seat, saddle_z=None):
+    """room = how far the toe box reaches past the longest toe, before easing; heel_in = (back, front, side) taper of the heel block toward the floor; throat = (z, curvature, x, corner radius)"""
     phi = np.arcsin(drop / (MTP[2] - .035))
     w = weights(hi_v); pv, ank = pose_foot(hi_v, w, phi, h0)
     G = Grid([-.068, -.006, -.034], [.068, .165, LEN + .040], .0015); p = G.p; Y, Z = p[..., 1], p[..., 2]
@@ -241,7 +241,7 @@ def bake_shoe(name, h0, drop, hz, heel_z, ease, heel_in, throat, spring, toe_tk,
     # the fifth side. The penny loafer has fuller, squarer shoulders.
     width, radius, height, power = toe_box
     u = (p[..., 0] + .005) / width
-    a = (Z - LEN + radius - .009 + .0045 * u) / radius
+    a = (Z - LEN + radius - room + .0045 * u) / radius
     b = (Y - h0 - .0125 + .0015 * u) / height
     r = (abs(u)**power + abs(a)**power + abs(b)**2.25)**(1 / power)
     E = (r - 1) * height * np.clip(r, .6, 1.8)
@@ -391,7 +391,7 @@ def bake_shoe(name, h0, drop, hz, heel_z, ease, heel_in, throat, spring, toe_tk,
                     if (b, a) in E: del E[(b, a)]
                     else: E[(a, b)] = 1
             return v, f, loops(v, list(E))
-        hw = (xb - xa) / 2; ap_z0, ap_z1 = saddle_z[1] - .006, LEN - .006
+        hw = (xb - xa) / 2; ap_z0, ap_z1 = saddle_z[1] - .006, LEN + room - .015
         def ap(q):   # <0 inside apron
             t = np.clip((q[:, 2] - ap_z0) / (ap_z1 - ap_z0), 0, 1); wd = np.interp(q[:, 2], st, hw) * (.69 + .06 * t) * np.sqrt(np.clip(1 - t ** 5, 0, 1))
             return np.where(q[:, 2] > ap_z1, .01 + q[:, 2] - ap_z1, np.abs(lat(q)) - wd)
@@ -449,10 +449,10 @@ def put_mesh(name, m):
 put_mesh('skin', dict(pos=skin_v, idx=skin_f, nrm=vnormals(skin_v, skin_f), w=weights(skin_v)))
 shoes = dict(          # EU 34. Heel, welt, strap and throat proportions follow docs/ref/heel.mp4; the toe is rounder and shorter on request
     maryjane=dict(h0=.0105, drop=.036, heel_z=.069, ease=.0010, heel_in=(.0038, .0080, .12), throat=(.164, 5.3, -.006, .012), spring=.009, toe_tk=.0028, pipe=.0009, seat=(.050, .30),
-        toe_len=1.035, toe_wide=1.025, toe_box=(.0388, .044, .0153, 2.15),
+        toe_len=1.0, toe_wide=1.0, toe_box=(.0350, .044, .0118, 2.15), room=.0040,
         hz=([-.04, .0, .010, .025, .042, .060, .075, .090, .110, .135, .155, .3], [.1125, .1115, .1055, .0940, .0815, .0690, .0600, .0540, .0490, .0450, .0435, .043])),
     loafer=dict(h0=.011, drop=.014, heel_z=.062, ease=.0014, heel_in=(.0025, .0040, .04), throat=(.108, 7., -.008, .020), spring=.007, toe_tk=.001, pipe=.0012, seat=(.030, .45), saddle_z=(.122, .144),
-        toe_len=1.06, toe_wide=1.04, toe_box=(.0398, .047, .0165, 2.55),
+        toe_len=1.0, toe_wide=1.0, toe_box=(.0335, .043, .0105, 2.45), room=.0,
         hz=([-.04, .0, .027, .054, .076, .090, .3], [.080, .079, .070, .058, .052, .050, .050])))
 jobs = dict(sockThick=('sock', ('thick', .011, .285, .045, 1.2)), sockThin=('sock', ('thin', .010, .535, .030, .7)), **{k: ('shoe', a) for k, a in shoes.items()})
 def run(k):
