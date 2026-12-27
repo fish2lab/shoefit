@@ -22,23 +22,26 @@ export class Stage {
     const composer = this.composer = new EffectComposer(r), ao = new N8AOPass(s, camera, 4, 4);
     Object.assign(ao.configuration, { aoRadius: 0.035, distanceFalloff: 0.6, intensity: 2.4, halfRes: true, depthAwareUpsampling: true, gammaCorrection: false, transparencyAware: false }); ao.setQualityMode('Medium');
     this.lens = new LensPass(() => ao.beautyRenderTarget.depthTexture, camera); for (const p of [ao, this.lens, new OutputPass(), new SMAAPass()]) composer.addPass(p); this.still = new Still(this);
-    s.environment = studioEnvironment(r); s.environmentIntensity = 0.62; this.ms = 16; this.last = performance.now(); this.lastAdapt = this.last + 2000;
+    s.environment = studioEnvironment(r); s.environmentIntensity = 0.62; this.ms = 16; this.last = performance.now(); this.lastAdapt = this.last + 2000; this.lowered = this.raised = -Infinity; this.wait = 8000;
   }
   async load() { this.props = await makeProps(); this.scene.add(this.props.group); }
   /** what a scene may change about the room; everything it leaves out goes back to the default */
   dress({ floor, props = false, tone = THREE.AgXToneMapping, wall = true, haze = 0.0042, vignette = 0.55 }) {
     if (this.floor !== floor) { if (this.floor) this.scene.remove(this.floor.mesh); this.floor = floor; this.scene.add(floor.mesh); }
+    if (this.lowered > 0) { this.lowered = this.raised = -Infinity; this.wait = 8000; this.ms = 16; this.lastAdapt = performance.now() + 2000; this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); }
     this.props.group.visible = props; this.wall.visible = wall; this.renderer.toneMapping = tone; const u = this.lens.material.uniforms; u.uHaze.value = haze; u.uVignette.value = vignette; this.resize();
   }
+  sharpen(pr) { this.renderer.setPixelRatio(pr); this.resize(); }
   resize() {
     this.still.wake();
     const w = innerWidth, h = innerHeight, { renderer: r, composer, camera } = this; r.setSize(w, h, false); composer.setPixelRatio(r.getPixelRatio()); composer.setSize(w, h);
     camera.aspect = w / h; camera.fov = FOV * Math.max(1, 1.45 / camera.aspect); camera.updateProjectionMatrix(); if (this.floor) this.floor.foc.value = camera.projectionMatrix.elements[5] / 2;
   }
-  /** weaker GPUs: trade resolution for frame rate, never the other way round */
+  /** A GPU that falls behind trades resolution for frame rate. When it keeps up again it gets some back, on trial: if that was too much, the next try waits twice as long. A new scene starts sharp. */
   adapt(t) {
-    this.ms += ((t - this.last) - this.ms) * 0.05; this.last = t; if (t - this.lastAdapt < 1500) return; this.lastAdapt = t; const pr = this.renderer.getPixelRatio();
-    if (this.ms > 21 && pr > 1 && document.hasFocus()) { this.renderer.setPixelRatio(Math.max(1, pr - 0.25)); this.resize(); }
+    this.ms += ((t - this.last) - this.ms) * 0.05; this.last = t; if (t - this.lastAdapt < 1500) return; this.lastAdapt = t; if (!document.hasFocus()) return; const pr = this.renderer.getPixelRatio(), full = Math.min(devicePixelRatio, 2);
+    if (this.ms > 21 && pr > 1) { if (t - this.raised < 6000) this.wait = Math.min(120000, this.wait * 2); this.lowered = t; this.sharpen(Math.max(1, pr - 0.25)); }
+    else if (this.ms < 17.6 && pr < full && t - this.lowered > this.wait) { this.raised = this.lowered = t; this.sharpen(Math.min(full, pr + 0.25)); }
   }
   focus(at, blur) { const u = this.lens.material.uniforms; u.uMax.value = blur ? 0.017 : 0; u.uFocus.value = this.camera.position.distanceTo(at); }
   draw(at, blur) { this.focus(at, blur); this.composer.render(); }

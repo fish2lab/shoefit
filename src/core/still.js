@@ -1,4 +1,4 @@
-import { FloatType, HalfFloatType, NormalBlending, ShaderMaterial, Vector3, Quaternion, WebGLRenderTarget } from 'three';
+import { Camera, FloatType, HalfFloatType, Mesh, NormalBlending, PlaneGeometry, ShaderMaterial, Vector3, Quaternion, WebGLRenderTarget } from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { TURN } from '../env/planar.js';
 import { GapPass, VERT, shift } from './aperture.js';
@@ -19,6 +19,11 @@ export class Still {
     this.show = quad({ tLive: { value: null }, tMean: { value: null }, k: { value: 1 } }, `uniform sampler2D tLive, tMean; uniform float k; float h(vec2 p){ vec3 q = fract(vec3(p.xyx)*.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y)*q.z); }
       void main(){ gl_FragColor = vec4(mix(texture2D(tLive, vUv).rgb, texture2D(tMean, vUv).rgb, k) + (h(gl_FragCoord.xy) - .5)/255., 1.); }`);
     this.at = new Vector3(); this.to = new Quaternion(); this.wake();
+  }
+  /** Has the driver build, in the background, what only the resting picture uses: made on first use, each of these programs holds the page up for some 45 ms. */
+  warm() {
+    const { stage: { renderer: r, composer } } = this, was = r.getRenderTarget(), eye = new Camera(), m = new Mesh(new PlaneGeometry(2, 2)), from = [this.gap.quad, this.add, this.show, ...composer.passes.slice(1)], all = new Set(from.flatMap((o) => Object.values(o).concat(o.material)).filter((v) => v?.isMaterial));
+    for (const t of [composer.readBuffer, null]) { r.setRenderTarget(t); for (const q of all) if (t ? q !== this.show.material : q === this.show.material) { m.material = q; r.compile(m, eye); } } r.setRenderTarget(was); m.geometry.dispose();
   }
   /** something changed: back to the live picture */
   wake() { this.n = 0; this.since = performance.now(); }
