@@ -14,8 +14,9 @@ export function makePanel({ S, set, scene, act, stat, stage }) {
   $('#hand').append(...['拇趾', '二趾', '三趾', '四趾', '小趾'].map((n, d) => slider(n, -1, (v) => { S.toe[d] = v; })), slider('张开', 0, (v) => { S.fan = v; }));
   for (const g of document.querySelectorAll('[data-group]')) g.onclick = (e) => { const v = e.target.value; if (v) set({ [g.dataset.group]: v }); };
   for (const k of ['speed', 'slip', 'slack', 'mu']) $('#' + k).oninput = (e) => { set({ [k]: +e.target.value }); };
-  $('#phase').oninput = (e) => { set({ phase: +e.target.value, playing: false }); };
-  $('#play').onclick = () => { S.playing = !S.playing; sync(); };
+  $('#phase').oninput = (e) => { set({ phase: +e.target.value, playing: false, observe: false }); };
+  $('#play').onclick = () => { S.playing = !S.playing; S.observe = false; sync(); };
+  $('#observe').onclick = () => { S.playing = false; S.observe = !S.observe; sync(); };
   $('#blur').onclick = () => { S.blur = !S.blur; sync(); };
   $('#unbuckle').onclick = () => set({ open: !S.open });
   $('#snag').onclick = () => set({ runs: (S.runs + 1) % 4 });
@@ -32,6 +33,7 @@ export function makePanel({ S, set, scene, act, stat, stage }) {
       for (const e of document.querySelectorAll('[data-in]')) e.hidden = !e.dataset.in.split(' ').some(has); for (const e of document.querySelectorAll('[data-out]')) e.hidden = e.dataset.out.split(' ').some(has); $('#blur').hidden = !!d.flat;
     }
     for (const g of document.querySelectorAll('[data-group]')) for (const b of g.children) b.classList.toggle('on', String(S[g.dataset.group]) === b.value);
+    $('#observe').textContent = S.observe ? '冻结全场' : '停步观察';
     $('#play').textContent = S.playing ? '暂停' : '播放'; $('#unbuckle').textContent = S.open ? '扣上搭扣' : '解开搭扣'; $('#unbuckle').disabled = $('#slack').disabled = !SHOES[S.shoe].strap; $('#snag').disabled = !SOCKS[S.foot].veil; $('#snag').textContent = S.runs === 3 ? '换新袜' : '勾丝'; const off = S.shoe === 'none' && !has('grid'); $('#slip').disabled = off || S.fit === 'force'; $('#mu').disabled = off || S.fit === 'curve'; $('#speed').value = S.speed;
     $('#blur').textContent = `背景虚化 ${S.blur ? 'ON' : 'OFF'}`; $('#blur').classList.toggle('on', S.blur); $('#name').textContent = has('grid') ? '' : `${SOCKS[S.foot].name} · ${SHOES[S.shoe].name}`;
   }

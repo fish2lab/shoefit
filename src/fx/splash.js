@@ -24,8 +24,9 @@ export class Splash {
   wade(legs, wets) { this.legs = legs.map((leg, i) => ({ leg, wet: wets[i], rim: rim(leg), hit: 0 })); }
   throw(p, v, r) { if (this.live.length < MAX) this.live.push({ p: p.clone(), v, r }); }
   update(dt, belt, speed) {
-    const { water, rnd, live } = this, side = () => rnd() * 2 - 1; if (!(dt > 0)) return 0; let struck = 0;
+    const { water, rnd, live } = this, side = () => rnd() * 2 - 1;
     for (const L of this.legs) {
+      L.hit = 0; if (!(dt > 0)) continue;
       const { leg, wet } = L, flip = leg.side; leg.yaw.updateWorldMatrix(true, false); let deepest = 0, touch = 0;
       for (const b of L.rim) {
         leg.toWorld(b.now.copy(b.p), b.w); const d = water.at(b.now.z, b.now.x, belt), y = b.now.y * 1000; if (y < 1.5) { touch++; deepest = Math.max(deepest, d); }
@@ -34,7 +35,7 @@ export class Splash {
           if (d > 0.3 && y < d + 0.8 && vy < -0.06) { k = Math.min(1.6, -vy / 0.35); n = 1500 * k * sink * dt; }                     // pressed out sideways as the sole comes down
           else if (d > 0.3 && y > d * 0.5 && y < d + 9 && vy > 0.12) { k = Math.min(1, vy / 0.8); n = 220 * k * sink * dt; }              // dragged up and dropped as it leaves
           for (let q = Math.floor(n + rnd()); q > 0; q--) {
-            const s = Math.min(1.5, k) * (0.30 + 1.15 * rnd() ** 2), v = b.out.clone(); v.x *= flip; v.multiplyScalar(vy < 0 ? s : 0.12).add(new Vector3(side() * 0.12, vy < 0 ? s * (0.55 + 1.05 * rnd()) : 0.15 + 0.45 * vy * rnd(), side() * 0.14 + 0.3 * fore - speed)); this.throw(b.now.clone().setY(d / 1000 + 0.001), v, 0.00045 + 0.0017 * rnd() ** 3); if (vy < 0) struck += k * sink;
+            const s = Math.min(1.5, k) * (0.30 + 1.15 * rnd() ** 2), v = b.out.clone(); v.x *= flip; v.multiplyScalar(vy < 0 ? s : 0.12).add(new Vector3(side() * 0.12, vy < 0 ? s * (0.55 + 1.05 * rnd()) : 0.15 + 0.45 * vy * rnd(), side() * 0.14 + 0.3 * fore - speed)); this.throw(b.now.clone().setY(d / 1000 + 0.001), v, 0.00045 + 0.0017 * rnd() ** 3); if (vy < 0) L.hit += k * sink;
           }
         }
         // a wet sole drips while it swings
@@ -49,7 +50,7 @@ export class Splash {
       if (o.p.y <= d / 1000) { water.drop(o.p.x, o.p.z, belt, o.r, d > 0.3 ? Math.min(1.6, o.r * 900) : 0); live.splice(i, 1); continue; }
       const v = o.v.length(), k = 1 + Math.min(1.1, v * 0.55); q.setFromUnitVectors(Y, u.copy(o.v).divideScalar(v || 1)); this.mesh.setMatrixAt(n++, m.compose(o.p, q, s.set(o.r / Math.sqrt(k), o.r * k, o.r / Math.sqrt(k))));
     }
-    this.mesh.count = n; this.mesh.instanceMatrix.needsUpdate = true; return struck;
+    this.mesh.count = n; this.mesh.instanceMatrix.needsUpdate = true;
   }
   reset() { this.live.length = 0; this.mesh.count = 0; for (const L of this.legs) { L.pressed = false; for (const b of L.rim) b.was = null; } }
   dispose() { this.scene.remove(this.mesh); this.mesh.geometry.dispose(); this.mesh.material.dispose(); this.mesh.dispose(); }

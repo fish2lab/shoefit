@@ -1,11 +1,11 @@
-import { Color, Group, Mesh, MeshBasicMaterial, SphereGeometry } from 'three';
+import { Color, Group, Matrix4, Mesh, MeshBasicMaterial, SphereGeometry } from 'three';
 import { makeFloor } from '../env/floor.js';
 import { wetFinish } from '../env/wetfloor.js';
 import { Water } from '../fx/water.js';
 import { Splash } from '../fx/splash.js';
 import { Soak } from '../fx/soak.js';
 import { makeSkin, shoeMaterials } from '../materials/index.js';
-import { PERIOD, STRIDE } from '../foot/gait.js';
+import { rootPose, STRIDE } from '../foot/gait.js';
 import { Stand } from './stand.js';
 import { Stride, STRIDE_CAMS } from './stride.js';
 
@@ -44,25 +44,46 @@ function lights() {
 export default {
   id: 'wet', name: '湿地面', cams, cam: 'hero', panel: ['wet', 'shoe-off'],
   create(ctx) {
-    const { stage, S, step } = ctx, leather = { value: 0.75 }, wets = [{ value: 0 }, { value: 0 }], bare = () => S.shoe === 'none', still = S.wade === 'stand'; let soaks = null;
+    const { stage, S, step } = ctx, leather = [{ value: 0 }, { value: 0 }], wets = [{ value: 0 }, { value: 0 }], bare = () => S.shoe === 'none', still = S.wade === 'stand'; let soaks = null;
     // without shoes the sock or the skin itself gets wet: its water is solved, and what it leaves on the stone it no longer has
-    const look = (i) => (bare() ? { sock: (U, cuff, sock) => sock.material(U, cuff, soaks[i].uniforms), skin: (U, veiled, back) => makeSkin(U, veiled, back, S.foot === 'bare' ? soaks[i].uniforms : null) } : { shoe: (n, U) => shoeMaterials(n, U, leather) }), walk = still ? new Stand(ctx, { cams, steps: OUT, loop: LOOP, look }) : new Stride(ctx, { cams, both: true, look }), Kind = Object.getPrototypeOf(walk);
-    const dress = () => { if (bare()) soaks ||= [0, 1].map(() => new Soak(stage.renderer, { reach: 0.30 })); Kind.build.call(walk); if (bare()) walk.legs.forEach((l, i) => soaks[i].wear(l)); };
-    dress(); const near = still ? null : walk.legs[0].pose(0.25), z0 = near && ((near.zc + 0.25 * STRIDE) % LENGTH + LENGTH) % LENGTH;
-    const water = new Water(stage.renderer, { length: LENGTH, center: -0.35, depth: ponds(still ? ROUND : crossing(z0)), step }), splash = new Splash(stage.scene, water), floor = makeFloor(wetFinish(water)), row = lights(); floor.glow.value = 0.8; stage.scene.add(row); stage.dress({ floor });
-    let from = null; const wade = () => { water.wade(walk.legs, wets, bare() ? soaks : undefined); splash.wade(walk.legs, wets); };
+    const look = (i) => (bare() ? { sock: (U, cuff, sock) => sock.material(U, cuff, soaks[i].uniforms), skin: (U, veiled, back) => makeSkin(U, veiled, back, S.foot === 'bare' ? soaks[i].uniforms : null) } : { shoe: (n, U) => shoeMaterials(n, U, leather[i]) }), walk = still ? new Stand(ctx, { cams, steps: OUT, loop: LOOP, look }) : new Stride(ctx, { cams, both: true, look });
+    const { build, update, dispose } = walk;
+    let water, splash, floor, row, from = null;
+    function ground() {
+      const z0 = still ? 0 : rootPose(0.25, walk.legs[0].geo, new Matrix4()).m.elements[14] + 0.25 * STRIDE;
+      water = new Water(stage.renderer, { length: LENGTH, center: -0.35, depth: ponds(still ? ROUND : crossing(z0)), step });
+      splash = new Splash(stage.scene, water); floor = makeFloor(wetFinish(water)); row = lights();
+      floor.glow.value = 0.8; stage.scene.add(row); stage.dress({ floor });
+      Object.assign(walk, { water, splash });
+    }
     return Object.assign(walk, {
-      water, splash, get soaks() { return bare() ? soaks : null; }, build() { dress(); wade(); },
+      build() {
+        if (bare()) soaks ||= [0, 1].map(() => new Soak(stage.renderer, { reach: 0.30 }));
+        else { soaks?.forEach((s) => s.dispose()); soaks = null; }
+        build.call(this);
+        if (!water) ground();
+        this.soaks = soaks;
+        this.legs.forEach((l, i) => {
+          soaks?.[i].wear(l);
+          wets[i].value = 0; leather[i].value = S.leather ?? 0.75;
+        });
+        water.wade(this.legs, wets, soaks ?? undefined); splash.wade(this.legs, wets);
+      },
       update(dt) {
-        Kind.update.call(this, dt); for (const l of this.legs) l.group.updateMatrixWorld(true);
+        update.call(this, dt); for (const l of this.legs) l.group.updateMatrixWorld(true);
         const moved = from === null ? 0 : this.belt - from; from = this.belt; if (Math.abs(moved) > 0.2 || moved < -1e-6) splash.reset();
-        const hit = splash.update(dt, this.belt, moved / dt); leather.value += (0.55 - leather.value) * Math.min(1, dt / 9); leather.value = Math.min(1, leather.value + 0.012 * hit); let taken = true;
+        splash.update(dt, this.belt, dt ? moved / dt : 0);
+        leather.forEach((w, i) => {
+          w.value += (0.55 - w.value) * Math.min(1, dt / 9);
+          w.value = Math.min(1, w.value + 0.012 * splash.legs[i].hit);
+        });
+        let taken = true;
         if (bare()) this.legs.forEach((l, i) => { const k = soaks[i]; if (l.sock) { l.soleOf.solve(l.lastP); k.load.set(l.soleOf.p); k.geometry.attributes.aLoad.needsUpdate = true; } k.wade(water, this.belt); k.update(dt); taken &&= k.moved; });
         water.update(dt, this.belt, taken);
       },
       /** soaked: water in and on each sock or foot, ml; print: thickest film left on dry stone, um */
-      read: () => ({ drops: splash.live.length, soak: +leather.value.toFixed(2), soles: wets.map((w) => +w.value.toFixed(2)), ...(bare() ? { soaked: soaks.map((k) => { const r = k.read(); return +(r.film + r.held).toFixed(3); }) } : {}) }),
-      dispose() { Kind.dispose.call(this); soaks?.forEach((k) => k.dispose()); water.dispose(); splash.dispose(); floor.dispose(); stage.scene.remove(row); row.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); },
+      read: () => ({ drops: splash.live.length, soak: +Math.max(...leather.map((w) => w.value)).toFixed(2), leather: bare() ? null : leather.map((w) => +w.value.toFixed(3)), soles: wets.map((w) => +w.value.toFixed(2)), ...(bare() ? { soaked: soaks.map((k) => { const r = k.read(); return +(r.film + r.held).toFixed(3); }) } : {}) }),
+      dispose() { dispose.call(this); soaks?.forEach((k) => k.dispose()); water.dispose(); splash.dispose(); floor.dispose(); stage.scene.remove(row); row.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); },
     });
   },
 };
