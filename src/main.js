@@ -29,7 +29,7 @@ function enter(id, o) {
   act = def.create({ stage, head, S, set }); act.build(); light(); rig.controls.maxPolarAngle = def.under ? 2.3 : Math.PI / 2 - 0.01; rig.use(def.cams, (n, o) => act.aim(n, o)); setCam(def.cams[cam] ? cam : def.cam); panel.sync();
 }
 const light = () => stage.look.set(def.flat ? 'studio' : S.look);
-function setCam(n) { S.cam = n; rig.set(n); act.framed?.(n); panel.sync(); }
+function setCam(n, glide) { S.cam = n; if (glide) rig.glide(n); else rig.set(n); act.framed?.(n); panel.sync(); }
 /** change state the way the panel does: rebuilds only what the change needs */
 function set(o) {
   const was = { ...S }, id = o.scene ?? S.scene;
@@ -40,7 +40,7 @@ function set(o) {
   if (['foot', 'shoe', 'pair'].some((k) => S[k] !== was[k])) act.build(); else if (S.open !== was.open) act.clasp?.();
   if (S.look !== was.look) light();
   if (S.phase !== was.phase) act.seek?.();
-  if (S.cam !== was.cam || S.focus !== was.focus) setCam(S.cam); act.changed?.(); panel.sync();
+  if (S.cam !== was.cam || S.focus !== was.focus) setCam(S.cam, !S.manual); act.changed?.(); panel.sync();
 }
 const panel = makePanel({ S, set, scene: () => def, act: () => act, stat, stage });
 enter(S.scene, Object.fromEntries(Object.entries(S).filter(([k]) => q.has(k)))); addEventListener('resize', () => stage.resize());
@@ -55,6 +55,7 @@ function frame(t) {
   if (S.playing) act.advance(dt);
   const c0 = performance.now();
   const busy = S.playing || S.observe || dirty; if (S.playing || S.observe) sim(dt); else if (dirty) sim(1 / 60);
+  rig.go(dt);
   if (busy) stage.still.wake(); else rig.controls.update();
   if (busy || !stage.still.next(rig.controls.target, soft())) { stage.adapt(t); draw(); } else stage.last = t;
   stat.cpu += (performance.now() - c0 - stat.cpu) * 0.05;

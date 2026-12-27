@@ -38,8 +38,8 @@ function hallway() {
  */
 export const LOOKS = {
   studio: { name: '暗棚' },
-  window: { name: '午后窗格', room: afternoon, env: 0.5, shadow: 2, key: [[1, 0.77, 0.50], 7, SUN], rim: [[1, 0.78, 0.58], 0.7, [-1.1, 0.9, -1.4]], fill: [[0.80, 0.90, 1], 0.45, [1.5, 1.3, 1.1]], back: [0.060, 0.045, 0.032], wall: [0.21, 0.155, 0.105], sun: [22, 12.6, 6.0], shade: [2.5, 1.75, 1.25], under: 0.7, lamp: [2.6, 2.1, 1.5], second: 0 },
-  bright: { name: '明亮玄关', room: hallway, env: 0.80, shadow: 3, key: [[1, 0.965, 0.91], 2.7, [1.0, 1.45, 0.95]], rim: [[0.90, 0.96, 1], 1.0, [-1.1, 1, -1.6]], fill: [[1, 0.95, 0.90], 0.35, [1.5, 1.3, 1.1]], back: [0.155, 0.185, 0.172], wall: [0.225, 0.268, 0.248], sun: [30, 22, 13.5], shade: [7.0, 5.4, 3.8], under: 0.6, lamp: [0.5, 0.5, 0.5], second: 0 },
+  window: { name: '午后窗格', room: afternoon, env: 0.5, shadow: 2, contact: 0.65, key: [[1, 0.77, 0.50], 7, SUN], rim: [[1, 0.78, 0.58], 0.7, [-1.1, 0.9, -1.4]], fill: [[0.80, 0.90, 1], 0.45, [1.5, 1.3, 1.1]], back: [0.060, 0.045, 0.032], wall: [0.21, 0.155, 0.105], sun: [22, 12.6, 6.0], shade: [2.5, 1.75, 1.25], under: 0.7, lamp: [2.6, 2.1, 1.5], second: 0 },
+  bright: { name: '明亮玄关', room: hallway, env: 0.80, shadow: 3, contact: 0.45, key: [[1, 0.965, 0.91], 2.7, [1.0, 1.45, 0.95]], rim: [[0.90, 0.96, 1], 1.0, [-1.1, 1, -1.6]], fill: [[1, 0.95, 0.90], 0.35, [1.5, 1.3, 1.1]], back: [0.155, 0.185, 0.172], wall: [0.225, 0.268, 0.248], sun: [30, 22, 13.5], shade: [7.0, 5.4, 3.8], under: 0.6, lamp: [0.5, 0.5, 0.5], second: 0 },
 };
 
 /** Lights a stage. The studio is whatever the stage was built with. */
@@ -56,10 +56,10 @@ export class Lighting {
   set(name) {
     const { stage, studio: was } = this, { scene, wall, lights: { key, rim, fill } } = stage, L = LOOKS[name], u = ROOM; if (!L) throw Error('unknown look ' + name); if (this.name === name) return; this.name = name; stage.still.wake();
     for (const [l, c, k, p] of was.lights) { l.color.copy(c); l.intensity = k; l.position.copy(p); } scene.environment = was.env; scene.environmentIntensity = was.k; scene.background.copy(was.back); wall.material = was.wall; for (const n in u) { const v = u[n].value; if (v?.isColor || v?.isVector3) v.copy(was.room[n]); else u[n].value = was.room[n]; }
-    stage.shadow = 1; key.shadow.radius = 1; if (!L.room) return;
+    stage.shadow = 1; key.shadow.radius = 1; stage.contact.u.k.value = 0.5; if (!L.room) return;
     const { env, cube } = this.room(name); scene.environment = env; scene.environmentIntensity = L.env; scene.background.setRGB(...L.back);
     for (const [l, [c, k, d]] of [[key, L.key], [rim, L.rim], [fill, L.fill]]) { l.color.setRGB(...c); l.intensity = k; l.position.set(...d).setLength(2.475); }
-    stage.shadow = key.shadow.radius = L.shadow; wall.material = stage.litWall; wall.material.color.setRGB(...L.wall);
+    stage.shadow = key.shadow.radius = L.shadow; stage.contact.u.k.value = L.contact; wall.material = stage.litWall; wall.material.color.setRGB(...L.wall);
     u.tRoom.value = cube; u.uRoom.value = L.env; u.uSun.value.setRGB(...L.sun); u.uShade.value.setRGB(...L.shade); u.uUnder.value = L.under; u.uLamp.value.copy(key.position); u.uLampC.value.setRGB(...L.lamp); u.uBack.value = L.second;
   }
 }

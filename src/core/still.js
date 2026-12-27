@@ -13,7 +13,7 @@ const quad = (uniforms, body, o) => new FullScreenQuad(new ShaderMaterial({ unif
  */
 export class Still {
   constructor(stage) {
-    this.stage = stage; const { composer, camera, lens } = stage, ao = composer.passes[0]; this.gap = new GapPass(() => ao.beautyRenderTarget.depthTexture, camera); this.passes = [ao, this.gap]; this.output = composer.passes[composer.passes.indexOf(lens) + 1];
+    this.stage = stage; const { composer, camera, lens } = stage, ao = composer.passes[0]; this.gap = new GapPass(() => ao.beautyRenderTarget.depthTexture, camera); this.passes = [ao, stage.contact, this.gap]; this.output = composer.passes[composer.passes.indexOf(lens) + 1];
     this.add = quad({ t: { value: null }, k: { value: 1 } }, 'uniform sampler2D t; uniform float k; void main(){ gl_FragColor = vec4(texture2D(t, vUv).rgb, k); }', { blending: NormalBlending, transparent: true });
     // the noise of a single render also hid the steps of an 8 bit screen in the dark: put half a step back
     this.show = quad({ tLive: { value: null }, tMean: { value: null }, k: { value: 1 } }, `uniform sampler2D tLive, tMean; uniform float k; float h(vec2 p){ vec3 q = fract(vec3(p.xyx)*.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y)*q.z); }
