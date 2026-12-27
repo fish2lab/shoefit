@@ -22,7 +22,9 @@ const cache = new Map(), wrap = (p) => p - Math.floor(p), wire = (T, p) => { con
 function demand(geo, mass, sole) {
   const com = new Vector3(0, 0.030, geo.zb + 0.055), hinge = new Vector3(0, geo.hy, geo.hz), pos = [], arm = [], beta = [];
   for (let i = 0; i < NG; i++) {
-    const { m, beta: b } = rootPose(i / NG, geo, new Matrix4()), c = com.clone().sub(hinge).applyAxisAngle(new Vector3(1, 0, 0), b).add(hinge).applyMatrix4(m);
+    // Differentiate the marker path before the short swing splice. Its width
+    // is only half the acceleration stencil and aliases into a false lift impulse.
+    const { m, beta: b } = rootPose(i / NG, geo, new Matrix4(), false), c = com.clone().sub(hinge).applyAxisAngle(new Vector3(1, 0, 0), b).add(hinge).applyMatrix4(m);
     pos.push(c); arm.push(c.clone().sub(hinge.clone().applyMatrix4(m))); beta.push(b);
   }
   const g = [], a = [], k = 5;

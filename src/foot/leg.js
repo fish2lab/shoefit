@@ -2,7 +2,7 @@ import { Group, Mesh, Matrix4, Vector3, Vector4, CylinderGeometry, MeshBasicMate
 import { Layer } from './layer.js';
 import { HeelSlip } from './slip.js';
 import { Toes, ToeSkin, poseOf } from './toes.js';
-import { rootPose, heelSlip, heelLoad, load, shankLean, thighLean, lateral, onSpot } from './gait.js';
+import { rootPose, heelSlip, heelLoad, load, shankLean, thighLean, lateral, onSpot, onBelt, outsole } from './gait.js';
 import { SOCKS, skinOffset, biteOf, ribs } from '../sock/index.js';
 import { Tension, Ladders } from '../sock/tension.js';
 import { Shell } from '../sock/shell.js';
@@ -42,6 +42,7 @@ export class Leg {
     const info = this.info = on ? head.shoes[shoe] : null; this.phi = on ? info.phi : 0; this.h0 = on ? info.h0 - 0.001 + S.lift[0] : S.lift[1];
     this.last = on ? (this.lasts[shoe] ||= new Last(info)) : null; this.M = new Vector3(...head.mtp); this.A = new Vector3(...head.ankle); this.K = new Vector3(...head.knee);
     U.uHinge.value.set(on ? info.h0 : 0, this.M.z); this.geo = { ...(on ? { zb: info.zb, zt: info.zt, zPivot: this.M.z + 0.030, toeY: info.toeY } : { zb: 0, zt: head.len, zPivot: head.len - 0.035, toeY: 0.004 }), pitch: K.pitch, bend: K.bend, hy: U.uHinge.value.x, hz: this.M.z };
+    if (on) this.geo.sole = outsole(m[`${shoe}.sole`], m[`${shoe}.heel`], this.geo);
     const add = (geom, mat, shoeSign = 0, cast = true) => { const o = new Mesh(geom, mat); o.frustumCulled = false; o.castShadow = cast; o.receiveShadow = true; o.customDepthMaterial = depthMaterial(U, shoeSign); this.root.add(o); return o; };
     // ---- skin and sock layers
     this.skin = null; this.sock = null; this.ankleCloth = null; this.tension = null; this.ladders = null; this.shell = null; this.pressure = null; const bite = this.bite = biteOf(S, m.skin.pos);
@@ -105,7 +106,9 @@ export class Leg {
     this.root.matrix.copy(root); this.root.matrixWorldNeedsUpdate = true;
     const a = this.anchor; if (motion) { this.group.position.set(a.x, 0, a.z + zc); this.yaw.rotation.y = motion.yaw; }
     else if (a && 'dz' in a) { const s = onSpot(p, this.geo, zc), t = a.yaw + s.through * a.turn; this.group.position.set(a.x + s.through * a.dx + s.slide * Math.sin(t) * this.side, 0, a.z + s.through * a.dz + s.slide * Math.cos(t)); this.yaw.rotation.y = t; }
-    else if (a) { this.group.position.set(a.x, 0, a.z); this.yaw.rotation.y = 0; } else { this.group.position.set(this.side * lateral(p), 0, zc); this.yaw.rotation.y = 0.075 + .04 * Math.sin(2*Math.PI*(p-.42)); }
+    else if (a) { this.group.position.set(a.x, 0, a.z); this.yaw.rotation.y = 0; }
+    else if (this.geo.sole) { const s = onBelt(p, this.geo, zc); this.group.position.set(this.side * s.x, 0, s.z); this.yaw.rotation.y = s.yaw; }
+    else { this.group.position.set(this.side * lateral(p), 0, zc); this.yaw.rotation.y = 0.075 + .04 * Math.sin(2*Math.PI*(p-.42)); }
     this.U.uBeta.value = beta; this.U.uCrease.value = Shoe.crease * Math.min(1, beta / 0.35);
     return this;
   }
