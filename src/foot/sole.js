@@ -3,11 +3,12 @@ import { HeelSlip } from './slip.js';
 /**
  * Pressure under the foot, through what lies between it and the ground: heel pad or ball, then the sock, then the insole, as springs in a row.
  * The solved surface only says where the sole is; this says how hard it presses. The foot is lowered by a sink and a tilt until the pressures add
- * up to the load of the gait and their centre lies where the walk puts it (elastic foundation, two unknowns, Newton).
+ * up to the load of the gait and their centre lies where the walk puts it (elastic foundation, two unknowns, Newton). At the first touch and the
+ * last push that centre can be out of reach: then the tilt stops at TILT, the load still has to match, and the centre is where it comes out.
  *   pad    kPa per mm by region, from usual heel-pad and forefoot stiffness; insole: 3 mm of leather and foam. Estimates.
  *   sock   soft at first, then packed: p = k c / (1 - c / L), L = the part of its thickness that can go
  */
-const PAD = { heel: 26, arch: 9, ball: 30, toe: 20 }, INSOLE = 55, KNIT = 12, PACK = 0.65, ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const PAD = { heel: 26, arch: 9, ball: 30, toe: 20 }, INSOLE = 55, KNIT = 12, PACK = 0.65, TILT = 0.25, ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 export class Sole {
   constructor(leg) {
@@ -23,13 +24,13 @@ export class Sole {
     for (let it = 0; it < 40; it++) {
       let a = 0, b = 0, c = 0; f = q = 0;
       at.forEach((i, m) => { const r = P[i * 3 + 2] - zc, o = d + t * r - g[m]; if (o <= 0) { this.p[i] = 0; return; } const A = 1 / k[m] + soft, y = L > 0 ? A * B + L - o : 0, v = L > 0 ? (Math.sqrt(y * y + 4 * A * o * B) - y) / (2 * A) : o / A, dv = 1 / (A + (L > 0 ? L * B / ((B + v) * (B + v)) : 0)), S = area[i] * -N[i * 3 + 1]; this.p[i] = v; f += v * S; q += v * S * r; a += dv * S; b += dv * S * r; c += dv * S * r * r; });
-      const x = F - f, y = -q; if (Math.abs(x) < 0.02 && Math.abs(y) < 0.002) break; const D = a * c - b * b; let dd, dt; if (D > 1e-9 * a * a) { dd = (x * c - y * b) / D; dt = (y * a - x * b) / D; } else { dd = 0.001; dt = 0; } const lim = Math.min(1, 0.002 / (Math.abs(dd) + 0.08 * Math.abs(dt) + 1e-12)); d += dd * lim; t += dt * lim; t = Math.max(-0.25, Math.min(0.25, t));
+      const x = F - f, y = -q, end = Math.abs(t) >= TILT && y * t > 0; if (Math.abs(x) < 0.02 && (end || Math.abs(y) < 0.002)) break; const D = a * c - b * b; let dd, dt; if (end && a > 0) { dd = x / a; dt = 0; } else if (D > 1e-9 * a * a) { dd = (x * c - y * b) / D; dt = (y * a - x * b) / D; } else { dd = 0.001; dt = 0; } const lim = Math.min(1, 0.002 / (Math.abs(dd) + 0.08 * Math.abs(dt) + 1e-12)); d += dd * lim; t += dt * lim; t = Math.max(-TILT, Math.min(TILT, t));
     }
-    return this.sum(F, f, zc, L, B);
+    return this.sum(F, f, zc + (f ? q / f : 0), L, B);
   }
-  sum(F, f, zc, L, B) {
+  sum(F, f, cop, L, B) {
     const { leg: { outer: { area, bn: N, base: { pos: Q } } }, at } = this, v = []; let cm2 = 0, toes = 0, squash = 0; for (const i of at) { const p = this.p[i], S = area[i] * -N[i * 3 + 1]; if (p > 5000) cm2 += S; if (Q[i * 3 + 2] > 0.176) toes += p * S; v.push([p, S]); } v.sort((a, b) => b[0] - a[0]);
     let S = 0, sum = 0; for (const [p, a] of v) { if (S + a > 1e-4) break; S += a; sum += p * a; } const peak = S ? sum / S : v[0][0]; if (L > 0) squash = peak * L / (B + peak);      // over the hardest-pressed square centimetre
-    return { N: F, off: (f - F) / F, peak, area: cm2, cop: zc, toes: toes / f, sock: squash };
+    return { N: F, off: (f - F) / F, peak, area: cm2, cop, toes: toes / f, sock: squash };
   }
 }

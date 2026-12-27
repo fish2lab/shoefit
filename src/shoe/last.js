@@ -3,6 +3,7 @@ export class Last {
   constructor(info) {
     this.info = info; const s = info.sdf; [this.nx, this.ny, this.nz] = s.n; [this.lx, this.ly, this.lz] = s.lo; this.ih = 1 / s.h; this.F = s.data;
     this.g = new Float32Array(3); this.top = Float32Array.from(info.top.y); this.seat = Float32Array.from(info.insole);
+    this.high = Math.max(...info.top.y) + 0.026 + info.throat[3] / 4;      // above this nothing is within reach of the topline (see rim)
     this.frontY = info.rim.reduce((a, b) => (b[2] > a[2] ? b : a))[1];      // top of the throat edge: a shin leaning over the vamp is above the shoe, not in it
   }
   /** signed distance (negative inside); gradient goes to this.g */

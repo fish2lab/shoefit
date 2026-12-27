@@ -14,6 +14,7 @@ export class Layer {
     this.area = new Float32Array(n);       // m^2 per vertex, for contact forces
     for (let i = 0; i < idx.length; i += 3) { const [a, b, c] = [idx[i] * 3, idx[i + 1] * 3, idx[i + 2] * 3], u = [0, 1, 2].map((k) => pos[b + k] - pos[a + k]), v = [0, 1, 2].map((k) => pos[c + k] - pos[a + k]); const A = Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 6; for (const q of [a, b, c]) this.area[q / 3] += A; }
     this.used = new Uint8Array(n); for (const i of idx) this.used[i] = 1; this.rows = mesh.rows; this.cols = mesh.cols;
+    this.span = new Uint8Array(n * 2); for (let i = 0; i < n; i++) { let a = 4, b = 0; for (let k = 0; k < 4; k++) if (w[i * 4 + k] >= 1e-4) { a = Math.min(a, k); b = k + 1; } this.span[i * 2] = a; this.span[i * 2 + 1] = b; }      // first and last bone that holds each vertex
     this.base = { pos, nrm };              // the shape the bones move: the bake, or for a veiled foot the bake drawn in (shrink)
     this.posed = null;                     // {pos, nrm}: base with the toes turned, see toes.js; null = toes at rest
     this.p = new Float32Array(n * 3); this.nr = new Float32Array(n * 3); this.press = new Float32Array(n); this.sn = new Float32Array(n * 3);   // sn: skinned bind normals. Contact uses these, never the dented surface's own normals (that feeds back)
@@ -111,22 +112,22 @@ export class Layer {
    * o: {last, relax, clear, soft, heelLoad, flex, strap}
    */
   update(bones, o) {
-    const { n, w: W, p: P, press: S, s: BS, sn: SN, used, head } = this, mz = head.mtp[2], last = o.last, F = this.fit, room = this.room || this.measureRoom(), fixed = this.moulded, M = bones, O0 = this.o0, SO = this.sole, WR = o.wrinkle ? this.wr : null, wrk = o.wrinkle || 0, rlx = o.relax, brim = o.topline, tally = o.tally; let maxPen = 0;
+    const { n, w: W, p: P, press: S, s: BS, sn: SN, used, head, span } = this, mz = head.mtp[2], last = o.last, F = this.fit, room = this.room || this.measureRoom(), fixed = this.moulded, M = bones, O0 = this.o0, SO = this.sole, WR = o.wrinkle ? this.wr : null, wrk = o.wrinkle || 0, rlx = o.relax, brim = o.topline, tally = o.tally, high = last ? last.high : 0; let maxPen = 0;
     const { pos: B, nrm: N } = this.posed || this.base, lobes = o.lobes; if (lobes) for (const l of lobes) { l.sum = 0; l.cnt = 0; }
     for (let i = 0; i < n; i++) {
       if (!used[i]) continue;
       const a = i * 3, b = i * 4; let x = B[a], y = B[a + 1], z = B[a + 2]; let nx = N[a], ny = N[a + 1], nz = N[a + 2];
       const t = O0[i] + SO[i] * rlx + (WR ? WR[i] * wrk : 0); x += nx * t; y += ny * t; z += nz * t;
       let X = 0, Y = 0, Z = 0, U = 0, V = 0, Q = 0;
-      for (let k = 0; k < 4; k++) { const wt = W[b + k]; if (wt < 1e-4) continue; const m = M[k];
+      for (let k = span[i * 2], e = span[i * 2 + 1]; k < e; k++) { const wt = W[b + k]; if (wt < 1e-4) continue; const m = M[k];
         X += wt * (m[0] * x + m[1] * y + m[2] * z + m[3]); Y += wt * (m[4] * x + m[5] * y + m[6] * z + m[7]); Z += wt * (m[8] * x + m[9] * y + m[10] * z + m[11]);
         U += wt * (m[0] * nx + m[1] * ny + m[2] * nz); V += wt * (m[4] * nx + m[5] * ny + m[6] * nz); Q += wt * (m[8] * nx + m[9] * ny + m[10] * nz); }
       let pr = 0; if (F) { F[i * 2] = 0; F[i * 2 + 1] = 1; }
-      if (last && Y < 0.17 && W[b + 2] + W[b + 3] > 0.01) {
+      if (last && Y < high && W[b + 2] + W[b + 3] > 0.01) {
         const c = last.rim(X, Y, Z);
         if (c < 0.026) {
           const d = last.sample(X, Y, Z), g = last.g; let lift = 0;
-          if (lobes) for (const l of lobes) { const q = ((X - l.x) ** 2 + (Y - l.y) ** 2 + (Z - l.z) ** 2) / l.r2; if (q < 6) lift += l.a * Math.exp(-q); }
+          if (lobes) for (const l of lobes) { if (l.a === 0) continue; const q = ((X - l.x) ** 2 + (Y - l.y) ** 2 + (Z - l.z) ** 2) / l.r2; if (q < 6) lift += l.a * Math.exp(-q); }
           const edge = c / 0.0035, lim = lift - o.clear - o.dent * Math.exp(-edge * edge), pen = d - lim; if (F) { F[i * 2] = -pen; F[i * 2 + 1] = c; }
           if (pen > 0) {
             const inside = 1 - ss(-0.002, 0.024, c), m = pen * inside * (fixed ? 1 - fixed[i] : 1); X -= g[0] * m; Y -= g[1] * m; Z -= g[2] * m;
@@ -137,7 +138,7 @@ export class Layer {
           }
           if (brim) { if (c > 0 && c < 0.014) { const e = brim.rise(X, Z, c); X += U * e; Y += V * e; Z += Q * e; } else if (tally && pen > 0 && c < 0 && c > -0.010) brim.add(X, Z, pen + lift, this.area[i]); }
           // heel pad / ball spread sideways under load
-          const seat = Y - last.insole(Z); if (o.load > 0 && seat < 0.03) { const e = o.load * o.spread * Math.exp(-(((seat - 0.012) / 0.008) ** 2)) * (1 - Math.abs(V)) * (d < -0.0004 ? Math.min(1, -d / 0.001) : 0) * room[i] * (fixed ? 1 - fixed[i] : 1); X += U * e; Y += V * e; Z += Q * e; }
+          const seat = o.load > 0 ? Y - last.insole(Z) : 1; if (seat < 0.03) { const e = o.load * o.spread * Math.exp(-(((seat - 0.012) / 0.008) ** 2)) * (1 - Math.abs(V)) * (d < -0.0004 ? Math.min(1, -d / 0.001) : 0) * room[i] * (fixed ? 1 - fixed[i] : 1); X += U * e; Y += V * e; Z += Q * e; }
         }
       }
       P[a] = X; P[a + 1] = Y; P[a + 2] = Z; S[i] = pr; SN[a] = U; SN[a + 1] = V; SN[a + 2] = Q;
