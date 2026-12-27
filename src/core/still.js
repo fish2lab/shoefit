@@ -43,9 +43,9 @@ export class Still {
       stage.focus(focus, blur); this.put(this.render(stage.composer.passes), this.live, 1);
     }
     const d = c.position.distanceTo(focus), fov = c.fov, ap = blur ? SPREAD * 2 * d * Math.tan(fov * rad / 2) * 1000 : 0, turn = n * 2.399963;
-    key.shadow.radius = 1 + turn; TURN.value = turn; this.eye ||= new Vector3(); this.eye.copy(c.position);
+    key.shadow.radius = stage.shadow + turn / (2 * Math.PI) % 1; TURN.value = turn; this.eye ||= new Vector3(); this.eye.copy(c.position);
     shift(c, n, SAMPLES, { ap, turn: 0, focus: d, w, h }); gap.aim(n, SAMPLES, { ap, focus: d, fov }); this.put(this.render(this.passes), this.mean, 1 / (n + 1));
-    c.position.copy(this.eye); c.updateProjectionMatrix(); c.updateMatrixWorld(); key.shadow.radius = 1; TURN.value = 0; this.n++;
+    c.position.copy(this.eye); c.updateProjectionMatrix(); c.updateMatrixWorld(); key.shadow.radius = stage.shadow; TURN.value = 0; this.n++;
   }
   /** the mean through the same print as the live picture, faded in over it */
   present() {

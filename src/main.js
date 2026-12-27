@@ -10,7 +10,7 @@ import { makePanel } from './ui/panel.js';
 
 const q = new URLSearchParams(location.search), get = (k, d) => q.get(k) || d;
 /** everything the controls and the capture scripts can set */
-const S = { scene: get('scene', 'walk'), foot: get('foot', 'thin'), shoe: get('shoe', 'maryjane'), pair: get('pair', 'one'), cam: get('cam', ''), phase: +get('phase', 0.96), move: get('move', 'stand'), wade: get('wade', 'walk'), speed: 1, observe: false, playing: !q.has('phase'), fit: get('fit', 'force'), mu: 0.30, slip: 1, slack: 0, open: false, blur: true, heat: 'gap', focus: 0, toes: get('toes', 'rest'), toe: [0, 0, 0, 0, 0], fan: 0, runs: 0 };
+const S = { scene: get('scene', 'walk'), look: get('look', 'studio'), foot: get('foot', 'thin'), shoe: get('shoe', 'maryjane'), pair: get('pair', 'one'), cam: get('cam', ''), phase: +get('phase', 0.96), move: get('move', 'stand'), wade: get('wade', 'walk'), speed: 1, observe: false, playing: !q.has('phase'), fit: get('fit', 'force'), mu: 0.30, slip: 1, slack: 0, open: false, blur: true, heat: 'gap', focus: 0, toes: get('toes', 'rest'), toe: [0, 0, 0, 0, 0], fan: 0, runs: 0 };
 if (q.has('shot')) document.body.classList.add('shot');
 
 const stage = new Stage(document.querySelector('#view'), q.has('shot')), rig = new Rig(stage.camera, stage.renderer.domElement), stat = { cpu: 0, sim: 0 };
@@ -26,8 +26,9 @@ function enter(id, o) {
   if (!Object.hasOwn(SOCKS, state.foot) || !Object.hasOwn(SHOES, state.shoe)) throw Error('unknown shoe or sock');
   if (next.shod && state.shoe === 'none') throw Error(id + ' requires shoes');
   act?.dispose(); def = next; Object.assign(S, state); dirty = true;
-  act = def.create({ stage, head, S, set }); act.build(); rig.controls.maxPolarAngle = def.under ? 2.3 : Math.PI / 2 - 0.01; rig.use(def.cams, (n, o) => act.aim(n, o)); setCam(def.cams[cam] ? cam : def.cam); panel.sync();
+  act = def.create({ stage, head, S, set }); act.build(); light(); rig.controls.maxPolarAngle = def.under ? 2.3 : Math.PI / 2 - 0.01; rig.use(def.cams, (n, o) => act.aim(n, o)); setCam(def.cams[cam] ? cam : def.cam); panel.sync();
 }
+const light = () => stage.look.set(def.flat ? 'studio' : S.look);
 function setCam(n) { S.cam = n; rig.set(n); act.framed?.(n); panel.sync(); }
 /** change state the way the panel does: rebuilds only what the change needs */
 function set(o) {
@@ -35,8 +36,9 @@ function set(o) {
   if (id !== S.scene || ['move', 'wade'].some((k) => k in o && o[k] !== S[k])) return enter(id, o);
   if (!Object.hasOwn(SOCKS, o.foot ?? S.foot) || !Object.hasOwn(SHOES, o.shoe ?? S.shoe)) throw Error('unknown shoe or sock');
   Object.assign(S, o); stage.still.wake();
-  dirty ||= Object.keys(o).some((k) => !['playing', 'observe', 'blur', 'cam', 'focus'].includes(k) && was[k] !== S[k]);
+  dirty ||= Object.keys(o).some((k) => !['playing', 'observe', 'blur', 'cam', 'focus', 'look'].includes(k) && was[k] !== S[k]);
   if (['foot', 'shoe', 'pair'].some((k) => S[k] !== was[k])) act.build(); else if (S.open !== was.open) act.clasp?.();
+  if (S.look !== was.look) light();
   if (S.phase !== was.phase) act.seek?.();
   if (S.cam !== was.cam || S.focus !== was.focus) setCam(S.cam); act.changed?.(); panel.sync();
 }

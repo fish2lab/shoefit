@@ -9,8 +9,8 @@ const POLISHED = { key: 'polished', shade: /* glsl */`
           for (int i = 0; i < 28; i++){ float r = sqrt((float(i)+.5)/28.), a = float(i)*2.39996 + j; vec2 o = vec2(cos(a)*.75, sin(a)*1.9)*r*rad, q = b + o;
             acc += texture2D(tReflD, q).r < 1. ? min(texture2D(tRefl, q).rgb, vec3(2.)) : softbox(normalize(rr + vec3(0., -o.y*.35, o.x*.35))); }
           float fres = .30 + .62*pow(1. - max(rr.y, 0.), 5.);
-          float sh = getShadowMask(), pool = 1. + 1.9*smoothstep(-.55, .32, vW.x);      // the lamps sit over the walker
-          outgoingLight = diffuseColor.rgb*pool*mix(.30, 1., sh) + acc/28.*fres*mix(.72, 1., sh); }` };
+          float sh = getShadowMask(), pool = uRoom > 0. ? 1. : 1. + 1.9*smoothstep(-.55, .32, vW.x);      // the lamps sit over the walker
+          outgoingLight = diffuseColor.rgb*pool*mix(uShade, uSun, sh) + acc/28.*fres*mix(.72, 1., sh); }` };
 
 /**
  * Polished studio floor. three.js Reflector supplies colour and depth of the mirror image; the shader blurs each reflection by
@@ -25,7 +25,7 @@ export function makeFloor(finish = POLISHED) {
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform mat4 uTM; varying vec4 vR; varying vec3 vW;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvR = uTM*vec4(position,1.); vW = (modelMatrix*vec4(position,1.)).xyz;');
     s.fragmentShader = s.fragmentShader.replace('#include <shadowmap_pars_fragment>', /* glsl */`#include <shadowmap_pars_fragment>
       uniform float uGlow, uFoc; varying vec4 vR; varying vec3 vW; ${planarGLSL}
-      vec3 softbox(vec3 r){ float az = atan(r.z, -r.x)*(1. - smoothstep(.55, .92, r.y)); float e = pow(smoothstep(.17,.37,r.y), 1.25); return vec3(.78,.86,1.)*uGlow*e*(.05 + .24*exp(-pow((az - .05)/.34, 2.)) ); }
+      vec3 softbox(vec3 r){ if (uRoom > 0.) return roomAt(r, 2.); float az = atan(r.z, -r.x)*(1. - smoothstep(.55, .92, r.y)); float e = pow(smoothstep(.17,.37,r.y), 1.25); return vec3(.78,.86,1.)*uGlow*e*(.05 + .24*exp(-pow((az - .05)/.34, 2.)) ); }
       ${ShaderChunk.shadowmask_pars_fragment}
       ${finish.pars || ''}`)
       .replace('#include <opaque_fragment>', finish.shade + `

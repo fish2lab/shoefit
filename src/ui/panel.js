@@ -1,6 +1,7 @@
 import { SCENES } from '../scenes/index.js';
 import { SOCKS } from '../sock/index.js';
 import { SHOES } from '../shoe/index.js';
+import { LOOKS } from '../env/looks.js';
 import { POSES } from '../foot/toes.js';
 
 const $ = (s) => document.querySelector(s);
@@ -9,7 +10,7 @@ const buttons = (g, list) => g.replaceChildren(...list.map(([v, name]) => Object
 
 /** Controls. Rows are filled from the scene, sock and shoe registries, so adding an entry there is enough to show it here. */
 export function makePanel({ S, set, scene, act, stat, stage }) {
-  buttons($('#scenes'), SCENES.map((s) => [s.id, s.name])); buttons($('[data-group=toes]'), [...Object.entries(POSES).map(([k, v]) => [k, v.name]), ['wave', '依次'], ['hand', '逐趾']]); let shown = null;
+  buttons($('#scenes'), SCENES.map((s) => [s.id, s.name])); buttons($('[data-group=look]'), Object.entries(LOOKS).map(([k, v]) => [k, v.name])); buttons($('[data-group=toes]'), [...Object.entries(POSES).map(([k, v]) => [k, v.name]), ['wave', '依次'], ['hand', '逐趾']]); let shown = null;
   const slider = (name, min, put) => { const l = document.createElement('label'), i = Object.assign(document.createElement('input'), { type: 'range', min, max: 1, step: 0.01, value: 0 }); i.setAttribute('value', 0); i.oninput = () => { put(+i.value); if (S.toes !== 'hand') set({ toes: 'hand' }); }; l.append(name, i); return l; };
   $('#hand').append(...['拇趾', '二趾', '三趾', '四趾', '小趾'].map((n, d) => slider(n, -1, (v) => { S.toe[d] = v; })), slider('张开', 0, (v) => { S.fan = v; }));
   for (const g of document.querySelectorAll('[data-group]')) g.onclick = (e) => { const v = e.target.value; if (v) set({ [g.dataset.group]: v }); };

@@ -41,6 +41,6 @@ export const tileFinish = (damp, { size = 0.150, joint = 0.0024, dark = [0.0085,
     float sunk = mix(.45, 1., smoothstep(-${(joint / 2).toFixed(5)}, .0002, edge));
     glaze = mix(glaze, glaze*mix(.80, 1., black) + vec3(.0165, .0172, .0185)*black, haze*.9);      // light scattered by the beads
     vec3 base = mix(grout*sunk, glaze, tile)*lit*mix(.58, 1., sh);
-    vec3 spec = acc/24.*fres*mix(1., .62, haze) + (lamp(rr, vec3(.34, 2.45, .10), mix(.0009, .02, haze*(1. - bd.z)))*2.6 + lamp(rr, vec3(-1.1, 1., -1.6), .0018)*1.0)*mix(.25, 1., sh)*mix(.35, .10, haze*(1. - bd.z));
+    vec3 spec = acc/24.*fres*mix(1., .62, haze) + (lamp(rr, uLamp, mix(.0009, .02, haze*(1. - bd.z)))*uLampC*2.6 + lamp(rr, vec3(-1.1, 1., -1.6), .0018)*uBack)*mix(.25, 1., sh)*mix(.35, .10, haze*(1. - bd.z));
     outgoingLight = base + spec*tile; }`,
 });

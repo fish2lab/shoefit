@@ -1,3 +1,4 @@
+import { ROOM } from '../env/looks.js';
 import { MeshPhysicalMaterial, MeshDepthMaterial, RGBADepthPacking, ShaderChunk, ShaderMaterial, Color, Matrix4, Vector2, Vector4, DoubleSide } from 'three';
 
 const five = () => Array.from({ length: 5 }, () => new Vector4());
@@ -28,7 +29,7 @@ vec3 toBendN(vec3 p, vec3 n){
 `;
 
 const FRAG_PARS = /* glsl */`
-uniform float uCut; varying float vSeat; varying vec3 vRest; varying vec3 vNr; varying float vPress; varying vec3 vKnit; varying vec2 vSeam;
+uniform float uCut, uUnder; varying float vSeat; varying vec3 vRest; varying vec3 vNr; varying float vPress; varying vec3 vKnit; varying vec2 vSeam;
 float h13(vec3 p){ p = fract(p*.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y)*p.z); }
 float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(mix(h13(i),h13(i+vec3(1,0,0)),f.x),mix(h13(i+vec3(0,1,0)),h13(i+vec3(1,1,0)),f.x),f.y),mix(mix(h13(i+vec3(0,0,1)),h13(i+vec3(1,0,1)),f.x),mix(h13(i+vec3(0,1,1)),h13(i+vec3(1,1,1)),f.x),f.y),f.z); }
 vec3 bumpN(vec3 P, vec3 N, float h){ vec3 sx = dFdx(P), sy = dFdy(P), r1 = cross(sy, N), r2 = cross(N, sx); float det = dot(sx, r1); vec3 g = sign(det)*(dFdx(h)*r1 + dFdy(h)*r2); return normalize(abs(det)*N - g); }
@@ -69,7 +70,7 @@ export function patchVertex(s, o) {
 export function patch(mat, U, o = {}) {
   const shoe = { value: o.shoe || 0 };
   mat.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, U, { uShoe: shoe }, o.uniforms || {});
+    Object.assign(s.uniforms, U, { uShoe: shoe, uUnder: ROOM.uUnder }, o.uniforms || {});
     patchVertex(s, o);
     checkIncludes(s.fragmentShader, ['common', 'color_fragment', 'roughnessmap_fragment', 'normal_fragment_maps', 'clearcoat_normal_fragment_maps', 'lights_physical_fragment', 'opaque_fragment']);
     if (o.glow || o.wax) checkIncludes(s.fragmentShader, ['lights_fragment_begin']);
@@ -88,7 +89,7 @@ export function patch(mat, U, o = {}) {
       .replace('#include <clearcoat_normal_fragment_maps>', '#include <clearcoat_normal_fragment_maps>\n' + (f.coat || ''))
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n' + (f.phys || ''))
       // the image-based light knows nothing about the dark floor below
-      .replace('#include <opaque_fragment>', (f.end || '') + `\n{ vec3 wn = inverseTransformDirection(normal, viewMatrix); outgoingLight *= mix(${o.dyn ? '.66' : '.45'}, 1., smoothstep(-.95, ${o.dyn ? '.30' : '.0'}, wn.y)); }\n#include <opaque_fragment>`);
+      .replace('#include <opaque_fragment>', (f.end || '') + `\n{ vec3 wn = inverseTransformDirection(normal, viewMatrix); outgoingLight *= mix(1. - uUnder*${o.dyn ? '.34' : '.55'}, 1., smoothstep(-.95, ${o.dyn ? '.30' : '.0'}, wn.y)); }\n#include <opaque_fragment>`);
     if (o.wax) s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_begin>', ShaderChunk.lights_fragment_begin.replaceAll(/RE_Direct\( directLight,[^;]*;/g, (m) => m +
       ` { vec3 wd = reflect(-geometryViewDir, geometryNormal) - directLight.direction; reflectedLight.directSpecular += directLight.color*(${o.wax}*exp(-2.85*dot(wd, wd))*saturate(dot(geometryNormal, directLight.direction))); }`));
     // Light through the flesh. The bake holds the mean distance to the far side; for a ball that makes the path along the light 1.5 t |N.L|, and the
