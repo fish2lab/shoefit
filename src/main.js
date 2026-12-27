@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { loadAssets } from './core/assets.js';
 import { Stage } from './core/stage.js';
 import { Rig } from './core/rig.js';
+import { Sound } from './core/sound.js';
 import { loadTextures } from './materials/index.js';
 import { SCENES } from './scenes/index.js';
 import { SOCKS } from './sock/index.js';
@@ -13,7 +14,7 @@ const q = new URLSearchParams(location.search), get = (k, d) => q.get(k) || d;
 const S = { scene: get('scene', 'walk'), look: get('look', 'studio'), foot: get('foot', 'thin'), shoe: get('shoe', 'maryjane'), pair: get('pair', 'one'), cam: get('cam', ''), phase: +get('phase', 0.96), move: get('move', 'stand'), wade: get('wade', 'walk'), speed: 1, observe: false, playing: !q.has('phase'), fit: get('fit', 'force'), mu: 0.30, slip: 1, slack: 0, open: false, blur: true, heat: 'gap', focus: 0, toes: get('toes', 'rest'), toe: [0, 0, 0, 0, 0], fan: 0, runs: 0 };
 if (q.has('shot')) document.body.classList.add('shot');
 
-const stage = new Stage(document.querySelector('#view'), q.has('shot')), rig = new Rig(stage.camera, stage.renderer.domElement), stat = { cpu: 0, sim: 0 };
+const stage = new Stage(document.querySelector('#view'), q.has('shot')), rig = new Rig(stage.camera, stage.renderer.domElement), sound = new Sound(), stat = { cpu: 0, sim: 0 };
 const [head] = await Promise.all([loadAssets(), stage.load(), loadTextures()]);
 let def, act;                                        // scene definition and its running instance
 
@@ -26,7 +27,7 @@ function enter(id, o) {
   if (!Object.hasOwn(SOCKS, state.foot) || !Object.hasOwn(SHOES, state.shoe)) throw Error('unknown shoe or sock');
   if (next.shod && state.shoe === 'none') throw Error(id + ' requires shoes');
   act?.dispose(); def = next; Object.assign(S, state); dirty = true;
-  act = def.create({ stage, head, S, set }); act.build(); light(); rig.controls.maxPolarAngle = def.under ?? Math.PI / 2 - 0.01; rig.use(def.cams, (n, o) => act.aim(n, o)); setCam(def.cams[cam] ? cam : def.cam); panel.sync();
+  sound.listener.reset(); act = def.create({ stage, head, S, set }); act.build(); light(); rig.controls.maxPolarAngle = def.under ?? Math.PI / 2 - 0.01; rig.use(def.cams, (n, o) => act.aim(n, o)); setCam(def.cams[cam] ? cam : def.cam); panel.sync();
 }
 const light = () => stage.look.set(def.flat ? 'studio' : S.look, def.clear ? 0 : 1);
 function setCam(n, glide) { S.cam = n; if (glide) rig.glide(n); else rig.set(n); act.framed?.(n); panel.sync(); }
@@ -42,10 +43,10 @@ function set(o) {
   if (S.phase !== was.phase) act.seek?.();
   if (S.cam !== was.cam || S.focus !== was.focus) setCam(S.cam, !S.manual); act.changed?.(); panel.sync();
 }
-const panel = makePanel({ S, set, scene: () => def, act: () => act, stat, stage });
+const panel = makePanel({ S, set, scene: () => def, act: () => act, stat, stage, sound });
 enter(S.scene, Object.fromEntries(Object.entries(S).filter(([k]) => q.has(k)))); addEventListener('resize', () => stage.resize());
 
-function sim(dt) { dirty = false; const t0 = performance.now(); act.update(dt); stat.sim += (performance.now() - t0 - stat.sim) * 0.1; rig.follow(); }
+function sim(dt) { dirty = false; const t0 = performance.now(); act.update(dt); stat.sim += (performance.now() - t0 - stat.sim) * 0.1; rig.follow(); if (!S.manual) sound.update(act, S, dt, !!def.clear); }
 const soft = () => S.blur && !def.flat;
 function draw() { rig.controls.update(); act.draw?.(); stage.draw(rig.controls.target, soft()); }
 

@@ -25,7 +25,7 @@
 
 ![左为参考片，右为本项目，同机位同相位](docs/comparison.jpg)
 
-Node 20.19+ 或 22.12+、pnpm、WebGL2。`pnpm start` 启动。默认薄白丝配玛丽珍，左右箭头或面板切换六个组合。拖动旋转，滚轮缩放。暂停并松手 0.4 秒后，画面自动叠加 32 次不同光圈位置的渲染，得到真景深和平滑边缘（[左为实时，右为叠加后](docs/review/still.jpg)）；叠完就不再绘制，一动即回到实时。顶部标签切换场景，也可用 `?scene=walk|fit|wet|tile|seat|mirror|ink` 直达。
+Node 20.19+ 或 22.12+、pnpm、WebGL2。`pnpm start` 启动。默认薄白丝配玛丽珍，左右箭头或面板切换六个组合。拖动旋转，滚轮缩放。暂停并松手 0.4 秒后，画面自动叠加 32 次不同光圈位置的渲染，得到真景深和平滑边缘（[左为实时，右为叠加后](docs/review/still.jpg)）；叠完就不再绘制，一动即回到实时。顶部标签切换场景，也可用 `?scene=walk|fit|wet|tile|seat|mirror|ink|glass` 直达。
 
 ![六种搭配及贴合分析、湿地场景](docs/foot34/scenes.jpg)
 
