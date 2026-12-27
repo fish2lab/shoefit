@@ -71,17 +71,17 @@ const SOLE = {
 
 const SOLE_WET = { pars: 'uniform float uWet;', color: 'float soak = uWet*(1. - smoothstep(.004, .022, vRest.y + .004*vn(vRest*120.))); diffuseColor.rgb *= mix(1., .55, soak);', rough: 'roughnessFactor = mix(roughnessFactor, .10, soak);' };
 
-/** Transparent crystal PVC & honey-amber jelly shoe shader:
- *  Keeps underlying bare toes, toenails, sheer transparent stockings and wet films 100% visible inside,
- *  with Fresnel PVC wall-thickness rim, studio window glare, subtle chromatic edge dispersion and warm toe-box fogging. */
+/** Transparent crystal PVC & jewel-grade optical amber resin/jelly shoe shader:
+ *  Keeps underlying bare toes, toenails, sheer transparent stockings and wet films 100% visible inside.
+ *  Amber mode uses true Beer-Lambert optical thickness dichroism (clear golden-champagne center -> deep luminous cognac-amber curved walls & apron rim). */
 const CRYSTAL_SHELL = {
   pars: /* glsl */`
-    uniform vec3 uCrystalTint, uCrystalRim; uniform float uCrystalOp, uShoeFog, uHole, uBand;
+    uniform vec3 uCrystalTint, uCrystalDeep, uCrystalRim; uniform float uCrystalOp, uShoeFog, uHole, uBand, uAmber;
     float cFogField(vec3 r){
       float toe = smoothstep(.135, .205, r.z)*smoothstep(.012, .036, r.y);
       float breath = .55 + .45*vn(r*vec3(85., 65., 85.));
       float micro = .65 + .35*vn(r*vec3(420., 420., 420.));
-      return toe*breath*micro*uShoeFog;
+      return toe*breath*micro*uShoeFog*mix(1., .42, uAmber);
     }`,
   color: /* glsl */`
     if (uBand > .5) {
@@ -89,68 +89,87 @@ const CRYSTAL_SHELL = {
       if (vSeam.y > uHole - .005 && length(q) < .00105) discard;
     }
     float cFog = uBand > .5 ? 0. : cFogField(vRest);
-    diffuseColor.rgb = mix(uCrystalTint, vec3(.93, .95, .98), cFog*.62);`,
-  rough: 'roughnessFactor = mix(roughnessFactor, .46, uBand > .5 ? 0. : cFogField(vRest));',
-  normal: 'normal = bumpN(-vViewPosition, normal, (vn(vRest*vec3(110., 110., 110.)) - .5)*.000045);',
+    diffuseColor.rgb = mix(uCrystalTint, vec3(.93, .95, .98), cFog*.55);`,
+  rough: 'roughnessFactor = mix(mix(.045, .022, uAmber), .44, uBand > .5 ? 0. : cFogField(vRest));',
+  normal: 'normal = bumpN(-vViewPosition, normal, (vn(vRest*vec3(110., 110., 110.)) - .5)*mix(.000045, .000018, uAmber));',
   end: /* glsl */`
     {
       vec3 Vv = normalize(vViewPosition);
       vec3 Nv = normalize(normal);
       float ndv = abs(dot(Nv, Vv));
-      float fres = pow(1. - ndv, 3.2);
-      float edge = pow(1. - ndv, 5.2);
+      float fres = pow(1. - ndv, mix(3.2, 2.4, uAmber));
+      float edge = pow(1. - ndv, mix(5.2, 4.0, uAmber));
       float fog = uBand > .5 ? 0. : cFogField(vRest);
-      // Curved PVC reflection of overhead studio lamps + tall side softbox
+      // Curved optical reflection of studio key strip + tall side softbox + cool rear rim
       vec3 wv = inverseTransformDirection(Vv, viewMatrix);
       vec3 wn = inverseTransformDirection(Nv, viewMatrix);
       vec3 wr = reflect(-wv, wn);
-      float lTop = pow(max(dot(wr, normalize(vec3(.28, .93, .22))), 0.), 160.);
-      float lSide = pow(max(dot(wr, normalize(vec3(.34, .12, .93))), 0.), 65.);
-      float lRim = pow(max(dot(wr, normalize(vec3(-.68, .50, -.54))), 0.), 42.);
-      // Subtle prismatic dispersion along thick grazing bevels
-      vec3 prism = vec3(.95, .98, 1.04) + vec3(.06, -.02, -.05)*sin(vRest.z*60. + ndv*8.)*edge;
-      // Edge bevel thickness glow + warm breath condensation mist
-      vec3 glassCol = uCrystalTint*(.18 + .55*fres) + uCrystalRim*(.38*fres + .72*edge)*prism;
+      float lTop = pow(max(dot(wr, normalize(vec3(.28, .93, .22))), 0.), mix(160., 280., uAmber));
+      float lStrip = pow(max(dot(wr, normalize(vec3(.45, .78, -.10))), 0.), 42.);
+      float lSide = pow(max(dot(wr, normalize(vec3(.34, .12, .93))), 0.), mix(65., 110., uAmber));
+      float lRim = pow(max(dot(wr, normalize(vec3(-.68, .50, -.54))), 0.), 55.);
+
+      // Subtle organic amber resin internal swirl & beveled seam gleam
+      float swirl = uAmber * (0.75 + 0.50 * vn(vRest * vec3(28., 22., 34.) + vec3(1.4)));
+      // Optical Beer-Lambert path length through curved resin shell (1/ndv)
+      float path = clamp(1.0 / max(ndv, 0.22) - 1.0, 0.0, 3.2);
+      vec3 beerCol = mix(uCrystalTint, uCrystalDeep, clamp(path * 0.42 * swirl, 0.0, 1.0));
+      // Warm backlit molten honey-amber caustic glow inside curved walls!
+      float internalGlow = uAmber * pow(max(dot(-wv, normalize(vec3(.28, .85, .22) + wn * .45)), 0.), 2.4) * (0.35 + 0.65 * fres);
+
+      vec3 prism = vec3(.95, .98, 1.04) + vec3(.06, -.02, -.05)*sin(vRest.z*60. + ndv*8.)*edge*(1. - uAmber);
+      vec3 glassCol = mix(
+        uCrystalTint*(.18 + .55*fres) + uCrystalRim*(.38*fres + .72*edge)*prism,
+        beerCol*(.26 + .68*fres) + uCrystalRim*(.28*fres + .88*edge + internalGlow*1.15),
+        uAmber
+      );
       vec3 mistCol = vec3(.88, .91, .95)*fog*(.35 + .45*fres);
-      vec3 glints = vec3(1.0, .99, .97)*(lTop*3.2 + lSide*1.55 + lRim*.65)*(.45 + .55*fres);
-      outgoingLight = outgoingLight*(.18 + .42*fres) + glassCol + mistCol + glints;
-      // Facing straight-on: crystal clear so toes/nails/sheer socks shine through; grazing edges: solid glossy PVC wall
-      float baseA = mix(uCrystalOp, .88, fres) + fog*.34;
-      diffuseColor.a = clamp(baseA + clamp(lTop + lSide*.7, 0., 1.)*.55, .10, .95);
+      vec3 specTint = mix(vec3(1.0, .99, .97), vec3(1.0, .94, .82), uAmber * 0.55);
+      vec3 glints = specTint*(lTop*mix(3.2, 4.6, uAmber) + lStrip*mix(.15, .55, uAmber) + lSide*mix(1.55, 2.2, uAmber) + lRim*.80)*(.42 + .58*fres);
+      outgoingLight = outgoingLight*(.14 + .32*fres) + glassCol + mistCol + glints;
+      // Straight-on: crisp jewel transparency; grazing walls & penny saddle: deep glossy amber thickness!
+      float baseA = mix(uCrystalOp, mix(.88, .93, uAmber), fres) + fog*.30;
+      diffuseColor.a = clamp(baseA + clamp(lTop + lSide*.75, 0., 1.)*.65, .10, .96);
     }`,
 };
 
 const CRYSTAL_SOLE = {
-  pars: treadGLSL + ' uniform vec3 uSoleTint;',
+  pars: treadGLSL + ' uniform vec3 uSoleTint, uSoleRim; uniform float uAmber;',
   color: /* glsl */`
     float rubber = smoothstep(.52, .94, -vNr.y);
     float land = tread(vRest);
     float treadFace = rubber*max(1. - smoothstep(.062, .068, vRest.z), smoothstep(.112, .13, vRest.z));
-    diffuseColor.rgb = mix(uSoleTint, uSoleTint*(.70 + .48*land), treadFace);`,
-  rough: 'roughnessFactor = mix(.08, .28 - .10*land, treadFace);',
+    diffuseColor.rgb = mix(uSoleTint, uSoleTint*(.62 + .52*land), treadFace);`,
+  rough: 'roughnessFactor = mix(mix(.08, .035, uAmber), .26 - .10*land, treadFace);',
   normal: 'normal = bumpN(-vViewPosition, normal, .00060*treadFace*land);',
   end: /* glsl */`
     {
       vec3 Vv = normalize(vViewPosition);
       vec3 Nv = normalize(normal);
-      float fres = pow(1. - abs(dot(Nv, Vv)), 2.8);
+      float ndv = abs(dot(Nv, Vv));
+      float fres = pow(1. - ndv, 2.6);
       vec3 wr = reflect(-inverseTransformDirection(Vv, viewMatrix), inverseTransformDirection(Nv, viewMatrix));
-      float glint = pow(max(dot(wr, normalize(vec3(.28, .93, .22))), 0.), 140.)*2.4 + pow(max(dot(wr, normalize(vec3(.34, .12, .93))), 0.), 60.)*1.1;
-      outgoingLight = outgoingLight*.72 + uSoleTint*(.18 + .55*fres) + vec3(.96, .98, 1.)*glint*(.4 + .6*fres);
-      diffuseColor.a = clamp(.56 + .38*fres + clamp(glint, 0., 1.)*.35, .52, .95);
+      float glint = pow(max(dot(wr, normalize(vec3(.28, .93, .22))), 0.), mix(140., 240., uAmber))*3.0
+                  + pow(max(dot(wr, normalize(vec3(.34, .12, .93))), 0.), 75.)*1.4;
+      // Rich translucent espresso-amber jelly sole with glowing honey rim edges
+      vec3 body = outgoingLight*mix(.72, .52, uAmber) + uSoleTint*(.18 + .42*fres) + uSoleRim*(.45*fres*fres);
+      outgoingLight = body + mix(vec3(.96, .98, 1.), vec3(1.0, .92, .76), uAmber*.6)*glint*(.45 + .55*fres);
+      diffuseColor.a = clamp(mix(.56, .68, uAmber) + .34*fres + clamp(glint, 0., 1.)*.35, .52, .96);
     }`,
 };
 
 function crystalMaterials(name, U, wet) {
   const isAmber = name === 'amber';
-  const tint = isAmber ? rgb(0.76, 0.44, 0.12) : rgb(0.84, 0.92, 0.99);
-  const rim = isAmber ? rgb(1.0, 0.72, 0.28) : rgb(0.92, 0.97, 1.0);
-  const soleTint = isAmber ? rgb(0.48, 0.22, 0.05) : rgb(0.62, 0.72, 0.82);
-  const baseOp = isAmber ? 0.24 : 0.14;
+  const tint = isAmber ? rgb(0.74, 0.34, 0.04) : rgb(0.84, 0.92, 0.99);
+  const deep = isAmber ? rgb(0.32, 0.075, 0.008) : rgb(0.72, 0.84, 0.96);
+  const rim  = isAmber ? rgb(1.0, 0.56, 0.08) : rgb(0.92, 0.97, 1.0);
+  const soleTint = isAmber ? rgb(0.24, 0.065, 0.009) : rgb(0.62, 0.72, 0.82);
+  const soleRim  = isAmber ? rgb(0.95, 0.44, 0.05) : rgb(0.88, 0.94, 1.0);
+  const baseOp = isAmber ? 0.19 : 0.14;
   const hole = { value: 0 };
   const mk = (key, extra = {}) => patch(
     P({
-      color: tint, roughness: 0.06, metalness: 0.02, clearcoat: 1, clearcoatRoughness: 0.04,
+      color: tint, roughness: isAmber ? 0.025 : 0.06, metalness: 0.02, clearcoat: 1, clearcoatRoughness: 0.025,
       specularIntensity: 1, transparent: true, depthWrite: false, side: DoubleSide,
     }),
     U,
@@ -160,8 +179,9 @@ function crystalMaterials(name, U, wet) {
       frag: CRYSTAL_SHELL,
       key: `crystal-${name}-${key}`,
       uniforms: {
-        uCrystalTint: { value: tint }, uCrystalRim: { value: rim },
+        uCrystalTint: { value: tint }, uCrystalDeep: { value: deep }, uCrystalRim: { value: rim },
         uCrystalOp: { value: extra.band ? baseOp + 0.12 : baseOp },
+        uAmber: { value: isAmber ? 1 : 0 },
         uHole: extra.hole || { value: 9 }, uBand: { value: extra.band ? 1 : 0 },
       },
     },
@@ -170,9 +190,9 @@ function crystalMaterials(name, U, wet) {
   const plain = mk('trim');
   const strap = mk('strap', { band: true, hole }); strap.userData.hole = hole;
   const sole = patch(
-    P({ color: soleTint, roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.08, transparent: true, depthWrite: true }),
+    P({ color: soleTint, roughness: isAmber ? 0.06 : 0.16, clearcoat: 1, clearcoatRoughness: 0.04, transparent: true, depthWrite: true }),
     U,
-    { frag: wet ? joined(CRYSTAL_SOLE, SOLE_WET) : CRYSTAL_SOLE, key: `crystal-sole-${name}${wet ? '+wet' : ''}`, uniforms: { uSoleTint: { value: soleTint }, ...(wet && { uWet: wet }) } },
+    { frag: wet ? joined(CRYSTAL_SOLE, SOLE_WET) : CRYSTAL_SOLE, key: `crystal-sole-${name}${wet ? '+wet' : ''}`, uniforms: { uSoleTint: { value: soleTint }, uSoleRim: { value: soleRim }, uAmber: { value: isAmber ? 1 : 0 }, ...(wet && { uWet: wet }) } },
   );
   // lining is omitted (null) so the interior stays completely hollow and transparent!
   return { upper, trim: plain, thread: null, saddle: plain, lining: null, sole, heel: sole, strap };

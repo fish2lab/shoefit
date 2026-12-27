@@ -9,6 +9,7 @@ import { SHOES } from './shoe/index.js';
 import { GelSystem } from './fx/gel.js';
 import { Strings } from './fx/strings.js';
 import { Steam } from './fx/steam.js';
+import { TakenOffShoes } from './shoe/takenoff.js';
 import { LightingRig } from './env/lighting.js';
 import { FoleyAudio } from './interact/audio.js';
 import { TactileLab } from './interact/tools.js';
@@ -34,8 +35,17 @@ steam.enabled = S.steam;
 stage.scene.add(gel.mesh, strings.mesh, steam.mesh);
 
 const [head] = await Promise.all([loadAssets(), stage.load(), loadTextures()]);
+const takenOff = new TakenOffShoes(head);
+stage.scene.add(takenOff.group);
+let lastWornShoe = S.shoe !== 'none' ? S.shoe : 'loafer';
 let def, act;                                        // scene definition and its running instance
 const tools = new TactileLab({ stage, rig, S, set: (o) => set(o), getAct: () => act, gel, strings, audio });
+
+function syncTakenOff() {
+  if (S.shoe !== 'none') lastWornShoe = S.shoe;
+  if (S.shoe === 'none') takenOff.setShoe(lastWornShoe === 'rainbag' ? 'maryjane' : lastWornShoe);
+  takenOff.place(S.scene, S.shoe === 'none', act?.belt || 0);
+}
 
 function applyLegLook() {
   const t = STOCKING_TINTS[S.tint] || STOCKING_TINTS.white;
@@ -59,6 +69,7 @@ function enter(id, o) {
   gel.clear(); strings.clear(); steam.clear();
   act?.dispose(); def = next; Object.assign(S, state); dirty = true;
   act = def.create({ stage, head, S, set, gel, strings, steam, audio }); act.build();
+  syncTakenOff();
   applyLegLook();
   lighting.apply(S.light);
   if (id === 'windshield') {
@@ -79,7 +90,7 @@ function set(o) {
   if ('tint' in o && !('denier' in o) && STOCKING_TINTS[o.tint]) o = { ...o, denier: STOCKING_TINTS[o.tint].denier };
   Object.assign(S, o); stage.still.wake();
   dirty ||= Object.keys(o).some((k) => !['playing', 'observe', 'blur', 'cam', 'focus', 'tool', 'gel', 'sound'].includes(k) && was[k] !== S[k]);
-  if (['foot', 'shoe', 'pair'].some((k) => S[k] !== was[k])) { gel.clear(); strings.clear(); act.build(); }
+  if (['foot', 'shoe', 'pair'].some((k) => S[k] !== was[k])) { gel.clear(); strings.clear(); act.build(); syncTakenOff(); }
   else if (S.open !== was.open) { act.clasp?.(); audio.buckle(!S.open); }
   if (S.medium !== was.medium) act.setMedium?.(S.medium);
   if (S.substrate !== was.substrate) act.setSubstrate?.(S.substrate);
@@ -98,7 +109,7 @@ enter(S.scene, Object.fromEntries(Object.entries(S).filter(([k]) => q.has(k))));
 function sim(dt) {
   dirty = false; const t0 = performance.now(); act.update(dt); tools.update(dt);
   const autoSteam = (S.scene === 'foam' && S.substrate === 'ice');
-  steam.update(dt, act?.legs || [], { auto: autoSteam, intensity: autoSteam ? 0.85 : 1.0 });
+  steam.update(dt, act?.legs || [], { auto: autoSteam, intensity: autoSteam ? 0.85 : 1.0, takenOff });
   stat.sim += (performance.now() - t0 - stat.sim) * 0.1; rig.follow();
 }
 const soft = () => S.blur && !def.flat;
@@ -110,8 +121,9 @@ function frame(t) {
   if (S.playing) act.advance(dt);
   const gliding = rig.stepAnim(dt);
   const c0 = performance.now();
-  const busy = S.playing || S.observe || dirty || tools.busy || steam.enabled || steam.active || gliding;
-  if (S.playing || S.observe || tools.busy || steam.enabled || steam.active) sim(dt); else if (dirty) sim(1 / 60);
+  const hasPassiveSteam = (S.playing || S.observe) && (takenOff.group.visible || S.shoe === 'rainbag');
+  const busy = S.playing || S.observe || dirty || tools.busy || steam.enabled || steam.active || hasPassiveSteam || gliding;
+  if (S.playing || S.observe || tools.busy || steam.enabled || steam.active || hasPassiveSteam) sim(dt); else if (dirty) sim(1 / 60);
   if (busy) stage.still.wake(); else rig.controls.update();
   if (busy || !stage.still.next(rig.controls.target, soft())) { stage.adapt(t); draw(); } else stage.last = t;
   stat.cpu += (performance.now() - c0 - stat.cpu) * 0.05;
@@ -120,7 +132,7 @@ function frame(t) {
 requestAnimationFrame(frame);
 
 /** scripted capture: deterministic stepping, used by tools/ */
-window.shoefit = { THREE, S, stat, stage, rig, SCENES, set, draw, gel, strings, steam, tools, lighting, audio, get act() { return act; }, get legs() { return act.legs; }, renderer: stage.renderer,
+window.shoefit = { THREE, S, stat, stage, rig, SCENES, set, draw, gel, strings, steam, takenOff, tools, lighting, audio, get act() { return act; }, get legs() { return act.legs; }, renderer: stage.renderer,
   /** jump to a state and settle it: {scene, foot, shoe, pair, open, cam, phase, warm: frames, view} */
   goto({ warm = 50, view, phase = S.phase, ...o }) {
     S.manual = true; S.playing = S.observe = false; set(o); act.seek?.(); for (let i = warm; i >= 0; i--) { S.phase = phase - i / 84; sim(1 / 60); }

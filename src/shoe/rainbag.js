@@ -38,16 +38,22 @@ const RAINBAG_FRAG = {
       vec3 wv = inverseTransformDirection(Vv, viewMatrix);
       vec3 wn = inverseTransformDirection(Nv, viewMatrix);
       vec3 wr = reflect(-wv, wn);
-      // Crisp plastic sheet specular creases + scattered rain droplets on lower bag
+      // Crisp plastic sheet specular creases + scattered rain droplets outside + warm inner condensation mist trapped inside the bag!
       float sp1 = pow(max(dot(wr, normalize(vec3(.28, .92, .22))), 0.), 95.)*3.2;
       float sp2 = pow(max(dot(wr, normalize(vec3(.34, .12, .93))), 0.), 48.)*1.8;
       float sp3 = pow(max(dot(wr, normalize(vec3(-.65, .55, -.52))), 0.), 36.)*1.1;
       float dropGrid = rbH(floor(vRest.xz*260. + vRest.y*220.));
       float wetDrops = smoothstep(.92, .99, dropGrid)*smoothstep(.26, .04, vRest.y);
-      // Translucent polyethylene: crystal clear facing center, silvery milky crinkled folds at grazing creases!
+      // Warm trapped interior fogging (strongest around warm ankle & lower shin under the rubber band!)
+      float fogBand = smoothstep(.03, .11, vRest.y) * (1. - smoothstep(.21, .265, vRest.y));
+      float fogPatch = .45 + .55*rbN(vec2(atan(vRest.x, vRest.z - .06)*4.5, vRest.y*22.));
+      float fogBeads = .65 + .35*rbN(vec2(atan(vRest.x, vRest.z - .06)*38., vRest.y*180.));
+      float innerMist = fogBand * fogPatch * fogBeads * 0.44;
+      // Translucent polyethylene: crystal clear facing center, soft milky trapped condensation mist + silvery crinkled folds!
       vec3 sheen = vec3(.94, .97, 1.0)*(fres*.85 + sp1 + sp2 + sp3 + wetDrops*.9);
-      outgoingLight = outgoingLight*.22 + vec3(.86, .90, .95)*(.08 + .32*fres + .16*cr*fres) + sheen;
-      diffuseColor.a = clamp(.12 + .68*fres + .14*cr*fres + clamp(sp1 + sp2, 0., 1.)*.55 + wetDrops*.25, .10, .92);
+      vec3 mistCol = vec3(.92, .94, .97) * innerMist * (0.55 + 0.45 * fres);
+      outgoingLight = outgoingLight*.22 + vec3(.86, .90, .95)*(.08 + .32*fres + .16*cr*fres) + mistCol + sheen;
+      diffuseColor.a = clamp(.12 + .64*fres + .14*cr*fres + innerMist*.48 + clamp(sp1 + sp2, 0., 1.)*.55 + wetDrops*.25, .10, .92);
     }`,
 };
 

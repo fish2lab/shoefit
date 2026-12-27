@@ -88,13 +88,13 @@ export default {
             soak.pour(tip.u, tip.v, med.radius, (s.ml * boost) / s.take, along(s, (a - s.at) / s.take), a - clock + t, b - clock + t);
           }
         }
-        // For viscous stringy media (honey / jelly), drop a couple glossy 3D blobs & pull a gleaming viscous filament from the lifting brush tip!
+        // For viscous stringy media (honey / jelly), add sleek glossy directional splash streaks & pull a delicate filament from the lifting brush tip!
         if (!demoDropsDone && med.stringy > 0.5 && clock > 1.15 && gel && near.outer) {
           demoDropsDone = true;
           const styleId = S.medium === 'honey' ? 'honey' : 'jelly';
           for (const pt of [[0.036, 0.252, 0.062], [0.022, 0.234, 0.082], [0.015, 0.145, 0.115]]) {
             const hit = find(pt);
-            gel.attach({ type: 'leg', leg: near, layer: near.outer, idx: hit.i }, styleId, { radius: 0.011, impact: 0.85, satellites: 4, soak, strings, hitUv: { u: hit.u, v: hit.v } });
+            gel.attach({ type: 'leg', leg: near, layer: near.outer, idx: hit.i }, styleId, { radius: 0.0055, impact: 0.9, satellites: 6, soak, strings, hitUv: { u: hit.u, v: hit.v } });
           }
         }
         soak.update(t); brush.visible = !!tip; if (tip) {

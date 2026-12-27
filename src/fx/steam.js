@@ -3,8 +3,8 @@ import {
   Quaternion, ShaderMaterial, Vector3,
 } from 'three';
 
-const MAX_WISPS = 56;
-const _pos = new Vector3(), _sc = new Vector3(), _q = new Quaternion(), _m = new Matrix4();
+const MAX_WISPS = 48;
+const _sc = new Vector3(), _q = new Quaternion(), _m = new Matrix4();
 
 const STEAM_VERT = /* glsl */`
   attribute vec4 aMeta; // x: age 0..1, y: seed, z: spin, w: opacity
@@ -13,7 +13,6 @@ const STEAM_VERT = /* glsl */`
   void main() {
     vUv = uv;
     vMeta = aMeta;
-    // Camera-facing billboard quad scaled by instanceMatrix scale & translated to instanceMatrix position
     vec3 center = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
     float sx = length(instanceMatrix[0].xyz);
     float sy = length(instanceMatrix[1].xyz);
@@ -39,33 +38,35 @@ const STEAM_FRAG = /* glsl */`
   void main() {
     float age = vMeta.x, seed = vMeta.y, op = vMeta.w;
     vec2 p = vUv * 2.0 - 1.0;
-    float r = length(p);
+    float r = length(p * vec2(1.25, 0.92));
     if (r > 1.0) discard;
-    // Soft curling volumetric vapor plume (never a hard dot!)
-    vec2 q = p * 2.1 + vec2(seed * 3.7, -age * 2.2);
+    // Delicate translucent curling filament of warm vapor — restrained, silky, never smoky!
+    vec2 q = p * vec2(2.6, 1.8) + vec2(seed * 3.7 + sin(p.y * 3.0 + age * 2.0) * 0.25, -age * 1.9);
     float w1 = fbm(q);
-    float w2 = fbm(q * 1.8 + vec2(w1 * 1.4, -age * 1.6));
-    float mask = smoothstep(1.0, 0.08, r);
-    float cloud = smoothstep(0.22, 0.70, w2) * mask * (0.45 + 0.55 * mask);
-    // Smooth fade-in and gentle dissipation
-    float env = smoothstep(0.0, 0.18, age) * (1.0 - smoothstep(0.42, 1.0, age));
-    float alpha = clamp(cloud * env * op, 0.0, 0.65);
-    if (alpha < 0.004) discard;
-    // Soft luminous backlit warm-ivory vapor mist
-    vec3 col = mix(vec3(0.90, 0.93, 0.98), vec3(1.0, 0.98, 0.95), smoothstep(-0.6, 0.8, p.y)) * 1.15;
+    float w2 = fbm(q * 1.9 + vec2(w1 * 1.2, -age * 1.4));
+    float mask = smoothstep(1.0, 0.18, r);
+    float ribbon = smoothstep(0.38, 0.84, w2) * mask * mask;
+    float env = smoothstep(0.0, 0.28, age) * (1.0 - smoothstep(0.45, 1.0, age));
+    float alpha = clamp(ribbon * env * op, 0.0, 0.24);
+    if (alpha < 0.002) discard;
+    vec3 col = mix(vec3(0.88, 0.91, 0.96), vec3(0.99, 0.97, 0.95), smoothstep(-0.6, 0.8, p.y));
     gl_FragColor = vec4(col, alpha);
   }
 `;
 
 /**
- * Volumetric warm thermal steam wisps rising gently off warm bare feet, damp stockings,
- * freshly-worn shoe collars (heel-slip gap), and foot-on-ice thermal contact.
+ * Restrained volumetric warm vapor wisps:
+ *  - Gently rises from warm freshly-taken-off shoes resting beside the feet,
+ *  - Escapes subtly from inside the sealed transparent rain-bag mouth (rainbag),
+ *  - Optionally curls softly off warm bare feet / damp stockings / warm shoe collars when toggled on.
  */
 export class Steam {
   constructor() {
     this.enabled = false;
     this.wisps = [];
     this.cool = 0;
+    this.shoeCool = 0;
+    this.bagCool = 0;
 
     const geo = this.geometry = new PlaneGeometry(1, 1);
     this.aMeta = new InstancedBufferAttribute(new Float32Array(MAX_WISPS * 4), 4).setUsage(35048);
@@ -88,42 +89,79 @@ export class Steam {
     this.mesh.count = 0;
   }
 
-  emit(worldPos, { opacity = 0.26, size = 0.048, speed = 0.075 } = {}) {
+  emit(worldPos, { opacity = 0.16, width = 0.036, height = 0.064, speed = 0.038 } = {}) {
     if (this.wisps.length >= MAX_WISPS) this.wisps.shift();
     this.wisps.push({
       pos: worldPos.clone(),
-      vel: new Vector3((Math.random() - 0.5) * 0.022, speed * (0.75 + Math.random() * 0.5), (Math.random() - 0.5) * 0.022),
+      vel: new Vector3((Math.random() - 0.5) * 0.011, speed * (0.78 + Math.random() * 0.44), (Math.random() - 0.5) * 0.011),
       age: 0,
-      life: 1.8 + Math.random() * 1.4,
-      size0: size * (0.7 + Math.random() * 0.5),
+      life: 2.2 + Math.random() * 1.4,
+      w0: width * (0.75 + Math.random() * 0.45),
+      h0: height * (0.75 + Math.random() * 0.45),
       seed: Math.random() * 20,
-      spin: (Math.random() - 0.5) * 2.4,
-      spinVel: (Math.random() - 0.5) * 0.45,
+      spin: (Math.random() - 0.5) * 0.45,
+      spinVel: (Math.random() - 0.5) * 0.16,
       opacity,
     });
   }
 
-  update(dt, legs = [], { auto = false, intensity = 1 } = {}) {
+  update(dt, legs = [], { auto = false, intensity = 1, takenOff = null } = {}) {
     const h = Math.min(Math.max(dt, 1e-4), 0.04);
-    const shouldEmit = this.enabled || auto;
 
-    if (shouldEmit && legs.length) {
+    // 1. Subtle restrained vapor from freshly taken-off shoes resting beside bare/socked feet (always gently visible when taken off, slightly richer if steam toggled on)
+    const shoeOpenings = takenOff?.openings?.() || [];
+    if (shoeOpenings.length) {
+      this.shoeCool -= h;
+      if (this.shoeCool <= 0) {
+        this.shoeCool = this.enabled ? 0.24 : 0.42;
+        const pt = shoeOpenings[Math.floor(Math.random() * shoeOpenings.length)].clone();
+        pt.x += (Math.random() - 0.5) * 0.024;
+        pt.z += (Math.random() - 0.5) * 0.045;
+        this.emit(pt, {
+          opacity: this.enabled ? 0.22 : 0.14,
+          width: 0.032, height: 0.056, speed: 0.032,
+        });
+      }
+    }
+
+    // 2. Trapped warm vapor inside the transparent plastic rain-bag (rainbag): faint mist drifting inside the lower bag & out the ruffled top opening!
+    const bagLegs = legs.filter((l) => l?.Shoe?.rainbag);
+    if (bagLegs.length) {
+      this.bagCool -= h;
+      if (this.bagCool <= 0) {
+        this.bagCool = this.enabled ? 0.22 : 0.38;
+        const leg = bagLegs[Math.floor(Math.random() * bagLegs.length)];
+        leg.root.updateWorldMatrix(true, false);
+        const inside = Math.random() < 0.65;
+        const lp = inside
+          ? new Vector3((Math.random() - 0.5) * 0.036, 0.10 + Math.random() * 0.11, 0.02 + Math.random() * 0.05)
+          : new Vector3((Math.random() - 0.5) * 0.042, 0.275 + Math.random() * 0.025, 0.015 + Math.random() * 0.03);
+        leg.toWorld(lp, 0.5);
+        this.emit(lp, {
+          opacity: this.enabled ? 0.20 : 0.13,
+          width: inside ? 0.028 : 0.034,
+          height: inside ? 0.048 : 0.056,
+          speed: inside ? 0.022 : 0.034,
+        });
+      }
+    }
+
+    // 3. Explicit user-toggled warm vapor (or foot-on-ice thermal contact): delicate restrained curls off feet / shoe collars
+    if ((this.enabled || auto) && legs.length) {
       this.cool -= h;
       if (this.cool <= 0) {
-        this.cool = 0.065 / Math.max(0.4, intensity);
+        this.cool = 0.24 / Math.max(0.5, intensity);
         const leg = legs[Math.floor(Math.random() * legs.length)];
         if (leg?.root && leg.outer) {
           leg.root.updateWorldMatrix(true, false);
-          // Pick either the warm shoe collar/heel-slip opening, or bare/socked instep & toes!
           const shod = leg.shoe !== 'none';
           const localPt = shod
-            ? new Vector3((Math.random() - 0.5) * 0.042, 0.058 + Math.random() * 0.025, 0.025 + Math.random() * 0.085)
-            : new Vector3((Math.random() - 0.5) * 0.045, 0.025 + Math.random() * 0.045, 0.055 + Math.random() * 0.145);
+            ? new Vector3((Math.random() - 0.5) * 0.034, 0.056 + Math.random() * 0.018, 0.030 + Math.random() * 0.075)
+            : new Vector3((Math.random() - 0.5) * 0.040, 0.024 + Math.random() * 0.038, 0.055 + Math.random() * 0.135);
           leg.toWorld(localPt, 0.5);
           this.emit(localPt, {
-            opacity: (shod ? 0.52 : 0.56) * intensity,
-            size: shod ? 0.062 : 0.072,
-            speed: 0.075,
+            opacity: (shod ? 0.17 : 0.19) * intensity,
+            width: 0.034, height: 0.062, speed: 0.038,
           });
         }
       }
@@ -136,13 +174,12 @@ export class Steam {
       w.age += h;
       if (w.age >= w.life) continue;
       const t = w.age / w.life;
-      // Gentle buoyancy + horizontal curling drift
-      w.pos.x += (w.vel.x + Math.sin(w.age * 2.1 + w.seed) * 0.015) * h;
-      w.pos.y += w.vel.y * (1 - 0.35 * t) * h;
-      w.pos.z += (w.vel.z + Math.cos(w.age * 1.8 + w.seed) * 0.015) * h;
+      w.pos.x += (w.vel.x + Math.sin(w.age * 1.6 + w.seed) * 0.009) * h;
+      w.pos.y += w.vel.y * (1 - 0.30 * t) * h;
+      w.pos.z += (w.vel.z + Math.cos(w.age * 1.4 + w.seed) * 0.009) * h;
       w.spin += w.spinVel * h;
-      const s = w.size0 * (0.75 + 1.65 * t);
-      _sc.set(s, s * 1.25, 1);
+      const grow = 0.80 + 1.15 * t;
+      _sc.set(w.w0 * grow, w.h0 * grow, 1);
       _m.compose(w.pos, _q, _sc);
       this.mesh.setMatrixAt(keep, _m);
       const o = keep * 4;
