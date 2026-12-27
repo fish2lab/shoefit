@@ -26,14 +26,59 @@ const THICK = {
   normal: /* glsl */`{ vec2 m = textureGrad(tNor, kuv, kx, ky).xy*2.-1.; normal = mapN(-vViewPosition, normal, kx, ky, m*.75);
   normal = bumpN(-vViewPosition, normal, kh*.00018*kfade + .00016*rib - welt*.0006); }`,
 };
+/** Stocking colorway presets (applied dynamically via per-leg uniforms on thin stockings) */
+export const STOCKING_TINTS = {
+  white: { name: '白丝', color: [0.745, 0.711, 0.674], nap: [0.103, 0.114, 0.139], denier: 0.50 },
+  black: { name: '黑丝', color: [0.012, 0.011, 0.016], nap: [0.014, 0.015, 0.020], denier: 0.92 },
+  nude:  { name: '肉丝', color: [0.620, 0.420, 0.340], nap: [0.082, 0.064, 0.052], denier: 0.38 },
+  milk:  { name: '奶白', color: [0.830, 0.785, 0.705], nap: [0.112, 0.106, 0.094], denier: 0.70 },
+};
+
 // Opacity, gloss and rim light from the stretch at each vertex: idea and signs from 790395245/stocking-tension (MIT), numbers fitted to this look.
+// Interactive analytical almond SDF tears & rolled rims inspired by FizzEat/stocking-tears-web (MIT).
 const THIN = {
-  pars: KNIT_PARS + `varying vec2 vStretch; uniform vec4 uRun[3];
+  pars: KNIT_PARS + `varying vec2 vStretch; uniform vec4 uRun[3]; uniform int uTearCount; uniform vec4 uTearData[8], uTearLad[8]; uniform vec3 uStockCol, uStockNap; uniform float uStockDenier;
   // x: 1 inside a ladder, y: the loops curled up along its edge
   vec2 ladder(float a, float v, float px){ vec2 o = vec2(0.); for (int i = 0; i < 3; i++) { vec4 r = uRun[i]; if (r.w <= 0.) continue; float q = (v - .5*(r.y + r.z))/(.5*(r.z - r.y)); if (abs(q) > 1.) continue;
-    float d = abs(fract(a - r.x + .5) - .5)*232., w = r.w*sqrt(1. - q*q)*(.86 + .14*sin(v*900.)), s = max(.5, px); o = max(o, vec2(1. - smoothstep(w - s, w + s, d), exp(-pow((d - w - .3)/(.55 + .5*px), 2.))/(1. + px))); } return o; }`,
+    float d = abs(fract(a - r.x + .5) - .5)*232., w = r.w*sqrt(1. - q*q)*(.86 + .14*sin(v*900.)), s = max(.5, px); o = max(o, vec2(1. - smoothstep(w - s, w + s, d), exp(-pow((d - w - .3)/(.55 + .5*px), 2.))/(1. + px))); } return o; }
+  // returns vec3(hole 0..1, rolledRim 0..1, tearLadder 0..1)
+  vec3 evalTears(float a, float v, float px){
+    vec3 res = vec3(0.);
+    if (uTearCount <= 0) return res;
+    float girth = mix(.225, .175, smoothstep(.05, .42, v));
+    for (int i = 0; i < 8; i++) {
+      if (i >= uTearCount) break;
+      vec4 td = uTearData[i], tl = uTearLad[i];
+      if (td.z <= 1e-5) continue;
+      float dx = (fract(a - td.x + .5) - .5)*girth;
+      float dy = v - td.y;
+      float rx = td.z, ry = td.w;
+      float vf = clamp(abs(dy)/max(ry, 1e-4), 0., 1.);
+      float halfW = rx*pow(max(0., 1. - vf*vf), .70)*(.93 + .07*sin(v*640. + float(i)*3.7));
+      float sdf = abs(dy) < ry ? (abs(dx) - halfW) : length(vec2(max(abs(dx) - .0004, 0.), abs(dy) - ry));
+      float fw = max(.00035, px*.0008);
+      float hole = 1. - smoothstep(-fw, fw, sdf);
+      // occasional taut bridging threads stretched across the open rip
+      float bridge = smoothstep(.78, .96, abs(sin((v*1450. + float(i)*2.1))))*smoothstep(.002, .016, rx)*exp(-abs(dy)/max(ry*.55, .003));
+      hole *= 1. - .68*bridge*(1. - smoothstep(.006, .022, rx));
+      float rim = exp(-pow((sdf - .0013)/.0016, 2.))*smoothstep(-.0005, .0003, sdf);
+      // vertical needle-tapered ladder extending above and below the almond tear
+      float lad = 0.;
+      if (v > tl.x && v < tl.y && sdf > -.0002) {
+        float span = v < td.y ? clamp((td.y - v)/max(td.y - tl.x, 1e-4), 0., 1.) : clamp((v - td.y)/max(tl.y - td.y, 1e-4), 0., 1.);
+        float lw = tl.z*pow(max(0., 1. - span), .65)*(.88 + .12*sin(v*850.));
+        lad = (1. - smoothstep(lw - fw, lw + fw, abs(dx)))*smoothstep(.0, .002, sdf + .001);
+        rim = max(rim, exp(-pow((abs(dx) - lw - .0006)/.0009, 2.))*.55*(1. - span));
+      }
+      res.x = max(res.x, hole);
+      res.y = max(res.y, rim);
+      res.z = max(res.z, lad);
+    }
+    return res;
+  }`,
   color: /* glsl */`
   ${knitUv('5.', '.050')}
+  diffuseColor.rgb = uStockCol;
   float ku = ang()*232., kr = vKnit.z/.00079, kgap;
   float kfade = course(max(kfw*232., fwidth(kr))); float kh = stitch(ku, kr, kgap);
   float inCuff = 1. - smoothstep(uCuff - .001, uCuff + .001, vKnit.z);
@@ -46,23 +91,29 @@ const THIN = {
   kfade *= 1.-smoothstep(.194,.220,distal);
   float give = vStretch.x > .01 ? clamp(vStretch.x, .6, 2.) : 1., wide = max(vStretch.y, .5);      // area against as worn; stitch size against its neighbours
   float open = max(0., give - 1.); vec2 run = ladder(ang(), vKnit.z, kfw*232.);
+  vec3 tear = evalTears(ang(), vKnit.z, kfw*232.);
+  run.x = max(run.x, tear.z); run.y = max(run.y, tear.y);
   float rung = mix(.30, smoothstep(.55, .95, abs(cos(3.14159265*kr))), course(fwidth(kr)));
-  diffuseColor.rgb *= 1. + .45*(kgap - .62)*kfade + .055*cos(6.2831853*kr)*kfade;`,
+  diffuseColor.rgb *= (1. + .45*(kgap - .62)*kfade + .055*cos(6.2831853*kr)*kfade)*(1. - .14*tear.y);`,
   rough: 'roughnessFactor = clamp(roughnessFactor*mix(.75, 1.2, textureGrad(tRgh, kuv, kx, ky).r) - .30*open, .25, 1.);',
+  phys: 'material.sheenColor *= mix(vec3(.08, .08, .10), vec3(1.), smoothstep(.04, .55, dot(uStockCol, vec3(.3333))));',
   normal: /* glsl */`{ vec2 m = textureGrad(tNor, kuv, kx, ky).xy*2.-1.; normal = mapN(-vViewPosition, normal, kx, ky, m*.52);
-  normal = bumpN(-vViewPosition, normal, kh*.000039*kfade*(1.-run.x) + seam*.00016 + run.y*.00012); }`,
+  normal = bumpN(-vViewPosition, normal, kh*.000039*kfade*(1.-run.x) + seam*.00016 + run.y*.00014 + tear.y*.00024); }`,
   end: /* glsl */`
   { // Beer-Lambert through the yarn: longer path at grazing angles gives the whiter silhouette, stretched knit over the calf is sheerer than on the foot
     float nv = max(abs(dot(nonPerturbedNormal, normalize(vViewPosition))), .13);
     // A soft silvery grazing lobe, strongest along the stretched ankle.
-    float nap = pow(1.-nv,2.)*(1.-.68*toe)*(1.+1.4*open)*(1.-.8*run.x);
-    outgoingLight += vec3(.103,.114,.139)*nap/*nap*/;
+    float nap = pow(1.-nv,2.)*(1.-.68*toe)*(1.+1.4*open)*(1.-.8*run.x)*(1.-tear.x);
+    outgoingLight += uStockNap*nap/*nap*/;
+    float den = uStockDenier > .01 ? uStockDenier : uDenier;
     float body = mix(.81,.42,smoothstep(.050,.17,vRest.y)) + 1.94*toe + .63*heel + inCuff*1.6 + seam*.84;
-    float tau = uDenier*(body - .14*smoothstep(.0,.0025,vPress))*mix(1., mix(.57-.5*open,1.36+.4*open,kgap),kfade)/(pow(give,1.35)*pow(wide,.8));
-    tau = mix(tau, uDenier*.95*rung, run.x) + uDenier*.75*run.y;
-    /*tau*/ diffuseColor.a = 1.-exp(-tau/pow(nv,.78));
+    float tau = den*(body - .14*smoothstep(.0,.0025,vPress))*mix(1., mix(.57-.5*open,1.36+.4*open,kgap),kfade)/(pow(give,1.35)*pow(wide,.8));
+    tau = mix(tau, den*.95*rung, run.x) + den*.75*run.y + den*1.35*tear.y;
+    tau *= (1. - tear.x);
+    /*tau*/ diffuseColor.a = (1.-exp(-tau/pow(nv,.78)))*(1. - smoothstep(.82, .98, tear.x));
     float fiber = smoothstep(.72,.99,h13(vec3(floor(ku),floor(kr),3.)));
-    outgoingLight += vec3(.44,.45,.49)*smoothstep(.03,.34,dot(outgoingLight,vec3(.3333)))*fiber*pow(1.-nv,1.5)*kfade*mix(1., .5*pow(clamp(kh/1.15,0.,1.),4.), 1.-smoothstep(.04,.22,max(kfw*232.,fwidth(kr)))); /*alpha*/ }`,
+    float tintLum = mix(.14, 1., smoothstep(.04, .55, dot(uStockCol, vec3(.3333))));
+    outgoingLight += vec3(.44,.45,.49)*tintLum*smoothstep(.03,.34,dot(outgoingLight,vec3(.3333)))*fiber*pow(1.-nv,1.5)*kfade*mix(1., .5*pow(clamp(kh/1.15,0.,1.),4.), 1.-smoothstep(.04,.22,max(kfw*232.,fwidth(kr))))*(1.-tear.x); /*alpha*/ }`,
 };
 
 /** soak: uniforms of fx/soak.js if this sock can get wet */

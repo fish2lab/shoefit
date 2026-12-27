@@ -6,6 +6,9 @@ import { bendWeight } from '../foot/layer.js';
 export const SHOES = {
   maryjane: { name: '玛丽珍', slip: 5.4, mass: 0.19, stiff: 2.2, bend: 13, pitch: 1, crease: 0.0001, strap: true, detail: 'buckle' },
   loafer: { name: '乐福鞋', slip: 5.6, mass: 0.15, stiff: 3.0, bend: 24, pitch: 1.12, crease: 0.0011, aim: -0.016, detail: 'top' },
+  jelly: { name: '水晶玛丽珍', mesh: 'maryjane', clear: true, slip: 6.2, mass: 0.21, stiff: 1.9, bend: 16, pitch: 1, crease: 0.00005, strap: true, detail: 'buckle' },
+  amber: { name: '琥珀乐福', mesh: 'loafer', clear: true, slip: 6.0, mass: 0.17, stiff: 2.5, bend: 26, pitch: 1.12, crease: 0.0005, aim: -0.016, detail: 'top' },
+  rainbag: { name: '透明雨套', mesh: 'maryjane', rainbag: true, slip: 5.4, mass: 0.20, stiff: 2.2, bend: 14, pitch: 1, crease: 0.0001, strap: true, detail: 'buckle' },
   none: { name: '脱鞋', slip: 0, bend: 34, pitch: 1.25, crease: 0.0001, aim: -0.030 },
 };
 

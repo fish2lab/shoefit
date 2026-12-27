@@ -1,10 +1,14 @@
 import { MeshPhysicalMaterial, MeshDepthMaterial, RGBADepthPacking, ShaderChunk, ShaderMaterial, Color, Matrix4, Vector2, Vector4, DoubleSide } from 'three';
 
 const five = () => Array.from({ length: 5 }, () => new Vector4());
+const eight = () => Array.from({ length: 8 }, () => new Vector4());
 /** uniforms shared by everything that lives in one shoe's rest space */
 export const footUniforms = () => ({ uCut: { value: 0 }, uBeta: { value: 0 }, uHinge: { value: new Vector2() }, uLobe: { value: five().slice(1) }, uLobeA: { value: [0, 0, 0, 0] }, uCrease: { value: 0 },
   uToe: { value: five() }, uRay: { value: five() }, uLeg: { value: [new Matrix4(), new Matrix4()] }, uKnuckle: { value: five() },
-  uRun: { value: [new Vector4(), new Vector4(), new Vector4()] } });      // ladders in a sheer knit, sock/tension.js
+  uRun: { value: [new Vector4(), new Vector4(), new Vector4()] },      // ladders in a sheer knit, sock/tension.js
+  uTearCount: { value: 0 }, uTearData: { value: eight() }, uTearLad: { value: eight() },
+  uStockCol: { value: new Color().setRGB(0.745, 0.711, 0.674) }, uStockNap: { value: new Color().setRGB(0.103, 0.114, 0.139) }, uStockDenier: { value: 0.50 },
+  uShoeFog: { value: 0.42 } });
 
 // ---------------------------------------------------------------- deformation shared by all layers of one shoe
 export const VERT_PARS = /* glsl */`

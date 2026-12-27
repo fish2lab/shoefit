@@ -29,18 +29,34 @@ export const tileFinish = (damp, { size = 0.150, joint = 0.0024, dark = [0.0085,
     vec2 slope = vec2(r1 - .5, r2 - .5)*.0050 + wave + off*roll*.55;
     // what the sole left
     vec2 q = vec2((vW.z + uBelt)/uSize.x, (vW.x - uSize.z)/uSize.y + .5); vec2 dm = q.y > 0. && q.y < 1. ? texture2D(tDamp, q).rg : vec2(0.); float grain = v2(st*1500.)*.55 + v2(st*620.)*.45, w = dm.r, near = 1. - smoothstep(.00010, .00034, px);
-    float film = smoothstep(0., .30, w - .42*(grain - .30)*mix(.35, 1., near))*smoothstep(.0, .06, w); vec3 bd = near > 0. ? beads(st, .00105, clamp(w, 0., 1.)) : vec3(0.); bd.z *= near*smoothstep(.02, .10, w);
-    float dew = .55*pow(clamp(dm.g/.45, 0., 1.), .667), haze = clamp(film*.86 + dew*(1. - film), 0., 1.);      // beads keep their footing while they shrink: cover goes as volume^2/3, .55 at most
-    slope += bd.xy*bd.z*.42; vec3 nw = normalize(vec3(-slope.x, 1., -slope.y)), flatR = vec3(eye.x, -eye.y, eye.z), rr = reflect(eye, nw); rr.y = max(rr.y, .02); rr = normalize(rr);
+    float film = smoothstep(0., .24, w - .34*(grain - .30)*mix(.35, 1., near))*smoothstep(.0, .045, w); vec3 bd = near > 0. ? beads(st, .00105, clamp(w, 0., 1.)) : vec3(0.); bd.z *= near*smoothstep(.015, .09, w);
+    float dew = .62*pow(clamp(dm.g/.40, 0., 1.), .667), haze = clamp(film*.90 + dew*(1. - film*.85), 0., 1.);      // beads keep their footing while they shrink: cover goes as volume^2/3
+    // meniscus edge gradient: gives toe pads, ball and heel a crisp optical contour on bright white tiles as well as dark glaze
+    vec2 men = vec2(0.); float edgeGlint = 0.;
+    if (q.y > .005 && q.y < .995 && (w + dm.g) > .01) {
+      vec2 stepQ = vec2(1./1280., 1./192.);
+      float wR = texture2D(tDamp, q + vec2(stepQ.x, 0.)).r, wU = texture2D(tDamp, q + vec2(0., stepQ.y)).r;
+      men = vec2(wU - w, wR - w); edgeGlint = clamp(length(men)*5.5, 0., 1.);
+      slope += clamp(men*1.8, vec2(-.25), vec2(.25));
+    }
+    slope += bd.xy*bd.z*.48; vec3 nw = normalize(vec3(-slope.x, 1., -slope.y)), flatR = vec3(eye.x, -eye.y, eye.z), rr = reflect(eye, nw); rr.y = max(rr.y, .02); rr = normalize(rr);
     float L = 0., n = 0.; for (int i = 0; i < 8; i++) { float r = sqrt((float(i) + .5)/8.)*.020, a = float(i)*2.39996 + j; vec2 p = b + vec2(cos(a)*.6, sin(a)*1.4)*r; float d = texture2D(tReflD, p).r; if (d < 1.) { L += hitAt(p, d); n += 1.; } } L = n > 0. ? L/n : 0.;
     vec4 p0 = uVP*vec4(vW + flatR*max(L, .02), 1.), p1 = uVP*vec4(vW + rr*max(L, .02), 1.); b += clamp((p1.xy/p1.w - p0.xy/p0.w)*.5, -.2, .2);
-    float rad = clamp(mix(.0075 + .004*r3, .085, haze)*L/(D + L)*uFoc, .0004, .06); vec3 acc = vec3(0.);
+    float rad = clamp(mix(.0075 + .004*r3, .095, haze)*L/(D + L)*uFoc, .0004, .065); vec3 acc = vec3(0.);
     for (int i = 0; i < 24; i++) { float r = sqrt((float(i) + .5)/24.), a = float(i)*2.39996 + j; vec2 o = vec2(cos(a)*.8, sin(a)*1.6)*r*rad, p = b + o; acc += texture2D(tReflD, p).r < 1. ? min(texture2D(tRefl, p).rgb, vec3(3.)) : softbox(normalize(rr + vec3(0., -o.y*.35, o.x*.35)))*.8 + vec3(.010, .012, .015); }
     float cosv = max(-dot(eye, nw), 0.), fres = .055 + .945*pow(1. - cosv, 5.), sh = getShadowMask(); vec3 lit = outgoingLight/max(diffuseColor.rgb, vec3(1e-4));
     vec3 glaze = mix(vec3(${light.join(', ')}), vec3(${dark.join(', ')}), black)*(1. + (r3 - .5)*.10)*(1. + .05*(v2(st*60.) - .5)), grout = vec3(.105, .100, .094)*(.8 + .4*v2(st*900.))*(1. - .45*haze);
     float sunk = mix(.45, 1., smoothstep(-${(joint / 2).toFixed(5)}, .0002, edge));
-    glaze = mix(glaze, glaze*mix(.80, 1., black) + vec3(.0165, .0172, .0185)*black, haze*.9);      // light scattered by the beads
+    // white glaze: AgX/sRGB compresses bright values, so wet micro-beads need stronger linear cool-slate contrast + crisp sheen break to read naturally on white ceramic
+    float lightHaze = pow(haze, .62);
+    vec3 wetLight = glaze*mix(vec3(.38, .44, .52), vec3(.62, .66, .71), dew*(1. - film*.85));
+    vec3 wetDark = glaze + vec3(.0185, .0195, .0210);
+    glaze = mix(glaze, mix(wetLight, wetDark, black), mix(lightHaze*.96, haze*.94, black));
+    glaze += vec3(.036, .042, .052)*edgeGlint*(1. - .40*black)*(.45 + .55*fres);
     vec3 base = mix(grout*sunk, glaze, tile)*lit*mix(.58, 1., sh);
-    vec3 spec = acc/24.*fres*mix(1., .62, haze) + (lamp(rr, vec3(.34, 2.45, .10), mix(.0009, .02, haze*(1. - bd.z)))*2.6 + lamp(rr, vec3(-1.1, 1., -1.6), .0018)*1.0)*mix(.25, 1., sh)*mix(.35, .10, haze*(1. - bd.z));
+    // crisp dry sheen broken into matte haze + tiny glinting beads & meniscus rim over wet footprints
+    float sheenBreak = mix(mix(1., .16, lightHaze), mix(1., .62, haze), black);
+    vec3 beadSparkle = vec3(.92, .96, 1.)*(bd.z*lamp(rr, vec3(.34, 2.45, .10), .0045)*1.6 + edgeGlint*lamp(rr, vec3(.34, 2.45, .10), .009)*1.35);
+    vec3 spec = acc/24.*fres*sheenBreak*mix(1.22, 1., black) + (lamp(rr, vec3(.34, 2.45, .10), mix(.0009, .024, haze*(1. - bd.z)))*2.6 + lamp(rr, vec3(-1.1, 1., -1.6), .0018)*1.0)*mix(.25, 1., sh)*mix(.38, .07, lightHaze*(1. - bd.z)) + beadSparkle*mix(.35, 1., sh);
     outgoingLight = base + spec*tile; }`,
 });

@@ -1,0 +1,178 @@
+import {
+  BufferAttribute, BufferGeometry, Color, DoubleSide, Mesh, MeshStandardMaterial,
+  TorusGeometry, Vector3,
+} from 'three';
+import { bendWeight } from '../foot/layer.js';
+import { patch, P, rgb } from '../materials/patch.js';
+
+/**
+ * Procedural Transparent Crinkled Plastic Rain-Cover Bag (透明塑料雨套 + 橡皮筋束口).
+ * Inspired by rain-puddle street photos: a glossy translucent polyethylene bag enveloping
+ * the shoe and lower calf, cinched tightly by a colored rubber band at y ~ 0.255 m with a
+ * flared pleated plastic cuff above, bending cleanly with the leg's own uLeg + toBend!
+ */
+const RAINBAG_FRAG = {
+  pars: /* glsl */`
+    float rbH(vec2 p){ vec3 q = fract(p.xyx*vec3(.1031,.1030,.0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y)*q.z); }
+    float rbN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(rbH(i), rbH(i+vec2(1.,0.)), f.x), mix(rbH(i+vec2(0.,1.)), rbH(i+1.), f.x), f.y); }
+    // Sharp crumpled polyethylene crease facets + vertical pleat folds near the rubber band cinch
+    float crinkle(vec3 r){
+      vec2 p = vec2(atan(r.x, r.z - .06), r.y*12.);
+      float f1 = abs(rbN(p*vec2(5.5, 2.8)) - .5)*2.;
+      float f2 = abs(rbN(p*vec2(12., 7.) + 4.3) - .5)*2.;
+      float pleat = sin(p.x*16. + r.y*14.)*exp(-pow((r.y - .255)/.045, 2.));
+      return (1. - f1)*.55 + (1. - f2)*.30 + pleat*.22;
+    }`,
+  color: /* glsl */`
+    diffuseColor.rgb = vec3(.90, .93, .97);`,
+  rough: 'roughnessFactor = mix(.05, .20, crinkle(vRest));',
+  normal: /* glsl */`
+    { float h = crinkle(vRest); normal = bumpN(-vViewPosition, normal, h*.0014); }`,
+  end: /* glsl */`
+    {
+      vec3 Vv = normalize(vViewPosition);
+      vec3 Nv = normalize(normal);
+      float ndv = abs(dot(Nv, Vv));
+      float fres = pow(1. - ndv, 2.7);
+      float cr = crinkle(vRest);
+      vec3 wv = inverseTransformDirection(Vv, viewMatrix);
+      vec3 wn = inverseTransformDirection(Nv, viewMatrix);
+      vec3 wr = reflect(-wv, wn);
+      // Crisp plastic sheet specular creases + scattered rain droplets on lower bag
+      float sp1 = pow(max(dot(wr, normalize(vec3(.28, .92, .22))), 0.), 95.)*3.2;
+      float sp2 = pow(max(dot(wr, normalize(vec3(.34, .12, .93))), 0.), 48.)*1.8;
+      float sp3 = pow(max(dot(wr, normalize(vec3(-.65, .55, -.52))), 0.), 36.)*1.1;
+      float dropGrid = rbH(floor(vRest.xz*260. + vRest.y*220.));
+      float wetDrops = smoothstep(.92, .99, dropGrid)*smoothstep(.26, .04, vRest.y);
+      // Translucent polyethylene: crystal clear facing center, silvery milky crinkled folds at grazing creases!
+      vec3 sheen = vec3(.94, .97, 1.0)*(fres*.85 + sp1 + sp2 + sp3 + wetDrops*.9);
+      outgoingLight = outgoingLight*.22 + vec3(.86, .90, .95)*(.08 + .32*fres + .16*cr*fres) + sheen;
+      diffuseColor.a = clamp(.12 + .68*fres + .14*cr*fres + clamp(sp1 + sp2, 0., 1.)*.55 + wetDrops*.25, .10, .92);
+    }`,
+};
+
+/** Build a crinkled plastic rain-cover mesh wrapping the baked sock/foot + Mary Jane shoe up to mid-calf. */
+export function buildRainBag(head, U, mtpZ, side = 1) {
+  const q = head.meshes.sockThin;
+  const cols = q.cols, rows = q.rows, P0 = q.pos, N0 = q.nrm, W0 = q.w;
+  const CINCH_Y = 0.258, TOP_Y = 0.315;
+
+  // Find row range from toes up to TOP_Y (sockThin rows run from top of thigh down to toes!)
+  const keepRows = [];
+  for (let r = 0; r < rows; r++) {
+    let meanY = 0;
+    for (let c = 0; c < cols; c++) meanY += P0[(r * cols + c) * 3 + 1];
+    meanY /= cols;
+    if (meanY <= TOP_Y) keepRows.push(r);
+  }
+  const R = keepRows.length;
+  const nV = R * cols;
+  const pos = new Float32Array(nV * 3);
+  const nrm = new Float32Array(nV * 3);
+  const aS = new Float32Array(nV);
+
+  // Measure cinch-row center & radius for the elastic rubber band
+  let bandCx = 0, bandCz = 0, bandR = 0, bandCnt = 0;
+
+  for (let ri = 0; ri < R; ri++) {
+    const r = keepRows[ri];
+    // Compute ring centroid
+    let cx = 0, cy = 0, cz = 0;
+    for (let c = 0; c < cols; c++) {
+      const k = (r * cols + c) * 3;
+      cx += P0[k]; cy += P0[k + 1]; cz += P0[k + 2];
+    }
+    cx /= cols; cy /= cols; cz /= cols;
+
+    for (let c = 0; c < cols; c++) {
+      const srcI = r * cols + c;
+      const k = srcI * 3;
+      const dstI = ri * cols + c;
+      const o = dstI * 3;
+      const x = P0[k], y = P0[k + 1], z = P0[k + 2];
+      const ang = Math.atan2(x - cx, z - cz);
+
+      // Loose puffy polyethylene bag profile: clears shoe sole & heel below, billows loosely over ankle,
+      // cinches tightly at CINCH_Y under the rubber band, then flares outward into a pleated ruffled cuff!
+      const isFoot = Math.max(0, 1 - y / 0.11);
+      const nearCinch = Math.exp(-(((y - CINCH_Y) / 0.022) ** 2));
+      const aboveCinch = Math.max(0, (y - CINCH_Y) / (TOP_Y - CINCH_Y));
+      const billow = 0.020 * (1 - nearCinch) * Math.sin(Math.min(1, y / CINCH_Y) * Math.PI);
+      const flare = 0.038 * aboveCinch * aboveCinch;
+      const shoePad = 0.017 * isFoot;
+      // Organic crinkled pleat waves around the circumference
+      const pleat = (0.0032 * Math.sin(ang * 9 + y * 28) + 0.0022 * Math.cos(ang * 15 - y * 42)) * (0.35 + 0.65 * (1 - nearCinch) + 1.2 * aboveCinch);
+      const out = shoePad + billow + flare + pleat + 0.0030;
+
+      // Push radially outward from ring centroid (keep sole bottom just above y = 0.001)
+      let dx = x - cx, dz = z - cz;
+      const dl = Math.hypot(dx, dz) || 1;
+      dx /= dl; dz /= dl;
+      const nx = N0[k], ny = N0[k + 1], nz = N0[k + 2];
+
+      pos[o] = x + dx * out;
+      pos[o + 1] = Math.max(0.0015, y + (isFoot > 0.3 && ny < -0.3 ? -0.003 : ny * out * 0.45));
+      pos[o + 2] = z + dz * out + (z > 0.14 ? 0.020 * isFoot : z < 0.04 ? -0.014 * isFoot : 0);
+      nrm[o] = nx; nrm[o + 1] = ny; nrm[o + 2] = nz;
+
+      // Match rigid-calf GPU skinning (aS = 2 + thigh weight above y = 0.17) and toe-break below!
+      aS[dstI] = y >= 0.17 ? 2 + W0[srcI * 4] : Math.max(bendWeight(pos[o + 2], mtpZ), W0[srcI * 4] + W0[srcI * 4 + 1]);
+
+      if (Math.abs(y - CINCH_Y) < 0.005) {
+        bandCx += pos[o]; bandCz += pos[o + 2];
+        bandR += Math.hypot(pos[o] - cx, pos[o + 2] - cz);
+        bandCnt++;
+      }
+    }
+  }
+
+  // Build triangle index & smooth vertex normals
+  const idx = [];
+  for (let ri = 0; ri < R - 1; ri++) {
+    for (let c = 0; c < cols; c++) {
+      const cn = (c + 1) % cols;
+      const a = ri * cols + c, b = ri * cols + cn;
+      const d = (ri + 1) * cols + c, e = (ri + 1) * cols + cn;
+      idx.push(a, b, e, a, e, d);
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(pos, 3));
+  g.setAttribute('normal', new BufferAttribute(nrm, 3));
+  g.setAttribute('aS', new BufferAttribute(aS, 1));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+
+  const mat = patch(
+    P({
+      color: rgb(0.92, 0.95, 0.98), roughness: 0.09, metalness: 0.02,
+      clearcoat: 1, clearcoatRoughness: 0.05, transparent: true, depthWrite: false, side: DoubleSide,
+    }),
+    U,
+    { key: 'rainbag-pvc', frag: RAINBAG_FRAG },
+  );
+  const bagMesh = new Mesh(g, mat);
+  bagMesh.frustumCulled = false;
+  bagMesh.castShadow = false;
+  bagMesh.receiveShadow = true;
+  bagMesh.renderOrder = 5;
+
+  // Colorful elastic rubber band cinching the bag at CINCH_Y!
+  const rBand = bandCnt ? (bandR / bandCnt) + 0.001 : 0.044;
+  const cxB = bandCnt ? bandCx / bandCnt : 0;
+  const czB = bandCnt ? bandCz / bandCnt : 0.02;
+  const bandGeo = new TorusGeometry(rBand, 0.0022, 10, 42);
+  bandGeo.rotateX(Math.PI / 2);
+  bandGeo.translate(cxB, CINCH_Y, czB);
+  const bCount = bandGeo.attributes.position.count;
+  const bS = new Float32Array(bCount).fill(2.0); // shin-driven GPU skinning!
+  bandGeo.setAttribute('aS', new BufferAttribute(bS, 1));
+  const bandColor = side > 0 ? rgb(0.86, 0.72, 0.24) : rgb(0.90, 0.42, 0.56);
+  const bandMat = patch(new MeshStandardMaterial({ color: bandColor, roughness: 0.55, metalness: 0.05 }), U, { key: 'rainbag-band' });
+  const bandMesh = new Mesh(bandGeo, bandMat);
+  bandMesh.frustumCulled = false;
+  bandMesh.castShadow = false;
+  bandMesh.renderOrder = 6;
+
+  return [bagMesh, bandMesh];
+}

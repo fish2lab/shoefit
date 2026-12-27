@@ -1,0 +1,538 @@
+import {
+  AdditiveBlending, BufferAttribute, BufferGeometry, Color, DynamicDrawUsage,
+  Plane, Points, Raycaster, ShaderMaterial, Vector2, Vector3,
+} from 'three';
+import { FLUIDS } from '../fx/soak.js';
+import { GEL_STYLES } from '../fx/gel.js';
+import { evalAnchor } from '../fx/strings.js';
+
+export const TOOLS = {
+  orbit:  { name: '浏览', hint: '拖拽旋转 · 双击对焦 · 点搭扣开关' },
+  fluid:  { name: '涂液', hint: '按住拖动在腿/脚/鞋上涂抹流体与拉丝' },
+  splat:  { name: '啫喱', hint: '点击或连射弹性果冻/蜂蜜溅射' },
+  tickle: { name: '挠痒/拉丝', hint: '轻划脚趾触发卷趾反射，或拖拽拉出粘丝；海绵场景可直接按压' },
+  tear:   { name: '撕丝袜', hint: '在薄丝袜上点击或划开自然破洞与抽丝' },
+  dryer:  { name: '热风', hint: '按住吹干瓷砖湿痕与腿上液膜，并吹动松开鞋带' },
+};
+
+const FLOOR_PLANE = new Plane(new Vector3(0, 1, 0), 0);
+const DRYER_N = 90;
+const _v = new Vector3(), _v2 = new Vector3(), _dir = new Vector3(), _hit = new Vector3(), _nrm = new Vector3();
+
+/** Animated warm hairdryer airflow particle stream rendered as soft glowing air streaks. */
+class DryerWind {
+  constructor() {
+    this.pos = new Float32Array(DRYER_N * 3);
+    this.life = new Float32Array(DRYER_N);
+    this.vel = Array.from({ length: DRYER_N }, () => new Vector3());
+    this.active = false;
+    this.origin = new Vector3();
+    this.target = new Vector3();
+
+    const g = this.geometry = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(this.pos, 3).setUsage(DynamicDrawUsage));
+    g.setAttribute('aLife', new BufferAttribute(this.life, 1).setUsage(DynamicDrawUsage));
+    this.material = new ShaderMaterial({
+      transparent: true, depthWrite: false, blending: AdditiveBlending,
+      vertexShader: /* glsl */`
+        attribute float aLife;
+        varying float vLife;
+        void main() {
+          vLife = aLife;
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          gl_PointSize = clamp(24.0 / max(-mv.z, 0.2) * (0.4 + 0.9 * sin(aLife * 3.14159)), 2.0, 26.0);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: /* glsl */`
+        varying float vLife;
+        void main() {
+          float d = length(gl_PointCoord - 0.5) * 2.0;
+          if (d > 1.0) discard;
+          float a = (1.0 - d * d) * sin(clamp(vLife, 0.0, 1.0) * 3.14159) * 0.48;
+          vec3 col = mix(vec3(1.0, 0.72, 0.42), vec3(1.0, 0.92, 0.80), vLife);
+          gl_FragColor = vec4(col, a);
+        }`,
+    });
+    this.points = new Points(g, this.material);
+    this.points.frustumCulled = false;
+    this.points.visible = false;
+    this.points.userData.noAO = true;
+  }
+
+  update(dt) {
+    let any = false;
+    _dir.subVectors(this.target, this.origin);
+    const dist = Math.max(0.08, _dir.length());
+    _dir.divideScalar(dist);
+    for (let i = 0; i < DRYER_N; i++) {
+      if (this.life[i] <= 0) {
+        if (!this.active) continue;
+        this.life[i] = Math.random() * 0.25 + 0.01;
+        const jitter = 0.025;
+        this.pos[i * 3] = this.origin.x + (Math.random() - 0.5) * jitter;
+        this.pos[i * 3 + 1] = this.origin.y + (Math.random() - 0.5) * jitter;
+        this.pos[i * 3 + 2] = this.origin.z + (Math.random() - 0.5) * jitter;
+        const spd = Math.max(1.2, dist * 3.2);
+        this.vel[i].copy(_dir).multiplyScalar(spd).addScaledVector(_v.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5), 0.32);
+      } else {
+        this.life[i] += dt * (2.2 + (i % 5) * 0.35);
+        if (this.life[i] >= 1) {
+          this.life[i] = 0;
+          continue;
+        }
+      }
+      any = true;
+      this.pos[i * 3] += this.vel[i].x * dt;
+      this.pos[i * 3 + 1] += this.vel[i].y * dt;
+      this.pos[i * 3 + 2] += this.vel[i].z * dt;
+    }
+    this.points.visible = any;
+    if (any) {
+      this.geometry.attributes.position.needsUpdate = true;
+      this.geometry.attributes.aLife.needsUpdate = true;
+    }
+  }
+
+  dispose() {
+    this.points.removeFromParent();
+    this.geometry.dispose();
+    this.material.dispose();
+  }
+}
+
+/**
+ * Unified interactive tactile lab controller attached to Stage.
+ * Manages all 6 tools (orbit, fluid, splat, tickle/string, tear, dryer), direct buckle clicks,
+ * memory-foam finger pokes, procedural footstep audio triggers, and automatic viscous stringing.
+ */
+export class TactileLab {
+  constructor({ stage, rig, S, set, getAct, gel, strings, audio }) {
+    this.stage = stage;
+    this.rig = rig;
+    this.S = S;
+    this.set = set;
+    this.getAct = getAct;
+    this.gel = gel;
+    this.strings = strings;
+    this.audio = audio;
+
+    this.ray = new Raycaster();
+    this.ndc = new Vector2();
+    this.dryer = new DryerWind();
+    stage.scene.add(this.dryer.points);
+
+    this.downId = null;
+    this.pullStrand = null;
+    this.pullPointer = null;
+    this.splatCool = 0;
+    this.tickleDecay = 0;
+    this.tickleReflex = [0, 0, 0, 0, 0];
+    this.tickleFan = 0;
+    this.tickleSaved = null;
+    this.prevLoads = [0, 0];
+
+    const el = this.el = stage.renderer.domElement;
+    this._onDown = (e) => this.onDown(e);
+    this._onMove = (e) => this.onMove(e);
+    this._onUp = (e) => this.onUp(e);
+    this._onDbl = (e) => this.onDblClick(e);
+    el.addEventListener('pointerdown', this._onDown, true);
+    el.addEventListener('pointermove', this._onMove, true);
+    addEventListener('pointerup', this._onUp);
+    addEventListener('pointercancel', this._onUp);
+    el.addEventListener('dblclick', this._onDbl);
+  }
+
+  _ndc(e) {
+    const r = this.el.getBoundingClientRect();
+    this.ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2);
+    this.ray.setFromCamera(this.ndc, this.stage.camera);
+  }
+
+  /** Ensure all active leg outer meshes have full CPU vertex positions for accurate calf-to-toe raycasting. */
+  ensureWhole() {
+    const act = this.getAct();
+    for (const l of act?.legs || []) l?.outer?.whole();
+  }
+
+  /** Raycast against active legs, shoes, buckles, and floor plane. */
+  pick(e) {
+    this._ndc(e);
+    const act = this.getAct();
+    const legs = act?.legs || [];
+    const meshes = [];
+    const meta = new Map();
+
+    for (const leg of legs) {
+      if (!leg?.root) continue;
+      leg.root.updateWorldMatrix(true, false);
+      if (leg.buckle) {
+        leg.buckle.updateWorldMatrix(true, false);
+        if (!leg.buckle.geometry.boundingSphere) leg.buckle.geometry.computeBoundingSphere();
+        meshes.push(leg.buckle);
+        meta.set(leg.buckle, { kind: 'buckle', leg });
+      }
+      const outerMesh = leg.root.children.find((o) => o.isMesh && o.geometry === leg.outer?.geometry);
+      if (outerMesh) {
+        if (!outerMesh.geometry.boundingSphere) outerMesh.geometry.computeBoundingSphere();
+        meshes.push(outerMesh);
+        meta.set(outerMesh, { kind: 'leg', leg, layer: leg.outer });
+      }
+      for (const k of ['upper', 'sole', 'heel', 'strap', 'trim', 'saddle']) {
+        const m = leg.parts?.[k];
+        if (m?.isMesh) {
+          if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+          meshes.push(m);
+          meta.set(m, { kind: 'part', leg, part: k, mesh: m });
+        }
+      }
+    }
+
+    const hits = meshes.length ? this.ray.intersectObjects(meshes, false) : [];
+    if (hits.length) {
+      const h = hits[0], info = meta.get(h.object);
+      const res = { ...info, point: h.point.clone(), normal: h.face ? h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize() : new Vector3(0, 1, 0), face: h.face, bary: h.barycoord };
+      if (info.kind === 'leg' && h.face && h.barycoord) {
+        const g = h.object.geometry, f = h.face, bc = h.barycoord;
+        res.anchor = { type: 'leg', leg: info.leg, layer: info.layer, idx: [f.a, f.b, f.c], bary: [bc.x, bc.y, bc.z] };
+        if (g.attributes.aKnit) {
+          const ka = g.attributes.aKnit.array;
+          const k0 = bc.x * ka[f.a * 3] + bc.y * ka[f.b * 3] + bc.z * ka[f.c * 3];
+          const k1 = bc.x * ka[f.a * 3 + 1] + bc.y * ka[f.b * 3 + 1] + bc.z * ka[f.c * 3 + 1];
+          const k2 = bc.x * ka[f.a * 3 + 2] + bc.y * ka[f.b * 3 + 2] + bc.z * ka[f.c * 3 + 2];
+          res.knit = { a: (Math.atan2(k1, k0) / (2 * Math.PI) + 1) % 1, v: k2 };
+        }
+        if (g.attributes.aTube) {
+          const ta = g.attributes.aTube.array;
+          const t0 = bc.x * ta[f.a * 3] + bc.y * ta[f.b * 3] + bc.z * ta[f.c * 3];
+          const t1 = bc.x * ta[f.a * 3 + 1] + bc.y * ta[f.b * 3 + 1] + bc.z * ta[f.c * 3 + 1];
+          const t2 = bc.x * ta[f.a * 3 + 2] + bc.y * ta[f.b * 3 + 2] + bc.z * ta[f.c * 3 + 2];
+          res.tube = { u: (Math.atan2(t1, t0) / (2 * Math.PI) + 1) % 1, v: t2 };
+        }
+      } else if (info.kind === 'part' && h.face && h.barycoord) {
+        const f = h.face, bc = h.barycoord;
+        res.anchor = { type: 'part', leg: info.leg, mesh: info.mesh, idx: [f.a, f.b, f.c], bary: [bc.x, bc.y, bc.z] };
+      }
+      return res;
+    }
+
+    // Fall back to floor y = 0 intersection
+    if (this.ray.ray.intersectPlane(FLOOR_PLANE, _hit)) {
+      return { kind: 'floor', point: _hit.clone(), normal: new Vector3(0, 1, 0), anchor: { type: 'world', pos: _hit.clone(), normal: new Vector3(0, 1, 0), scrolls: true } };
+    }
+    return null;
+  }
+
+  onDblClick(e) {
+    if (this.S.tool !== 'orbit') return;
+    const hit = this.pick(e);
+    if (hit && hit.kind !== 'floor') {
+      this.rig.focusOn(hit.point, 0.42);
+      this.stage.still.wake();
+    }
+  }
+
+  onDown(e) {
+    if (e.button !== 0 || this.downId !== null) return;
+    const tool = this.S.tool || 'orbit';
+
+    // In ink scene with orbit/fluid tool, let ink.js handle brush painting on the leg directly
+    if (this.S.scene === 'ink' && (tool === 'orbit' || tool === 'fluid')) return;
+
+    // Alt-click in orbit mode smoothly focuses camera; clicking buckle toggles strap!
+    if (tool === 'orbit') {
+      if (e.altKey) {
+        const hit = this.pick(e);
+        if (hit) { this.rig.focusOn(hit.point, 0.45); e.stopImmediatePropagation(); }
+        return;
+      }
+      // Shift-drag in foam scene pokes the memory foam / sand / ice!
+      const act = this.getAct();
+      if (e.shiftKey && act?.foam) {
+        const hit = this.pick(e);
+        if (hit) {
+          this.downId = e.pointerId;
+          this.el.setPointerCapture(e.pointerId);
+          act.foam.poke.set(hit.point.x, hit.point.z, 0.028, 12);
+          e.stopImmediatePropagation();
+          this.stage.still.wake();
+          return;
+        }
+      }
+      // Check direct click on shoe buckle to clasp/unclasp!
+      const hit = this.pick(e);
+      if (hit?.kind === 'buckle') {
+        this.set({ open: !this.S.open });
+        this.audio.buckle(!this.S.open);
+        e.stopImmediatePropagation();
+        return;
+      }
+      return;
+    }
+
+    // Active tactile tool: intercept OrbitControls!
+    this.ensureWhole();
+    const hit = this.pick(e);
+    if (!hit) return;
+    this.downId = e.pointerId;
+    this.el.setPointerCapture(e.pointerId);
+    e.stopImmediatePropagation();
+    this.stage.still.wake();
+
+    if (tool === 'splat') {
+      this._fireGel(hit);
+      this.splatCool = 0.14;
+    } else if (tool === 'fluid') {
+      this._dabFluid(hit);
+      this.splatCool = 0.07;
+    } else if (tool === 'tear') {
+      this._ripAt(hit);
+    } else if (tool === 'tickle') {
+      this._tickleAt(hit, true);
+    } else if (tool === 'dryer') {
+      this._blowAt(hit);
+      this.audio.setDryer(true);
+    }
+  }
+
+  onMove(e) {
+    if (this.downId !== e.pointerId) return;
+    const tool = this.S.tool || 'orbit';
+    const act = this.getAct();
+    e.stopImmediatePropagation();
+    this.stage.still.wake();
+
+    const hit = this.pick(e);
+    if (tool === 'orbit' && act?.foam && hit) {
+      act.foam.poke.set(hit.point.x, hit.point.z, 0.028, 12);
+      return;
+    }
+
+    if (tool === 'tickle') {
+      // Update live pulled viscous string toward 3D cursor ray at strand depth
+      if (this.pullPointer && this.pullStrand && !this.pullStrand.snapped) {
+        this._ndc(e);
+        const dist = this.stage.camera.position.distanceTo(this.pullPointer.pos);
+        this.pullPointer.pos.copy(this.stage.camera.position).addScaledVector(this.ray.ray.direction, dist);
+      }
+      if (hit) this._tickleAt(hit, false);
+    } else if (tool === 'splat' && hit && this.splatCool <= 0) {
+      this._fireGel(hit);
+      this.splatCool = 0.16;
+    } else if (tool === 'fluid' && hit && this.splatCool <= 0) {
+      this._dabFluid(hit);
+      this.splatCool = 0.065;
+    } else if (tool === 'tear' && hit) {
+      this._ripAt(hit);
+    } else if (tool === 'dryer' && hit) {
+      this._blowAt(hit);
+    }
+  }
+
+  onUp(e) {
+    if (this.downId !== e.pointerId) return;
+    this.downId = null;
+    this.pullStrand = null;
+    this.pullPointer = null;
+    this.dryer.active = false;
+    this.audio.setDryer(false);
+    const act = this.getAct();
+    if (act?.damp) act.damp.blow.w = 0;
+    if (act?.soak) act.soak.setBlow(0, 0, 0.05, 0);
+    if (act?.foam) act.foam.poke.w = 0;
+    if (act?.mistUniforms) act.mistUniforms.uBlow.value.w = 0;
+  }
+
+  _fireGel(hit) {
+    const camPos = this.stage.camera.position;
+    const origin = camPos.clone().addScaledVector(this.stage.camera.getWorldDirection(_v), 0.14);
+    origin.y -= 0.04;
+    const style = this.S.gel || 'jelly';
+    const act = this.getAct();
+    this.gel.launch(origin, hit.point, style, {
+      speed: 2.7,
+      satellites: 7,
+      onHit: () => this.audio.splat(1),
+    });
+    // Also attach a gentle extra strand if launching close onto leg
+    if (act?.soak && this.S.scene === 'ink') act.soak.setMedium(style in FLUIDS ? style : 'jelly');
+  }
+
+  _dabFluid(hit) {
+    const medId = this.S.medium || 'honey';
+    const med = FLUIDS[medId] || FLUIDS.honey;
+    const act = this.getAct();
+    if (act?.soak && hit.kind === 'leg' && hit.tube && act.soak.leg === hit.leg) {
+      act.soak.setMedium(medId);
+      act.soak.splat(hit.tube.u, hit.tube.v, med.radius * 1.4, 0.045);
+    }
+    if (hit.anchor) {
+      const styleId = medId in GEL_STYLES ? medId : (medId === 'water' || medId === 'oil' ? 'clear' : 'jelly');
+      const bl = this.gel.attach(hit.anchor, styleId, {
+        radius: 0.008 + Math.random() * 0.005,
+        impact: 0.65,
+        satellites: med.stringy > 0.5 ? 2 : 0,
+        soak: act?.soak,
+        strings: this.strings,
+        hitUv: hit.tube,
+      });
+      if (bl && med.stringy > 0.3 && this.gel.blobs.length >= 2) {
+        // Connect to previous recent fluid dab if close enough (creates rich honey/jelly coat webbing!)
+        const prev = this.gel.blobs[this.gel.blobs.length - 2];
+        if (prev?.anchor && prev.attached && prev.pos.distanceTo(hit.point) < 0.085) {
+          this.strings.spawn(prev.anchor, hit.anchor, {
+            color: med.gelColor, opacity: Math.max(0.7, med.gelOpacity),
+            radius: 0.0014, maxLen: 0.12, sag: 0.012,
+          });
+        }
+      }
+    }
+  }
+
+  _ripAt(hit) {
+    if (hit.kind !== 'leg' || !hit.knit) return;
+    const leg = hit.leg;
+    if (!leg.tears) {
+      // Automatically switch to thin stocking if user tries ripping while bare/thick? No, inform cleanly via gentle visual cue or ignore
+      return;
+    }
+    leg.tears.rip(hit.knit.a, hit.knit.v, 0.009, 0.016);
+    this.audio.rip();
+  }
+
+  _tickleAt(hit, isDown) {
+    const act = this.getAct();
+    // In foam scene, pressing/dragging directly sculpts the viscoelastic cushion!
+    if (act?.foam && hit.kind === 'floor') {
+      act.foam.poke.set(hit.point.x, hit.point.z, 0.026, 12.5);
+      return;
+    }
+    if (hit.kind === 'leg' || hit.kind === 'part') {
+      // Trigger organic undulating toe curl & fan reflex!
+      if (!this.tickleSaved && this.S.toes !== 'hand') this.tickleSaved = this.S.toes;
+      const t = performance.now() * 0.009;
+      for (let d = 0; d < 5; d++) {
+        this.tickleReflex[d] = Math.max(-0.8, Math.min(0.95, 0.72 * Math.sin(t + d * 0.75) + 0.25));
+      }
+      this.tickleFan = 0.45 + 0.35 * Math.sin(t * 0.7);
+      this.tickleDecay = 1.6;
+      if (this.S.toes !== 'hand') this.S.toes = 'hand';
+      for (let d = 0; d < 5; d++) this.S.toe[d] = this.tickleReflex[d];
+      this.S.fan = this.tickleFan;
+      if (isDown) this.audio.tickle();
+
+      // Gentle swing impulse if seated leg
+      if (hit.leg?.motion && 'v' in hit.leg.motion) {
+        hit.leg.motion.v += (Math.random() - 0.5) * 0.18;
+      }
+
+      // On pointer down, start pulling a gleaming 3D viscous filament from the surface!
+      if (isDown && hit.anchor) {
+        const med = FLUIDS[this.S.medium] || FLUIDS.honey;
+        const st = GEL_STYLES[this.S.gel] || GEL_STYLES.honey;
+        const col = med.stringy > 0.25 ? med.gelColor : st.color;
+        this.pullPointer = { type: 'pointer', pos: hit.point.clone().addScaledVector(hit.normal, 0.015) };
+        this.pullStrand = this.strings.spawn(hit.anchor, this.pullPointer, {
+          color: col, opacity: 0.88, radius: 0.0022, maxLen: 0.24, sag: 0.022, life: 15,
+        });
+      }
+    }
+  }
+
+  _blowAt(hit) {
+    const act = this.getAct();
+    const camPos = this.stage.camera.position;
+    this.dryer.active = true;
+    this.dryer.origin.copy(camPos).addScaledVector(this.stage.camera.getWorldDirection(_v), 0.22);
+    this.dryer.origin.y -= 0.05;
+    this.dryer.target.copy(hit.point);
+
+    // 1. Dry tile footprints 24x faster inside warm cone!
+    if (act?.damp) {
+      act.damp.blow.set(hit.point.x, hit.point.z, 0.10, 1.0);
+    }
+    // 2. Dry Soak fluid on leg/sock!
+    if (act?.soak) {
+      if (hit.tube) act.soak.setBlow(hit.tube.u, hit.tube.v, 0.055, 1.0);
+      else act.soak.setBlow(0, 0, 0.055, 0);
+    }
+    // 3. Melt ice faster with warm hairdryer!
+    if (act?.foam && act.foam.modeId === 'ice') {
+      act.foam.poke.set(hit.point.x, hit.point.z, 0.045, 5.5);
+    }
+    // 4. Defrost windshield condensation mist!
+    if (act?.mistUniforms && act.glassMesh) {
+      const gh = this.ray.intersectObject(act.glassMesh, false)[0];
+      if (gh?.uv) act.mistUniforms.uBlow.value.set(1 - gh.uv.x, gh.uv.y, 0.14, 1.0);
+    }
+    // 5. Aerodynamic push on swinging seated leg!
+    for (const l of act?.legs || []) {
+      if (l?.motion && 'v' in l.motion) l.motion.v += 0.025;
+    }
+  }
+
+  clearFx() {
+    this.gel.clear();
+    this.strings.clear();
+    const act = this.getAct();
+    for (const l of act?.legs || []) l?.tears?.clear();
+    if (act?.foam) act.foam.clear();
+    this.stage.still.wake();
+  }
+
+  update(dt) {
+    this.splatCool = Math.max(0, this.splatCool - dt);
+    const act = this.getAct();
+    const legs = act?.legs || [];
+    const belt = act?.belt || 0;
+
+    // Decay temporary tickle toe reflex smoothly back to rest
+    if (this.tickleDecay > 0) {
+      this.tickleDecay -= dt;
+      const k = Math.max(0, this.tickleDecay / 1.6);
+      for (let d = 0; d < 5; d++) this.S.toe[d] *= Math.exp(-dt * 2.2);
+      this.S.fan *= Math.exp(-dt * 2.4);
+      if (this.tickleDecay <= 0 && this.tickleSaved) {
+        this.S.toes = this.tickleSaved;
+        this.tickleSaved = null;
+      }
+      this.stage.still.wake();
+    }
+
+    // Update 3D gel splatter & 3D viscous filaments
+    const med = FLUIDS[this.S.medium] || FLUIDS.honey;
+    this.gel.update(dt, { legs, soak: act?.soak || null, strings: this.strings, belt });
+    this.strings.autoSpawn(legs, this.gel, med, dt, belt);
+    this.strings.update(dt, belt);
+    this.dryer.update(dt);
+
+    // Trigger procedural footstep foley on heel-strike load transitions
+    if (this.audio.enabled && this.S.playing && legs.length) {
+      const surface = this.S.scene === 'tile' ? 'tile'
+        : this.S.scene === 'wet' ? 'wet'
+        : this.S.scene === 'foam' ? (this.S.substrate || 'foam')
+        : 'studio';
+      legs.forEach((l, i) => {
+        if (!l || l.motion) return;
+        const w = l.weight(l.lastP ?? 0);
+        if (w > 0.35 && (this.prevLoads[i] || 0) <= 0.35) {
+          this.audio.step(surface, l.shoe !== 'none');
+        }
+        this.prevLoads[i] = w;
+      });
+    }
+  }
+
+  get busy() {
+    return this.gel.active || this.strings.active || this.dryer.active || this.tickleDecay > 0;
+  }
+
+  dispose() {
+    this.el.removeEventListener('pointerdown', this._onDown, true);
+    this.el.removeEventListener('pointermove', this._onMove, true);
+    removeEventListener('pointerup', this._onUp);
+    removeEventListener('pointercancel', this._onUp);
+    this.el.removeEventListener('dblclick', this._onDbl);
+    this.dryer.dispose();
+  }
+}

@@ -1,4 +1,4 @@
-import { Color, FloatType, HalfFloatType, LinearFilter, RGBAFormat, RepeatWrapping, ShaderMaterial, Vector2, Vector3, WebGLRenderTarget } from 'three';
+import { Color, FloatType, HalfFloatType, LinearFilter, RGBAFormat, RepeatWrapping, ShaderMaterial, Vector2, Vector3, Vector4, WebGLRenderTarget } from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { Underside, underGLSL } from './underside.js';
 import { AIR, SKIN, TILE, WOOLLY, airGLSL, contactT, csat } from './physics.js';
@@ -26,11 +26,14 @@ export class Damp {
     this.renderer = renderer; const make = (w, h, type = FloatType) => { const t = new WebGLRenderTarget(w, h, { type, format: RGBAFormat, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false }); t.texture.wrapS = RepeatWrapping; return t; };
     this.under = new Underside(renderer, { length: LENGTH, width: WIDTH, center, size: N }); this.state = [make(...N), make(...N)]; this.heat = [make(N[0] / 2, N[1] / 2), make(N[0] / 2, N[1] / 2)]; this.edge = [make(...N, HalfFloatType), make(...N, HalfFloatType)]; this.wets = [{ value: 0 }, { value: 0 }];
     this.uniforms = { uTravel: { value: 0 }, tDamp: { value: this.state[0].texture }, uBelt: { value: 0 }, uSize: { value: new Vector3(LENGTH, WIDTH, center) } };
-    const own = this.own = { ...this.uniforms, tDamp: { value: null }, tHeat: { value: null }, tEdge: { value: null }, tSole: { value: this.under.target.texture }, uDt: { value: 0 }, uKind: { value: new Vector2(1, 0) } }, pass = (body, more = {}) => new FullScreenQuad(new ShaderMaterial({ depthTest: false, depthWrite: false, vertexShader: VERT, uniforms: { ...own, ...more }, fragmentShader: /* glsl */`varying vec2 vUv; ${underGLSL} uniform sampler2D tDamp, tHeat, tEdge; uniform float uDt; uniform vec2 uKind; ${airGLSL} ${edgeGLSL}
+    const own = this.own = { ...this.uniforms, tDamp: { value: null }, tHeat: { value: null }, tEdge: { value: null }, tSole: { value: this.under.target.texture }, uDt: { value: 0 }, uKind: { value: new Vector2(1, 0) }, uBlow: { value: new Vector4(0, 0, 0.09, 0) } }, pass = (body, more = {}) => new FullScreenQuad(new ShaderMaterial({ depthTest: false, depthWrite: false, vertexShader: VERT, uniforms: { ...own, ...more }, fragmentShader: /* glsl */`varying vec2 vUv; ${underGLSL} uniform sampler2D tDamp, tHeat, tEdge; uniform float uDt; uniform vec2 uKind; uniform vec4 uBlow; ${airGLSL} ${edgeGLSL}
+      // localized warm airflow boost from the interactive hairdryer (world x, z, radius m, strength 0..1)
+      float blowAt(vec2 q){ if (uBlow.w <= 1e-4) return 0.; vec2 wp = vec2((q.y - .5)*uSize.y + uSize.z, along(q)); vec2 d = wp - uBlow.xy; return uBlow.w*exp(-dot(d, d)/max(uBlow.z*uBlow.z, 1e-5)); }
       // um/s that dries here; dT: degrees above the room, up: how freely the air reaches it
-      float drying(vec2 q, float dT, float gap){ return evaporation(dT)*edgeGain(texture2D(tEdge, q).r)*smoothstep(3., 14., gap); }
+      float drying(vec2 q, float dT, float gap){ float bw = blowAt(q); return evaporation(dT + 14.*bw)*edgeGain(texture2D(tEdge, q).r)*smoothstep(3., 14., gap)*(1. + 24.*bw); }
       float touching(float gap){ return 1. - smoothstep(.30, 1., gap); }
       ${body}` }));
+    this.blow = own.uBlow.value;
     // uKind: activity of the vapour at the sole, resistance of what it wears as metres of tile
     this.warm = pass(/* glsl */`void main(){ vec4 T = texture2D(tHeat, vUv), f = soleAt(vUv); vec2 s = texture2D(tDamp, vUv).rg; float on = touching(f.r), a = ${n1(TILE.a)}*uDt;
         vec4 cap = vec4(${CAP.map(n1).join(', ')}), lk = vec4(${LINK.map(n1).join(', ')}), dn = a/(cap*lk); vec3 up = a/(cap.yzw*lk.xyz); float src = on*a/((${n1(z0)} + uKind.y)*cap.x);

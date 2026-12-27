@@ -2,20 +2,51 @@ import * as THREE from 'three';
 import { loadAssets } from './core/assets.js';
 import { Stage } from './core/stage.js';
 import { Rig } from './core/rig.js';
-import { loadTextures } from './materials/index.js';
+import { loadTextures, STOCKING_TINTS } from './materials/index.js';
 import { SCENES } from './scenes/index.js';
 import { SOCKS } from './sock/index.js';
 import { SHOES } from './shoe/index.js';
+import { GelSystem } from './fx/gel.js';
+import { Strings } from './fx/strings.js';
+import { Steam } from './fx/steam.js';
+import { LightingRig } from './env/lighting.js';
+import { FoleyAudio } from './interact/audio.js';
+import { TactileLab } from './interact/tools.js';
 import { makePanel } from './ui/panel.js';
 
 const q = new URLSearchParams(location.search), get = (k, d) => q.get(k) || d;
 /** everything the controls and the capture scripts can set */
-const S = { scene: get('scene', 'walk'), foot: get('foot', 'thin'), shoe: get('shoe', 'maryjane'), pair: get('pair', 'one'), cam: get('cam', ''), phase: +get('phase', 0.96), move: get('move', 'stand'), wade: get('wade', 'walk'), speed: 1, observe: false, playing: !q.has('phase'), fit: get('fit', 'force'), mu: 0.30, slip: 1, slack: 0, open: false, blur: true, heat: 'gap', focus: 0, toes: get('toes', 'rest'), toe: [0, 0, 0, 0, 0], fan: 0, runs: 0 };
+const S = {
+  scene: get('scene', 'walk'), foot: get('foot', 'thin'), shoe: get('shoe', 'maryjane'), pair: get('pair', 'one'),
+  cam: get('cam', ''), phase: +get('phase', 0.96), move: get('move', 'stand'), wade: get('wade', 'walk'),
+  speed: 1, observe: false, playing: !q.has('phase'), fit: get('fit', 'force'), mu: 0.30, slip: 1, slack: 0,
+  open: false, blur: true, heat: 'gap', focus: 0, toes: get('toes', 'rest'), toe: [0, 0, 0, 0, 0], fan: 0, runs: 0,
+  // tactile lab state
+  tool: get('tool', 'orbit'), medium: get('medium', 'ink'), gel: get('gel', 'jelly'),
+  substrate: get('substrate', 'foam'), light: get('light', 'studio'),
+  tint: get('tint', 'white'), denier: +(get('denier', '0.50')), fog: +(get('fog', '0.42')), sound: false, steam: q.has('steam'),
+};
 if (q.has('shot')) document.body.classList.add('shot');
 
 const stage = new Stage(document.querySelector('#view'), q.has('shot')), rig = new Rig(stage.camera, stage.renderer.domElement), stat = { cpu: 0, sim: 0 };
+const gel = new GelSystem(), strings = new Strings(), steam = new Steam(), lighting = new LightingRig(stage), audio = new FoleyAudio();
+steam.enabled = S.steam;
+stage.scene.add(gel.mesh, strings.mesh, steam.mesh);
+
 const [head] = await Promise.all([loadAssets(), stage.load(), loadTextures()]);
 let def, act;                                        // scene definition and its running instance
+const tools = new TactileLab({ stage, rig, S, set: (o) => set(o), getAct: () => act, gel, strings, audio });
+
+function applyLegLook() {
+  const t = STOCKING_TINTS[S.tint] || STOCKING_TINTS.white;
+  for (const l of act?.legs || []) {
+    if (!l?.U) continue;
+    l.U.uStockCol.value.setRGB(...t.color);
+    l.U.uStockNap.value.setRGB(...t.nap);
+    l.U.uStockDenier.value = S.denier;
+    l.U.uShoeFog.value = S.fog;
+  }
+}
 
 let dirty = true;
 function enter(id, o) {
@@ -25,25 +56,51 @@ function enter(id, o) {
   const state = { ...S, speed: 1, observe: false, ...next.state, ...o, scene: id };
   if (!Object.hasOwn(SOCKS, state.foot) || !Object.hasOwn(SHOES, state.shoe)) throw Error('unknown shoe or sock');
   if (next.shod && state.shoe === 'none') throw Error(id + ' requires shoes');
+  gel.clear(); strings.clear(); steam.clear();
   act?.dispose(); def = next; Object.assign(S, state); dirty = true;
-  act = def.create({ stage, head, S, set }); act.build(); rig.controls.maxPolarAngle = def.under ? 2.3 : Math.PI / 2 - 0.01; rig.use(def.cams, (n, o) => act.aim(n, o)); setCam(def.cams[cam] ? cam : def.cam); panel.sync();
+  act = def.create({ stage, head, S, set, gel, strings, steam, audio }); act.build();
+  applyLegLook();
+  lighting.apply(S.light);
+  if (id === 'windshield') {
+    stage.scene.background.setRGB(0.004, 0.005, 0.011);
+    stage.scene.environmentIntensity = 0.25;
+  }
+  rig.controls.maxPolarAngle = def.under ? 2.3 : Math.PI / 2 - 0.01;
+  rig.use(def.cams, (n, out) => act.aim(n, out));
+  setCam(def.cams[cam] ? cam : def.cam, true);
+  panel.sync();
 }
-function setCam(n) { S.cam = n; rig.set(n); act.framed?.(n); panel.sync(); }
+function setCam(n, instant = false) { S.cam = n; rig.set(n, instant || !!S.manual); act.framed?.(n); panel.sync(); }
 /** change state the way the panel does: rebuilds only what the change needs */
 function set(o) {
   const was = { ...S }, id = o.scene ?? S.scene;
   if (id !== S.scene || ['move', 'wade'].some((k) => k in o && o[k] !== S[k])) return enter(id, o);
   if (!Object.hasOwn(SOCKS, o.foot ?? S.foot) || !Object.hasOwn(SHOES, o.shoe ?? S.shoe)) throw Error('unknown shoe or sock');
+  if ('tint' in o && !('denier' in o) && STOCKING_TINTS[o.tint]) o = { ...o, denier: STOCKING_TINTS[o.tint].denier };
   Object.assign(S, o); stage.still.wake();
-  dirty ||= Object.keys(o).some((k) => !['playing', 'observe', 'blur', 'cam', 'focus'].includes(k) && was[k] !== S[k]);
-  if (['foot', 'shoe', 'pair'].some((k) => S[k] !== was[k])) act.build(); else if (S.open !== was.open) act.clasp?.();
+  dirty ||= Object.keys(o).some((k) => !['playing', 'observe', 'blur', 'cam', 'focus', 'tool', 'gel', 'sound'].includes(k) && was[k] !== S[k]);
+  if (['foot', 'shoe', 'pair'].some((k) => S[k] !== was[k])) { gel.clear(); strings.clear(); act.build(); }
+  else if (S.open !== was.open) { act.clasp?.(); audio.buckle(!S.open); }
+  if (S.medium !== was.medium) act.setMedium?.(S.medium);
+  if (S.substrate !== was.substrate) act.setSubstrate?.(S.substrate);
+  if (S.light !== was.light) lighting.apply(S.light);
+  if (S.sound !== was.sound) audio.setEnabled(S.sound);
+  if (S.steam !== was.steam) { steam.enabled = S.steam; if (!S.steam) steam.clear(); }
+  if (S.tool !== was.tool && S.tool !== 'orbit') tools.ensureWhole();
   if (S.phase !== was.phase) act.seek?.();
-  if (S.cam !== was.cam || S.focus !== was.focus) setCam(S.cam); act.changed?.(); panel.sync();
+  applyLegLook();
+  if (S.cam !== was.cam || S.focus !== was.focus) setCam(S.cam, false);
+  act.changed?.(); panel.sync();
 }
-const panel = makePanel({ S, set, scene: () => def, act: () => act, stat, stage });
+const panel = makePanel({ S, set, scene: () => def, act: () => act, stat, stage, tools });
 enter(S.scene, Object.fromEntries(Object.entries(S).filter(([k]) => q.has(k)))); addEventListener('resize', () => stage.resize());
 
-function sim(dt) { dirty = false; const t0 = performance.now(); act.update(dt); stat.sim += (performance.now() - t0 - stat.sim) * 0.1; rig.follow(); }
+function sim(dt) {
+  dirty = false; const t0 = performance.now(); act.update(dt); tools.update(dt);
+  const autoSteam = (S.scene === 'foam' && S.substrate === 'ice');
+  steam.update(dt, act?.legs || [], { auto: autoSteam, intensity: autoSteam ? 0.85 : 1.0 });
+  stat.sim += (performance.now() - t0 - stat.sim) * 0.1; rig.follow();
+}
 const soft = () => S.blur && !def.flat;
 function draw() { rig.controls.update(); act.draw?.(); stage.draw(rig.controls.target, soft()); }
 
@@ -51,8 +108,10 @@ let last = performance.now(), hud = 0;
 function frame(t) {
   requestAnimationFrame(frame); if (S.manual) return; const dt = Math.min(0.05, Math.max(0.001, (t - last) / 1000)); last = t;
   if (S.playing) act.advance(dt);
+  const gliding = rig.stepAnim(dt);
   const c0 = performance.now();
-  const busy = S.playing || S.observe || dirty; if (S.playing || S.observe) sim(dt); else if (dirty) sim(1 / 60);
+  const busy = S.playing || S.observe || dirty || tools.busy || steam.enabled || steam.active || gliding;
+  if (S.playing || S.observe || tools.busy || steam.enabled || steam.active) sim(dt); else if (dirty) sim(1 / 60);
   if (busy) stage.still.wake(); else rig.controls.update();
   if (busy || !stage.still.next(rig.controls.target, soft())) { stage.adapt(t); draw(); } else stage.last = t;
   stat.cpu += (performance.now() - c0 - stat.cpu) * 0.05;
@@ -61,11 +120,11 @@ function frame(t) {
 requestAnimationFrame(frame);
 
 /** scripted capture: deterministic stepping, used by tools/ */
-window.shoefit = { THREE, S, stat, stage, rig, SCENES, set, draw, get act() { return act; }, get legs() { return act.legs; }, renderer: stage.renderer,
+window.shoefit = { THREE, S, stat, stage, rig, SCENES, set, draw, gel, strings, steam, tools, lighting, audio, get act() { return act; }, get legs() { return act.legs; }, renderer: stage.renderer,
   /** jump to a state and settle it: {scene, foot, shoe, pair, open, cam, phase, warm: frames, view} */
   goto({ warm = 50, view, phase = S.phase, ...o }) {
     S.manual = true; S.playing = S.observe = false; set(o); act.seek?.(); for (let i = warm; i >= 0; i--) { S.phase = phase - i / 84; sim(1 / 60); }
-    setCam(S.cam); if (view) rig.view(view); draw(); return this.read();
+    setCam(S.cam, true); if (view) rig.view(view); draw(); return this.read();
   },
   /** the picture a page at rest arrives at */
   settle() { stage.still.settle(rig.controls.target, soft()); },

@@ -36,6 +36,7 @@
 - mengyizhang10/foot-study：MIT。脚趾逐节转动、弯折处出现褶皱是看过它之后决定做的；铰链、权重、褶皱公式和姿态都是本项目自写（src/foot/toes.js、tools/toes.py）。
 - ccincotti3/webgpu_cloth_simulator：MIT。
 - gdevsnack-ai-labs/stocking-tear：MIT / CC0。src/sock/tension.js 的勾丝是自写的一维扩展模型。
+- FizzEat/stocking-tears-web：MIT。交互式杏仁形解析 SDF 撕裂破洞 + 卷边 + 垂向抽丝（src/interact/tear.js、src/materials/knit.js）和程序化 WebAudio 拟音（src/interact/audio.js）借鉴其思路，全部代码自写。
 - oxfanrex 的尼龙袜视频：MIT，可自由参考复用。
 
 scottstts/NeDO-Web-Sim 和 serdarozturk/three-drape 是 Apache-2.0，读过但没有引入。

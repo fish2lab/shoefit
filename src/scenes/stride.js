@@ -8,6 +8,7 @@ export const STRIDE_CAMS = {
   heel: { name: '剖视', from: [0.33, 0.012, -0.010], at: [0, 0.060, 0.030], cut: true },
   buckle: { name: '搭扣', from: [0.330, 0.100, 0.120], at: [0.022, 0.080, 0.078] },
   top: { name: '鞋口', from: [0.36, 0.185, 0.215], at: [0.010, 0.070, 0.105] },
+  pov: { name: '低头', from: [0.04, 0.88, -0.22], at: [0.01, 0.04, 0.12], path: true },
 };
 const wrap = (p) => ((p % 1) + 1) % 1;
 

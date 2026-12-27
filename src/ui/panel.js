@@ -2,18 +2,36 @@ import { SCENES } from '../scenes/index.js';
 import { SOCKS } from '../sock/index.js';
 import { SHOES } from '../shoe/index.js';
 import { POSES } from '../foot/toes.js';
+import { FLUIDS } from '../fx/soak.js';
+import { GEL_STYLES } from '../fx/gel.js';
+import { FOAM_MODES } from '../fx/foam.js';
+import { LIGHTINGS } from '../env/lighting.js';
+import { STOCKING_TINTS } from '../materials/index.js';
+import { TOOLS } from '../interact/tools.js';
 
 const $ = (s) => document.querySelector(s);
 const COMBOS = Object.keys(SHOES).filter((k) => k !== 'none').flatMap((shoe) => ['thin', 'thick', 'bare'].map((foot) => ({ shoe, foot })));
-const buttons = (g, list) => g.replaceChildren(...list.map(([v, name]) => Object.assign(document.createElement('button'), { textContent: name, value: v })));
+const buttons = (g, list) => g && g.replaceChildren(...list.map(([v, name]) => Object.assign(document.createElement('button'), { textContent: name, value: v })));
 
-/** Controls. Rows are filled from the scene, sock and shoe registries, so adding an entry there is enough to show it here. */
-export function makePanel({ S, set, scene, act, stat, stage }) {
-  buttons($('#scenes'), SCENES.map((s) => [s.id, s.name])); buttons($('[data-group=toes]'), [...Object.entries(POSES).map(([k, v]) => [k, v.name]), ['wave', '依次'], ['hand', '逐趾']]); let shown = null;
+/** Controls. Rows are filled from the scene, sock, shoe and tactile registries. */
+export function makePanel({ S, set, scene, act, stat, stage, tools }) {
+  buttons($('#scenes'), SCENES.map((s) => [s.id, s.name]));
+  const toeOpts = Object.entries(POSES).map(([k, v]) => [k, v.name]);
+  if (!('wave' in POSES)) toeOpts.push(['wave', '依次']);
+  toeOpts.push(['hand', '逐趾']);
+  buttons($('[data-group=toes]'), toeOpts);
+  buttons($('[data-group=tool]'), Object.entries(TOOLS).map(([k, v]) => [k, v.name]));
+  buttons($('[data-group=medium]'), Object.entries(FLUIDS).map(([k, v]) => [k, v.name]));
+  buttons($('[data-group=gel]'), Object.entries(GEL_STYLES).map(([k, v]) => [k, v.name]));
+  buttons($('[data-group=substrate]'), Object.entries(FOAM_MODES).map(([k, v]) => [k, v.name]));
+  buttons($('[data-group=light]'), Object.entries(LIGHTINGS).map(([k, v]) => [k, v.name]));
+  buttons($('[data-group=tint]'), Object.entries(STOCKING_TINTS).map(([k, v]) => [k, v.name]));
+
+  let shown = null;
   const slider = (name, min, put) => { const l = document.createElement('label'), i = Object.assign(document.createElement('input'), { type: 'range', min, max: 1, step: 0.01, value: 0 }); i.setAttribute('value', 0); i.oninput = () => { put(+i.value); if (S.toes !== 'hand') set({ toes: 'hand' }); }; l.append(name, i); return l; };
   $('#hand').append(...['拇趾', '二趾', '三趾', '四趾', '小趾'].map((n, d) => slider(n, -1, (v) => { S.toe[d] = v; })), slider('张开', 0, (v) => { S.fan = v; }));
   for (const g of document.querySelectorAll('[data-group]')) g.onclick = (e) => { const v = e.target.value; if (v) set({ [g.dataset.group]: v }); };
-  for (const k of ['speed', 'slip', 'slack', 'mu']) $('#' + k).oninput = (e) => { set({ [k]: +e.target.value }); };
+  for (const k of ['speed', 'slip', 'slack', 'mu', 'denier', 'fog']) { const el = $('#' + k); if (el) el.oninput = (e) => { set({ [k]: +e.target.value }); }; }
   $('#phase').oninput = (e) => { set({ phase: +e.target.value, playing: false, observe: false }); };
   $('#play').onclick = () => { S.playing = !S.playing; S.observe = false; sync(); };
   $('#observe').onclick = () => { S.playing = false; S.observe = !S.observe; sync(); };
@@ -21,10 +39,19 @@ export function makePanel({ S, set, scene, act, stat, stage }) {
   $('#unbuckle').onclick = () => set({ open: !S.open });
   $('#snag').onclick = () => set({ runs: (S.runs + 1) % 4 });
   $('#again').onclick = () => act().again?.();
+  $('#clearfx').onclick = () => { tools?.clearFx(); act().again?.(); };
+  $('#steam').onclick = () => set({ steam: !S.steam });
+  $('#sound').onclick = () => set({ sound: !S.sound });
   const cycle = (d) => set(COMBOS[(COMBOS.findIndex((c) => c.shoe === S.shoe && c.foot === S.foot) + d + COMBOS.length) % COMBOS.length]);
   $('#prev').onclick = () => cycle(-1); $('#next').onclick = () => cycle(1);
   $('#toggle').onclick = () => { const hidden = document.body.classList.toggle('immersive'); $('#toggle').textContent = hidden ? '控制台' : '隐藏'; $('#toggle').setAttribute('aria-expanded', String(!hidden)); };
-  addEventListener('keydown', (e) => { if (e.target.tagName === 'INPUT') return; if (e.key === 'ArrowLeft' && !$('#prev').hidden) cycle(-1); else if (e.key === 'ArrowRight' && !$('#next').hidden) cycle(1); else if (e.key === ' ') { e.preventDefault(); $('#play').click(); } });
+  addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT') return;
+    if (e.key === 'ArrowLeft' && !$('#prev').hidden) cycle(-1);
+    else if (e.key === 'ArrowRight' && !$('#next').hidden) cycle(1);
+    else if (e.key === ' ') { e.preventDefault(); $('#play').click(); }
+    else if (e.key >= '1' && e.key <= '6') { const id = Object.keys(TOOLS)[+e.key - 1]; if (id) set({ tool: id }); }
+  });
 
   function sync() {
     const d = scene(), has = (k) => d.panel.includes(k);
@@ -33,9 +60,25 @@ export function makePanel({ S, set, scene, act, stat, stage }) {
       for (const e of document.querySelectorAll('[data-in]')) e.hidden = !e.dataset.in.split(' ').some(has); for (const e of document.querySelectorAll('[data-out]')) e.hidden = e.dataset.out.split(' ').some(has); $('#blur').hidden = !!d.flat;
     }
     for (const g of document.querySelectorAll('[data-group]')) for (const b of g.children) b.classList.toggle('on', String(S[g.dataset.group]) === b.value);
+    const showMed = S.tool === 'fluid' || d.id === 'ink';
+    const showGel = S.tool === 'splat';
+    $('#sub-medium').hidden = !showMed;
+    $('#sub-gel').hidden = !showGel;
+    $('#tool-hint').textContent = TOOLS[S.tool]?.hint || '';
+    document.body.dataset.tool = S.tool;
+    $('#tint-row').hidden = has('grid') || !SOCKS[S.foot].veil;
+    $('#denier').value = S.denier;
+    $('#fog').value = S.fog;
+    $('#fog').parentElement.hidden = !SHOES[S.shoe].clear;
+    $('#steam').textContent = S.steam ? '热气 ON' : '热气';
+    $('#steam').classList.toggle('on', S.steam);
+    $('#sound').textContent = S.sound ? '音效 ON' : '音效 OFF';
+    $('#sound').classList.toggle('on', S.sound);
     $('#observe').textContent = S.observe ? '冻结全场' : '停步观察';
     $('#play').textContent = S.playing ? '暂停' : '播放'; $('#unbuckle').textContent = S.open ? '扣上搭扣' : '解开搭扣'; $('#unbuckle').disabled = $('#slack').disabled = !SHOES[S.shoe].strap; $('#snag').disabled = !SOCKS[S.foot].veil; $('#snag').textContent = S.runs === 3 ? '换新袜' : '勾丝'; const off = S.shoe === 'none' && !has('grid'); $('#slip').disabled = off || S.fit === 'force'; $('#mu').disabled = off || S.fit === 'curve'; $('#speed').value = S.speed;
-    $('#blur').textContent = `背景虚化 ${S.blur ? 'ON' : 'OFF'}`; $('#blur').classList.toggle('on', S.blur); $('#name').textContent = has('grid') ? '' : `${SOCKS[S.foot].name} · ${SHOES[S.shoe].name}`;
+    $('#blur').textContent = `背景虚化 ${S.blur ? 'ON' : 'OFF'}`; $('#blur').classList.toggle('on', S.blur);
+    const tintLabel = SOCKS[S.foot].veil && S.tint !== 'white' ? `(${STOCKING_TINTS[S.tint]?.name})` : '';
+    $('#name').textContent = has('grid') ? '' : `${SOCKS[S.foot].name}${tintLabel} · ${SHOES[S.shoe].name}`;
   }
   /** section through the near shoe: insole vs. underside of the foot, true scale */
   function section(l, c = $('#section')) {
