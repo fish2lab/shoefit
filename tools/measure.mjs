@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawn } from 'node:child_process';
 import { availableParallelism } from 'node:os';
 import { parseArgs } from 'node:util';
-import { bend, selfIntersections } from './mesh.mjs';
+import { layerProbe } from './mesh.mjs';
 
 const { values: args } = parseArgs({ options: Object.fromEntries(['root', 'frames', 'job', 'only', 'toes'].map((k) => [k, { type: 'string' }])) });
 const ROOT = args.root ?? fileURLToPath(new URL('..', import.meta.url)), FRAMES = Number(args.frames ?? 28), mm = (v, d = 2) => {
@@ -48,7 +48,8 @@ if (args.job === undefined) {
   if (mode === 'seat') leg.anchor = { x: 0.082, z: 0 }; leg.build(foot, shoe); if (mode === 'seat') { leg.motion = new Swing(leg, { knee: 0.7, amp: 0.33, yaw: 0.12, seed: 1 }); leg.motion.settle(leg, S); }
   let seed = 7; const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
   const pose = (i) => (!active ? undefined : TOES === 'wave' ? toes.waveAt(i / 84 * toes.WAVE) : TOES === 'any' ? { toe: [0, 0, 0, 0, 0].map(() => rnd() * 2 - 1), fan: rnd() } : toes.POSES[TOES]);
-  const r = { job: args.job, cross: 0, crossAt: null, frames: 0, worst: 0, through: 0, poke: 0, gap: 0, press: 0 }, layers = [['sock', leg.sock], ['skin', leg.skin]].filter(([, l]) => l);
+  const r = { job: args.job, cross: 0, crossAt: null, frames: 0, worst: 0, through: 0, gap: 0, press: 0 }, probe = layerProbe(leg, low);
+  if (leg.under && !leg.Sock.skinAbove) Object.assign(r, { between: 0, betweenFrames: 0, betweenMax: 0 });
   const outside = () => { let m = 0; const { p, used } = leg.outer; for (let k = 0; k < p.length; k += 3) { if (!used[k / 3] || p[k + 1] > low || leg.last.rim(p[k], p[k + 1], p[k + 2]) > -0.002) continue; let d = leg.last.sample(p[k], p[k + 1], p[k + 2]); for (const b of leg.lobes) d -= b.a * Math.exp(-((p[k] - b.x) ** 2 + (p[k + 1] - b.y) ** 2 + (p[k + 2] - b.z) ** 2) / b.r2); m = Math.max(m, d); } return m; };
   let cpu = 0;
   for (let i = -20; i < 84; i++) {
@@ -56,11 +57,12 @@ if (args.job === undefined) {
     if (active) for (const t of leg.toeSkins) if (t.layer.posed) for (const v of t.at) r.moved = Math.max(r.moved || 0, Math.hypot(...[0, 1, 2].map((k) => t.pos[v * 3 + k] - t.layer.bind[v * 3 + k])));
     const over = leg.toeSkins.at(-1)?.over;
     if (active && over != null && over !== 1) r.over = Math.min(r.over ?? Infinity, over);
-    r.press = Math.max(r.press, leg.outer.maxPen); if (leg.last) { r.gap = Math.max(r.gap, leg.heelGap()); r.through = Math.max(r.through, outside()); } if (i !== Math.floor(r.frames * 84 / FRAMES)) continue; r.frames++; let here = 0;
-    for (const [name, l] of layers) { if (!l.p.every(Number.isFinite)) throw Error('non-finite vertex');
-      const P = bend(l.p, l.s, leg.beta, leg.U.uHinge.value.x, leg.U.uHinge.value.y), x = selfIntersections(P, l.idx, (v) => l.bind[v * 3 + 1] < low); here += x.count; if (x.count && x.count > r.worst) r.crossAt = [name, i, ...x.at.slice(0, 3)]; }
-    r.cross += here; r.worst = Math.max(r.worst, here);
+    r.press = Math.max(r.press, leg.outer.maxPen); if (leg.last) { r.gap = Math.max(r.gap, leg.heelGap()); r.through = Math.max(r.through, outside()); } if (i !== Math.floor(r.frames * 84 / FRAMES)) continue; r.frames++;
+    const { count, at, between } = probe();
+    if (count > r.worst) r.crossAt = [i, ...at.slice(0, 3)];
+    r.cross += count; r.worst = Math.max(r.worst, count);
+    if (between) { r.between += between; r.betweenFrames++; r.betweenMax = Math.max(r.betweenMax, between); }
   }
   if (r.frames !== FRAMES || !Object.values(r).every((v) => typeof v !== 'number' || Number.isFinite(v))) throw Error('invalid measurement');
-  console.log(JSON.stringify({ ...r, through: mm(r.through), gap: mm(r.gap), press: mm(r.press), poke: undefined, left: mm(leg.skin?.left ?? 0), ...(active && { toes: TOES, movedMM: mm(r.moved ?? 0), moved: undefined, over: r.over == null ? null : mm(r.over) }), cpuMs: +(cpu / 84).toFixed(2) }));
+  console.log(JSON.stringify({ ...r, through: mm(r.through), gap: mm(r.gap), press: mm(r.press), left: mm(leg.skin?.left ?? 0), ...(active && { toes: TOES, movedMM: mm(r.moved ?? 0), moved: undefined, over: r.over == null ? null : mm(r.over) }), cpuMs: +(cpu / 84).toFixed(2) }));
 }
