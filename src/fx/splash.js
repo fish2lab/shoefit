@@ -13,15 +13,21 @@ function rim(leg) {
   return best.filter((b) => b.p).map((b) => ({ ...b, w: bendWeight(b.p.z, leg.M.z), now: new Vector3(), was: null }));
 }
 
+/** clear water on a dark set: what shows is the reflected lamp, and its light gathered on the far side of the drop */
+export function clearWater() {
+  const mat = new MeshPhysicalMaterial({ color: 0x3a464d, roughness: 0.04, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03, transparent: true, opacity: 0.55, depthWrite: false, envMapIntensity: 1.8 });
+  mat.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'float edge = 1. - abs(dot(normal, normalize(vViewPosition))); outgoingLight = outgoingLight*mix(.25, 1., edge*edge) + reflectedLight.directSpecular + vec3(.55, .62, .70)*pow(max(-normal.y, 0.), 2.5)*(1. - .5*edge); diffuseColor.a = clamp(.05 + .35*edge*edge + dot(outgoingLight, vec3(.5)), 0., 1.);\n#include <opaque_fragment>'); };
+  return mat;
+}
+
 /** Drops thrown up where a sole meets standing water. Ballistic, in the walker's frame; where one lands it goes back into the water. */
 export class Splash {
   constructor(scene, water) {
     this.scene = scene; this.water = water; this.rnd = random(7); this.live = []; this.legs = [];
-    const mat = new MeshPhysicalMaterial({ color: 0x3a464d, roughness: 0.04, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.03, transparent: true, opacity: 0.55, depthWrite: false, envMapIntensity: 1.8 }); mat.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', /* clear water on a dark set: what shows is the reflected lamp, and its light gathered on the far side of the drop */ 'float edge = 1. - abs(dot(normal, normalize(vViewPosition))); outgoingLight = outgoingLight*mix(.25, 1., edge*edge) + reflectedLight.directSpecular + vec3(.55, .62, .70)*pow(max(-normal.y, 0.), 2.5)*(1. - .5*edge); diffuseColor.a = clamp(.05 + .35*edge*edge + dot(outgoingLight, vec3(.5)), 0., 1.);\n#include <opaque_fragment>'); };
-    this.mesh = new InstancedMesh(new IcosahedronGeometry(1, 2), mat, MAX); this.mesh.instanceMatrix.setUsage(DynamicDrawUsage); this.mesh.frustumCulled = false; this.mesh.count = 0; this.mesh.renderOrder = 3; scene.add(this.mesh);
+    this.mesh = new InstancedMesh(new IcosahedronGeometry(1, 2), clearWater(), MAX); this.mesh.instanceMatrix.setUsage(DynamicDrawUsage); this.mesh.frustumCulled = false; this.mesh.count = 0; this.mesh.renderOrder = 3; scene.add(this.mesh);
   }
-  /** follow these shoes; call after every Leg.build. update() writes how wet each sole is into wets[i].value */
-  wade(legs, wets) { this.legs = legs.map((leg, i) => ({ leg, wet: wets[i], rim: rim(leg), hit: 0 })); }
+  /** follow these shoes; call after every Leg.build. update() writes how wet each sole is into wets[i].value. drips: feet without shoes let go of their own water, fx/drip.js */
+  wade(legs, wets, drips = false) { this.drips = drips; this.legs = legs.map((leg, i) => ({ leg, wet: wets[i], rim: rim(leg), hit: 0 })); }
   throw(p, v, r) { if (this.live.length < MAX) this.live.push({ p: p.clone(), v, r }); }
   update(dt, belt, speed) {
     const { water, rnd, live } = this, side = () => rnd() * 2 - 1;
@@ -39,7 +45,7 @@ export class Splash {
           }
         }
         // a wet sole drips while it swings
-        if (y > 12 && wet.value > 0.2 && rnd() < 0.35 * wet.value * dt) this.throw(b.now, new Vector3(0, -0.05, (b.now.z - (b.was?.z ?? b.now.z)) / dt * 0.6), 0.0009 + 0.0006 * rnd());
+        if (!this.drips && y > 12 && wet.value > 0.2 && rnd() < 0.35 * wet.value * dt) this.throw(b.now, new Vector3(0, -0.05, (b.now.z - (b.was?.z ?? b.now.z)) / dt * 0.6), 0.0009 + 0.0006 * rnd());
         (b.was ||= new Vector3()).copy(b.now);
       }
       if (touch && deepest > 0.3) wet.value = 1; else if (touch) L.pressed = true; else if (L.pressed) { L.pressed = false; wet.value *= 0.62; }      // every dry step leaves some of the water behind

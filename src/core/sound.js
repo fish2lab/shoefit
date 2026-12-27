@@ -56,7 +56,7 @@ export class Listener {
       });
     }
     this.quiet -= dt; const hit = act.splash?.legs.reduce((m, l) => Math.max(m, l.hit), 0) || 0; if (hit > 0.5 && this.quiet <= 0) { this.quiet = 0.22; out.push({ name: 'splash', gain: Math.min(0.5, 0.12 + 0.03 * hit), x: 0 }); }
-    for (const h of act.drip?.hits || []) if (h.V > 5e-9) out.push({ name: 'drip', gain: Math.min(0.3, 0.12 * Math.cbrt(h.V / 1e-8)), x: h.p.x });
+    for (const h of (act.drips || [act.drip]).flatMap((d) => d?.hits || [])) if (h.V > 5e-9) out.push({ name: 'drip', gain: Math.min(0.3, 0.12 * Math.cbrt(h.V / 1e-8)), x: h.p.x });
     const open = act.legs.some((l) => l.strap) ? !!S.open : null; if (this.open !== null && open !== null && open !== this.open) out.push({ name: open ? 'open' : 'close', gain: 0.35, x: 0 }); this.open = open;
     return out;
   }
