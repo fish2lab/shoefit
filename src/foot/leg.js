@@ -28,7 +28,6 @@ export const LOOK = { skin: makeSkin, sock: (U, cuff, sock) => sock.material(U, 
  * One leg wearing one sock and one shoe.
  *   build(foot, shoe, look)  names from SOCKS and SHOES, look overrides LOOK
  *   update(p, dt, o)  solve gait phase p. o: {fit: 'force' | 'curve', mu: friction of the upper, slip: scale of the preset curve, slack: strap,
- *                    tick: solve the strap in steps of exactly this long, for callers whose dt varies: where it settles depends on the step
  *                    toes: a pose by name or {toe: [5] -1 lifted .. 1 curled, fan}, see foot/toes.js; runs: ladders in a sheer sock}
  *   anchor  null: walks on the belt; {x, z}: steps in place there; with {dx, dz, yaw, turn} too: stands there, and a cycle carries it dx, dz further and turns it
  *   motion  replaces the walk: {root(leg, ankle), shank, thigh, yaw, open(leg), felt}, see swing.js
@@ -143,7 +142,7 @@ export class Leg {
     this.surface(p, dt, o); if (!this.strap) { this.surfaceFinish(); this.knit(dt, o); }   // with a strap, normals are rebuilt once, after its imprint
     if (this.strap) {
       const s = this.strap; s.slack = o.slack || 0; const felt = this.motion?.felt || DOWN, g = felt.clone().transformDirection(this.world.clone().invert()).multiplyScalar(felt.length()), { outer, under } = this;
-      if (o.tick) { for (this.clock = Math.min((this.clock || 0) + dt, 4 * o.tick); this.clock >= o.tick; this.clock -= o.tick) s.step(o.tick, g); } else if (dt > 0) s.step(Math.min(dt, 1 / 40), g);
+      s.advance(dt, g);
       s.dentLayer(outer, s.dent, 0, 0.0100); outer.finish(); if (this.Sock.veil && under) s.dentLayer(under, this.skinDent, 0.0010, 0.0100); under?.finish(); this.knit(dt, o);
       s.render(this.buckle, this.keeper); this.strapHole.value = s.hole; this.bucklePivot.matrix.copy(about(this.beta, new Vector3(0, this.U.uHinge.value.x, this.M.z))); this.bucklePivot.matrixWorldNeedsUpdate = true;
     }

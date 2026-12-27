@@ -10,7 +10,7 @@ import mirror from '../scenes/mirror.js';
 import { seedNoise } from './camera.js';
 
 // What a shot is filmed in. Each world is {legs, near, S, go(dphase, dt), layers?, dispose()}; the walking ones are the page's own scenes.
-const state = (o) => ({ foot: 'thin', shoe: 'maryjane', pair: 'both', cam: 'hero', phase: 0, speed: 1, fit: 'force', mu: 0.3, slip: 1, slack: 0, open: false, tick: 1 / 120, ...o }), wrap = (p) => ((p % 1) + 1) % 1;
+const state = (o) => ({ foot: 'thin', shoe: 'maryjane', pair: 'both', cam: 'hero', phase: 0, speed: 1, fit: 'force', mu: 0.3, slip: 1, slack: 0, open: false, ...o }), wrap = (p) => ((p % 1) + 1) % 1;
 
 const scene = (def) => (ctx, o) => {
   const S = state(o), act = def.create({ ...ctx, S, set() {}, step: 1 / 960 }); act.build(); ctx.stage.wall.visible = o.wall !== false; ctx.stage.props.group.visible = !!o.props; if (act.splash) act.splash.mesh.material.depthWrite = true;      // so that the lens knows how far away a drop is

@@ -76,22 +76,49 @@ export class Strap {
   get squeeze() { return this.closed ? Math.min(1, 0.30 + 1.9 * this.tension) : 0; }
   /** signed buckle travel along the strap, + = pulled up toward the instep */
   travel() { const d = this.bucklePoint(V()).sub(this.rest); return -d.dot(this.pullDir); }
-  reset() { this.x.set(this.x0); this.prev.set(this.x0); this.v.fill(0); }
+  reset() { this.clock = 0; this.contact = null; this.x.set(this.x0); this.prev.set(this.x0); this.v.fill(0); }
 
-  step(dt, grav) {
-    const { x, prev, v, wt, con, layer, cand, stat } = this, n = ROWS * COLS, P = layer.p, N = layer.sn;
-    // contact planes, once per frame
+  /** Sample the moving instep at 120 Hz. Keep the fractional remainder,
+   * and cap catch-up at the same 50 ms as the interactive frame clock. */
+  advance(dt, grav) {
+    const tick = 1 / 120, { cand, layer } = this;
+    if (!(dt > 0)) return;
+    const span = Math.min(dt, 0.05), size = cand.length * 6;
+    const c = this.contact ||= { from: new Float32Array(size), to: new Float32Array(size), at: new Float32Array(size), first: true };
+    for (let i = 0; i < cand.length; i++) {
+      const j = cand[i] * 3;
+      for (let k = 0; k < 3; k++) { c.to[6 * i + k] = layer.p[j + k]; c.to[6 * i + 3 + k] = layer.sn[j + k]; }
+    }
+    if (c.first) { c.from.set(c.to); c.first = false; }
+    this.clock = (this.clock || 0) + span;
+    while (this.clock >= tick - 1e-12) {
+      this.clock = Math.max(0, this.clock - tick);
+      const t = 1 - this.clock / span;
+      for (let i = 0; i < size; i++) c.at[i] = c.from[i] + (c.to[i] - c.from[i]) * t;
+      this.step(tick, grav, c.at);
+    }
+    const old = c.from; c.from = c.to; c.to = old;
+  }
+
+  step(dt, grav, surface) {
+    const { x, prev, v, wt, con, cand, stat } = this, n = ROWS * COLS;
     // Foot and shoe each contribute their own plane: near the topline a particle touches both.
     const pf = this.pf || (this.pf = new Float32Array(n * 4)), ps = this.ps || (this.ps = new Float32Array(n * 4)), soft = this.squeeze * this.indent, R2 = 0.012 ** 2;
     for (let i = 0; i < n; i++) {
       const X = x[i * 3], Y = x[i * 3 + 1], Z = x[i * 3 + 2], m = i * 4; let bd = R2, b = -1; pf[m + 3] = ps[m + 3] = -1e3;
-      for (let k = 0; k < cand.length; k++) { const q = cand[k] * 3, d = (P[q] - X) ** 2 + (P[q + 1] - Y) ** 2 + (P[q + 2] - Z) ** 2; if (d < bd) { bd = d; b = q; } }
-      if (b >= 0) { pf[m] = N[b]; pf[m + 1] = N[b + 1]; pf[m + 2] = N[b + 2]; pf[m + 3] = P[b] * N[b] + P[b + 1] * N[b + 1] + P[b + 2] * N[b + 2] + HALF - soft; }
+      for (let q = 0; q < cand.length * 6; q += 6) {
+        const d = (surface[q] - X) ** 2 + (surface[q + 1] - Y) ** 2 + (surface[q + 2] - Z) ** 2;
+        if (d < bd) { bd = d; b = q; }
+      }
+      if (b >= 0) {
+        pf[m] = surface[b + 3]; pf[m + 1] = surface[b + 4]; pf[m + 2] = surface[b + 5];
+        pf[m + 3] = surface[b] * pf[m] + surface[b + 1] * pf[m + 1] + surface[b + 2] * pf[m + 2] + HALF - soft;
+      }
       if (this.last.rim(X, Y, Z) > 0.0015) continue;      // above the topline there is no upper, only its tangent plane
       bd = R2; b = -1; for (let k = 0; k < stat.length; k += 6) { const d = (stat[k] - X) ** 2 + (stat[k + 1] - Y) ** 2 + (stat[k + 2] - Z) ** 2; if (d < bd) { bd = d; b = k; } }
       if (b >= 0) { ps[m] = stat[b + 3]; ps[m + 1] = stat[b + 4]; ps[m + 2] = stat[b + 5]; ps[m + 3] = stat[b] * stat[b + 3] + stat[b + 1] * stat[b + 4] + stat[b + 2] * stat[b + 5] + HALF; }
     }
-    const A = this.across, SUB = 10, h = dt / SUB, scale = 0.955 + this.slack;      // the gore is sewn in stretched, so the strip stays taut when the foot sinks
+    const A = this.across, SUB = 5, h = dt / SUB, scale = 0.955 + this.slack;      // the gore is sewn in stretched, so the strip stays taut when the foot sinks
     for (let s = 0; s < SUB; s++) {
       for (let i = 0; i < n; i++) { if (!wt[i]) continue; const k = i * 3; v[k] += grav.x * h; v[k + 1] += grav.y * h; v[k + 2] += grav.z * h; for (let c = 0; c < 3; c++) { prev[k + c] = x[k + c]; x[k + c] += v[k + c] * h; } }
       for (let it = 0; it < 4; it++) {
@@ -124,7 +151,7 @@ export class Strap {
 
   /** the strip is cut to the taut path around the neutral foot, so it only has to come to rest */
   settle() {
-    const g = new Vector3(0, -9.8, 0); for (let k = 0; k < 60; k++) this.step(1 / 60, g);
+    const g = new Vector3(0, -9.8, 0); for (let k = 0; k < 60; k++) this.advance(1 / 60, g);
     this.bucklePoint(this.rest); this.pullDir = this.frame(this.iB, {}).a.clone(); this.x0.set(this.x); this.v.fill(0);
   }
 
