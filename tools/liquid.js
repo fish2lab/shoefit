@@ -1,6 +1,6 @@
 // Liquids against the closed forms:  (echo 'globalThis.ARGS={out:"/abs/docs/liquid.json",only:["wick","film"]}'; cat tools/liquid.js) | ego-browser nodejs   (Vite on :5188)
 // Each part runs the page's own solver on a case whose answer is known. Parts are separate calls, on separate pages at the same time.
-const { writeFileSync, readFileSync, existsSync } = await import('node:fs'); const A = globalThis.ARGS || {}, NAME = A.space || 'shoefit', task = (await listTaskSpaces()).some((s) => s.name === NAME) ? await useTaskSpace(NAME) : await createTaskSpace(NAME);
+const { writeFileSync } = await import('node:fs'); const A = globalThis.ARGS || {}, NAME = A.space || 'shoefit', task = (await listTaskSpaces()).some((s) => s.name === NAME) ? await useTaskSpace(NAME) : await createTaskSpace(NAME);
 const PARTS = {
   // front of the water in a knit, level and climbing, against Washburn and Washburn with weight
   wick: async () => {
@@ -76,6 +76,25 @@ const PARTS = {
   },
 };
 // a call may take 14 s: the long parts go foot by foot
-const FEET = ['bare', 'thin', 'thick'], names = (A.only || Object.keys(PARTS)).flatMap((n) => (['print', 'wade'].includes(n) ? FEET.map((f) => `${n}:${f}`) : [n])), got = {}; const pages = await Promise.all(names.map((_, i) => (i ? task.newPage() : task.page('p1'))));
-await Promise.all(names.map(async (n, i) => { const page = pages[i]; await page.goto(`http://localhost:${A.port || 5188}/?shot=1&phase=0`); await page.waitForFunction(() => window.shoefit, undefined, { timeout: 30000 }); await page.evaluate(() => { shoefit.S.manual = true; }); const t = Date.now(); const [part, foot] = n.split(':'), o = await page.evaluate(PARTS[part], foot ?? null); if (foot) Object.assign(got[part] ||= {}, o); else got[n] = o; console.log(n, `${((Date.now() - t) / 1000).toFixed(1)} s`, JSON.stringify(o)); if (i) await page.close(); }));
-if (A.out) writeFileSync(A.out, JSON.stringify({ ...(existsSync(A.out) ? JSON.parse(readFileSync(A.out)) : {}), ...got }, null, 1));
+const FEET = ['bare', 'thin', 'thick'], names = (A.only || Object.keys(PARTS)).flatMap((n) => (['print', 'wade'].includes(n) ? FEET.map((f) => `${n}:${f}`) : [n])), got = {};
+if (!names.length || names.some((name) => !Object.hasOwn(PARTS, name.split(':')[0]))) throw Error('unknown or empty liquid selection');
+const pending = names.slice(), pages = [task.page('p1')];
+async function run(page) {
+  while (pending.length) {
+    const n = pending.shift(), [part, foot] = n.split(':');
+    await page.goto(`http://localhost:${A.port || 5188}/?shot=1&phase=0`);
+    await page.waitForFunction(() => window.shoefit, undefined, { timeout: 30000 });
+    await page.evaluate(() => { shoefit.S.manual = true; });
+    const t = Date.now(), o = await page.evaluate(PARTS[part], foot ?? null);
+    if (foot) Object.assign(got[part] ||= {}, o); else got[n] = o;
+    console.log(n, `${((Date.now() - t) / 1000).toFixed(1)} s`, JSON.stringify(o));
+  }
+}
+try {
+  while (pages.length < Math.min(4, names.length)) pages.push(await task.newPage());
+  const runs = await Promise.allSettled(pages.map(run));
+  for (const r of runs) if (r.status === 'rejected') throw r.reason;
+  // A partial experiment cannot certify rows from another revision.
+  const missing = Object.keys(PARTS).filter((n) => !(n in got));
+  if (A.out) writeFileSync(A.out, JSON.stringify({ run: { build: 'dev', revision: A.revision ?? null, names, missing }, ...got }, null, 1));
+} finally { await Promise.all(pages.slice(1).map((p) => p.close())); }

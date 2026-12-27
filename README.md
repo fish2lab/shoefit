@@ -172,9 +172,9 @@ pnpm build && pnpm exec vite preview --port 5188  # 生产构建的检查与性�
 # 另开终端，先运行 ego-browser skill
 ego-browser nodejs < tools/check.js     # 接触、带子、场景切换与资源释放
 ego-browser nodejs < tools/bench.js     # 耗时，单独跑
-ego-browser nodejs < tools/liquid.js    # 液体与理论对照；选项见文件头
 node tools/measure.mjs --frames 21 --toes rest,curl,lift   # 不开浏览器：三角形相交、穿出、压入、CPU 耗时，按搭配和趾姿
-# 以下截图工具依赖源文件，录制前改用 pnpm dev --port 5188
+# 液体检查和截图依赖源码，以下改用 pnpm dev --port 5188
+(echo "globalThis.ARGS={revision:'$(git rev-parse HEAD)'}"; cat tools/liquid.js) | ego-browser nodejs  # 分项只写本次读数并列出缺项
 (echo "globalThis.ARGS={out:'$PWD/node_modules/.foot34/shots'};"; cat tools/lib.js tools/foot34.js) | ego-browser nodejs
 (echo "globalThis.ARGS={out:'/abs/tmp'}"; cat tools/capture.js) | ego-browser nodejs && tools/encode.sh /abs/tmp
 (echo "globalThis.ARGS={out:'/abs/cmp'}"; cat tools/compare.js) | ego-browser nodejs && tools/compare.sh /abs/cmp docs/comparison.jpg
