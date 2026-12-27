@@ -16,7 +16,7 @@ export function makeMirror({ width = 0.90, height = 0.62, glass = 0.005, bevel =
       float n2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3. - 2.*f); return mix(mix(hh(i), hh(i + vec2(1, 0)), f.x), mix(hh(i + vec2(0, 1)), hh(i + 1.), f.x), f.y); }
       float fresnel(float c){ float s = sqrt(max(0., 1. - c*c))/IOR, k = sqrt(1. - s*s), a = (c - IOR*k)/(c + IOR*k), b = (IOR*c - k)/(IOR*c + k); return .5*(a*a + b*b); }
       // the dim room on the camera's side, where no geometry stands: two long soft boxes and a floor glow
-      vec3 room(vec3 r){ float az = atan(r.z, r.x); return vec3(.012, .0135, .016) + vec3(.80, .86, 1.)*.34*smoothstep(.42, .60, r.y)*(1. - smoothstep(.80, .98, r.y))*exp(-pow((az - .35)/.55, 2.)) + vec3(1., .92, .84)*.10*exp(-pow((az + .9)/.16, 2.))*smoothstep(.05, .2, r.y); }
+      vec3 room(vec3 r){ if (uRoom > 0.) return roomAt(r, 0.); float az = atan(r.z, r.x); return vec3(.012, .0135, .016) + vec3(.80, .86, 1.)*.34*smoothstep(.42, .60, r.y)*(1. - smoothstep(.80, .98, r.y))*exp(-pow((az - .35)/.55, 2.)) + vec3(1., .92, .84)*.10*exp(-pow((az + .9)/.16, 2.))*smoothstep(.05, .2, r.y); }
       // the reflection was drawn for this screen only: a ray that leaves it fades into the room and does not drag the last pixel along
       vec3 along(vec3 from, vec3 dir, float L){ vec4 p = uVP*vec4(from + dir*L, 1.); vec2 q = p.xy/p.w*.5 + .5, b = clamp(q, .001, .999), over = abs(q - b); vec3 far = room(dir); return texture2D(tReflD, b).r < 1. ? mix(min(texture2D(tRefl, b).rgb, vec3(12.)), far, p.w > 0. ? smoothstep(0., .03, max(over.x, over.y)) : 1.) : far; }
       void main(){

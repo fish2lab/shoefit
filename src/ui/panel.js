@@ -1,11 +1,11 @@
 import { SCENES } from '../scenes/index.js';
 import { SOCKS } from '../sock/index.js';
 import { SHOES } from '../shoe/index.js';
+import { LOOKS } from '../env/looks.js';
 import { POSES } from '../foot/toes.js';
 import { FLUIDS } from '../fx/soak.js';
 import { GEL_STYLES } from '../fx/gel.js';
 import { FOAM_MODES } from '../fx/foam.js';
-import { LIGHTINGS } from '../env/lighting.js';
 import { STOCKING_TINTS } from '../materials/index.js';
 import { TOOLS } from '../interact/tools.js';
 
@@ -16,6 +16,7 @@ const buttons = (g, list) => g && g.replaceChildren(...list.map(([v, name]) => O
 /** Controls. Rows are filled from the scene, sock, shoe and tactile registries. */
 export function makePanel({ S, set, scene, act, stat, stage, tools }) {
   buttons($('#scenes'), SCENES.map((s) => [s.id, s.name]));
+  buttons($('[data-group=look]'), Object.entries(LOOKS).map(([k, v]) => [k, v.name]));
   const toeOpts = Object.entries(POSES).map(([k, v]) => [k, v.name]);
   if (!('wave' in POSES)) toeOpts.push(['wave', '依次']);
   toeOpts.push(['hand', '逐趾']);
@@ -24,7 +25,6 @@ export function makePanel({ S, set, scene, act, stat, stage, tools }) {
   buttons($('[data-group=medium]'), Object.entries(FLUIDS).map(([k, v]) => [k, v.name]));
   buttons($('[data-group=gel]'), Object.entries(GEL_STYLES).map(([k, v]) => [k, v.name]));
   buttons($('[data-group=substrate]'), Object.entries(FOAM_MODES).map(([k, v]) => [k, v.name]));
-  buttons($('[data-group=light]'), Object.entries(LIGHTINGS).map(([k, v]) => [k, v.name]));
   buttons($('[data-group=tint]'), Object.entries(STOCKING_TINTS).map(([k, v]) => [k, v.name]));
 
   let shown = null;
@@ -72,7 +72,7 @@ export function makePanel({ S, set, scene, act, stat, stage, tools }) {
     $('#fog').parentElement.hidden = !SHOES[S.shoe].clear;
     $('#steam').textContent = S.steam ? '热气 ON' : '热气';
     $('#steam').classList.toggle('on', S.steam);
-    $('#sound').textContent = S.sound ? '音效 ON' : '音效 OFF';
+    $('#sound').textContent = S.sound ? '声音 ON' : '声音 OFF';
     $('#sound').classList.toggle('on', S.sound);
     $('#observe').textContent = S.observe ? '冻结全场' : '停步观察';
     $('#play').textContent = S.playing ? '暂停' : '播放'; $('#unbuckle').textContent = S.open ? '扣上搭扣' : '解开搭扣'; $('#unbuckle').disabled = $('#slack').disabled = !SHOES[S.shoe].strap; $('#snag').disabled = !SOCKS[S.foot].veil; $('#snag').textContent = S.runs === 3 ? '换新袜' : '勾丝'; const off = S.shoe === 'none' && !has('grid'); $('#slip').disabled = off || S.fit === 'force'; $('#mu').disabled = off || S.fit === 'curve'; $('#speed').value = S.speed;

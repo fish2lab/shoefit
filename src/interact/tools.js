@@ -509,12 +509,9 @@ export class TactileLab {
     this.strings.update(dt, belt);
     this.dryer.update(dt);
 
-    // Trigger procedural footstep foley on heel-strike load transitions
-    if (this.audio.enabled && this.S.playing && legs.length) {
-      const surface = this.S.scene === 'tile' ? 'tile'
-        : this.S.scene === 'wet' ? 'wet'
-        : this.S.scene === 'foam' ? (this.S.substrate || 'foam')
-        : 'studio';
+    // Trigger procedural substrate foley on foam/sand/ice (standard floor steps are synthesized by core/sound.js)
+    if (this.audio.enabled && this.S.playing && this.S.scene === 'foam' && legs.length) {
+      const surface = this.S.substrate || 'foam';
       legs.forEach((l, i) => {
         if (!l || l.motion) return;
         const w = l.weight(l.lastP ?? 0);

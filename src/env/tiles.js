@@ -54,9 +54,9 @@ export const tileFinish = (damp, { size = 0.150, joint = 0.0024, dark = [0.0085,
     glaze = mix(glaze, mix(wetLight, wetDark, black), mix(lightHaze*.96, haze*.94, black));
     glaze += vec3(.036, .042, .052)*edgeGlint*(1. - .40*black)*(.45 + .55*fres);
     vec3 base = mix(grout*sunk, glaze, tile)*lit*mix(.58, 1., sh);
-    // crisp dry sheen broken into matte haze + tiny glinting beads & meniscus rim over wet footprints
+    // crisp dry sheen broken into matte haze + tiny glinting beads & meniscus rim over wet footprints, lit by active look's lamps
     float sheenBreak = mix(mix(1., .16, lightHaze), mix(1., .62, haze), black);
-    vec3 beadSparkle = vec3(.92, .96, 1.)*(bd.z*lamp(rr, vec3(.34, 2.45, .10), .0045)*1.6 + edgeGlint*lamp(rr, vec3(.34, 2.45, .10), .009)*1.35);
-    vec3 spec = acc/24.*fres*sheenBreak*mix(1.22, 1., black) + (lamp(rr, vec3(.34, 2.45, .10), mix(.0009, .024, haze*(1. - bd.z)))*2.6 + lamp(rr, vec3(-1.1, 1., -1.6), .0018)*1.0)*mix(.25, 1., sh)*mix(.38, .07, lightHaze*(1. - bd.z)) + beadSparkle*mix(.35, 1., sh);
+    vec3 beadSparkle = vec3(.92, .96, 1.)*uLampC*(bd.z*lamp(rr, uLamp, .0045)*1.5 + edgeGlint*lamp(rr, uLamp, .009)*1.25);
+    vec3 spec = acc/24.*fres*sheenBreak*mix(1.22, 1., black) + (lamp(rr, uLamp, mix(.0009, .024, haze*(1. - bd.z)))*uLampC*2.6 + lamp(rr, vec3(-1.1, 1., -1.6), .0018)*uBack)*mix(.25, 1., sh)*mix(.38, .08, lightHaze*(1. - bd.z)) + beadSparkle*mix(.35, 1., sh);
     outgoingLight = base + spec*tile; }`,
 });

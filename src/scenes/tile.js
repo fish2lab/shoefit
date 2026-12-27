@@ -13,9 +13,9 @@ const cams = {
 };
 // Each foot steps ahead and comes back later, so its print lies in the open for some seconds before it is covered again.
 export const STEPS = [{ leg: 0, at: 1.2, take: 1.5, dz: 0.27, dx: 0.012 }, { leg: 1, at: 5.4, take: 1.5, dz: 0.24 }, { leg: 0, at: 9.6, take: 1.6, dz: -0.27, dx: -0.012 }, { leg: 1, at: 13.2, take: 1.6, dz: -0.24 }], LOOP = 16.8;
-/** adds a floor that takes prints to anything that walks or stands */
-export function withPrints(ctx, walker, finish) {
-  const { stage, S } = ctx, Kind = Object.getPrototypeOf(walker), damp = new Damp(stage.renderer), floor = makeFloor(tileFinish(damp, finish)), bounce = tileBounce(); let last = S.phase;
+/** adds a floor that takes prints to anything that walks or stands. lay(damp) -> floor */
+export function withPrints(ctx, walker, { lay = (damp) => makeFloor(tileFinish(damp)), bounce: k } = {}) {
+  const { stage, S } = ctx, Kind = Object.getPrototypeOf(walker), damp = new Damp(stage.renderer), floor = lay(damp), bounce = tileBounce(k); let last = S.phase;
   stage.scene.add(bounce); return Object.assign(walker, {
     damp, floor, build() { Kind.build.call(this); damp.wade(walker.legs); },
     update(dt) { Kind.update.call(this, dt); for (const l of this.legs) l.group.updateMatrixWorld(true); const d = S.phase - last; last = S.phase; if (d < -0.05 || d > 0.3) damp.clear(); damp.update(dt, this.belt); },

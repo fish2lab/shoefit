@@ -1,4 +1,4 @@
-import { FloatType, HalfFloatType, NormalBlending, ShaderMaterial, Vector3, Quaternion, WebGLRenderTarget } from 'three';
+import { Camera, FloatType, HalfFloatType, Mesh, NormalBlending, PlaneGeometry, ShaderMaterial, Vector3, Quaternion, WebGLRenderTarget } from 'three';
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { TURN } from '../env/planar.js';
 import { GapPass, VERT, shift } from './aperture.js';
@@ -13,12 +13,17 @@ const quad = (uniforms, body, o) => new FullScreenQuad(new ShaderMaterial({ unif
  */
 export class Still {
   constructor(stage) {
-    this.stage = stage; const { composer, camera, lens } = stage, ao = composer.passes[0]; this.gap = new GapPass(() => ao.beautyRenderTarget.depthTexture, camera); this.passes = [ao, this.gap]; this.output = composer.passes[composer.passes.indexOf(lens) + 1];
+    this.stage = stage; const { composer, camera, lens } = stage, ao = composer.passes[0]; this.gap = new GapPass(() => ao.beautyRenderTarget.depthTexture, camera); this.passes = [ao, stage.contact, this.gap]; this.output = composer.passes[composer.passes.indexOf(lens) + 1];
     this.add = quad({ t: { value: null }, k: { value: 1 } }, 'uniform sampler2D t; uniform float k; void main(){ gl_FragColor = vec4(texture2D(t, vUv).rgb, k); }', { blending: NormalBlending, transparent: true });
     // the noise of a single render also hid the steps of an 8 bit screen in the dark: put half a step back
     this.show = quad({ tLive: { value: null }, tMean: { value: null }, k: { value: 1 } }, `uniform sampler2D tLive, tMean; uniform float k; float h(vec2 p){ vec3 q = fract(vec3(p.xyx)*.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y)*q.z); }
       void main(){ gl_FragColor = vec4(mix(texture2D(tLive, vUv).rgb, texture2D(tMean, vUv).rgb, k) + (h(gl_FragCoord.xy) - .5)/255., 1.); }`);
     this.at = new Vector3(); this.to = new Quaternion(); this.wake();
+  }
+  /** Has the driver build, in the background, what only the resting picture uses: made on first use, each of these programs holds the page up for some 45 ms. */
+  warm() {
+    const { stage: { renderer: r, composer } } = this, was = r.getRenderTarget(), eye = new Camera(), m = new Mesh(new PlaneGeometry(2, 2)), from = [this.gap.quad, this.add, this.show, ...composer.passes.slice(1)], all = new Set(from.flatMap((o) => Object.values(o).concat(o.material)).filter((v) => v?.isMaterial));
+    for (const t of [composer.readBuffer, null]) { r.setRenderTarget(t); for (const q of all) if (t ? q !== this.show.material : q === this.show.material) { m.material = q; r.compile(m, eye); } } r.setRenderTarget(was); m.geometry.dispose();
   }
   /** something changed: back to the live picture */
   wake() { this.n = 0; this.since = performance.now(); }
@@ -38,9 +43,9 @@ export class Still {
       stage.focus(focus, blur); this.put(this.render(stage.composer.passes), this.live, 1);
     }
     const d = c.position.distanceTo(focus), fov = c.fov, ap = blur ? SPREAD * 2 * d * Math.tan(fov * rad / 2) * 1000 : 0, turn = n * 2.399963;
-    key.shadow.radius = 1 + turn; TURN.value = turn; this.eye ||= new Vector3(); this.eye.copy(c.position);
+    key.shadow.radius = stage.shadow + turn / (2 * Math.PI) % 1; TURN.value = turn; this.eye ||= new Vector3(); this.eye.copy(c.position);
     shift(c, n, SAMPLES, { ap, turn: 0, focus: d, w, h }); gap.aim(n, SAMPLES, { ap, focus: d, fov }); this.put(this.render(this.passes), this.mean, 1 / (n + 1));
-    c.position.copy(this.eye); c.updateProjectionMatrix(); c.updateMatrixWorld(); key.shadow.radius = 1; TURN.value = 0; this.n++;
+    c.position.copy(this.eye); c.updateProjectionMatrix(); c.updateMatrixWorld(); key.shadow.radius = stage.shadow; TURN.value = 0; this.n++;
   }
   /** the mean through the same print as the live picture, faded in over it */
   present() {

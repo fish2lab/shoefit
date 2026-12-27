@@ -26,8 +26,8 @@ export const wetFinish = (water) => ({
     float rad = clamp(mix(.16, .006, damp)*L/(D + L)*uFoc, mix(.004, .0005, damp), .07); vec3 acc = vec3(0.);
     for (int i = 0; i < 28; i++) { float r = sqrt((float(i) + .5)/28.), a = float(i)*2.39996 + j; vec2 o = vec2(cos(a)*.75, sin(a)*1.9)*r*rad, p = b + o; acc += texture2D(tReflD, p).r < 1. ? min(texture2D(tRefl, p).rgb, vec3(mix(.5, 4., damp))) : softbox(normalize(rr + vec3(0., -o.y*.35, o.x*.35))) + vec3(.062, .080, .108)*exp(-3.4*rr.y); }
     float cosv = max(-dot(eye, nw), 0.), fres = mix(.05 + .30*pow(1. - cosv, 5.), .20 + .80*pow(1. - cosv, 4.), damp);
-    float sh = getShadowMask(), light = 1. + 1.9*smoothstep(-.55, .32, vW.x), curve = surf(q + vec2(e.x, 0.)) + surf(q - vec2(e.x, 0.)) + surf(q + vec2(0., e.y)) + surf(q - vec2(0., e.y)) - 4.*surf(q);
+    float sh = getShadowMask(), light = uRoom > 0. ? 1. : 1. + 1.9*smoothstep(-.55, .32, vW.x), curve = surf(q + vec2(e.x, 0.)) + surf(q - vec2(e.x, 0.)) + surf(q + vec2(0., e.y)) + surf(q - vec2(0., e.y)) - 4.*surf(q);
     vec3 stone = diffuseColor.rgb*(.60 + .70*tone + .22*(grain - .5))*mix(1.9, .45, damp); stone *= 1. + clamp(-curve*2.2, -.5, 1.6)*pool;      // crests focus light on the bottom
-    vec3 glint = lamp(rr, vec3(.34, 2.45, .10), .0012)*vec3(3.2, 3., 2.8) + lamp(rr, vec3(-1.1, 1., -1.6), .0025)*vec3(1.1, 1.3, 1.6);
-    outgoingLight = stone*light*mix(.30, 1., sh) + acc/28.*fres*mix(.72, 1., sh) + glint*damp*mix(.25, 1., sh)*.5; }`,
+    vec3 glint = lamp(rr, uLamp, .0012)*vec3(3.2, 3., 2.8)*uLampC + lamp(rr, vec3(-1.1, 1., -1.6), .0025)*vec3(1.1, 1.3, 1.6)*uBack;
+    outgoingLight = stone*light*mix(uShade, uSun, sh) + acc/28.*fres*mix(.72, 1., sh) + glint*damp*mix(.25, 1., sh)*.5; }`,
 });
