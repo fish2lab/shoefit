@@ -3,7 +3,7 @@ import { makeFloor } from '../env/floor.js';
 import { tileBounce, tileFinish } from '../env/tiles.js';
 import { Leg } from '../foot/leg.js';
 import { Swing } from '../foot/swing.js';
-import { Damp } from '../fx/damp.js';
+import { DataTexture, Vector3 } from 'three';
 
 const SEAT = 0.650, KNEE = 0.700;
 const cams = {
@@ -17,7 +17,10 @@ const cams = {
 export default {
   id: 'seat', name: '坐姿摆腿', cams, cam: 'hero', panel: ['shoe-off'], under: true,
   create({ stage, head, S }) {
-    const legs = [new Leg(head, 1), new Leg(head, -1)], chair = makeChair({ seat: SEAT }), damp = new Damp(stage.renderer), floor = makeFloor(tileFinish(damp)), bounce = tileBounce(); let last = S.phase, from = null; chair.group.position.z = -0.075; stage.scene.add(bounce, chair.group, ...legs.map((l) => l.group)); stage.dress({ floor });
+    // The seated pair never touches the tiles. Bind a single dry texel.
+    const dry = new DataTexture(new Uint8Array(4), 1, 1); dry.needsUpdate = true;
+    const damp = { uniforms: { tDamp: { value: dry }, uBelt: { value: 0 }, uTravel: { value: 0 }, uSize: { value: new Vector3(1, 1, 0) } } };
+    const legs = [new Leg(head, 1), new Leg(head, -1)], chair = makeChair({ seat: SEAT }), floor = makeFloor(tileFinish(damp)), bounce = tileBounce(); let last = S.phase, from = null; chair.group.position.z = -0.075; stage.scene.add(bounce, chair.group, ...legs.map((l) => l.group)); stage.dress({ floor });
     return {
       legs, belt: 0,
       build() { legs.forEach((l, i) => { l.motion = null; l.anchor = { x: l.side * 0.082, z: 0 }; l.build(S.foot, S.shoe); l.motion = new Swing(l, { knee: KNEE, lead: i ? 0.50 : 0, amp: i ? 0.29 : 0.33, yaw: 0.12, seed: 1 + i }); l.motion.settle(l, S); }); this.clasp(); },
@@ -26,7 +29,7 @@ export default {
       advance(dt) { S.phase += dt * S.speed / 1.4; },
       update(dt) { const d = (S.phase - last) * 1.4; last = S.phase; for (const l of legs) { l.motion.update(d > 0 && d < 0.5 ? d : 0); l.update(0.15, dt, S); l.U.uCut.value = 0; } },
       read: () => ({ shank: legs.map((l) => +(l.motion.q * 57.3).toFixed(1)), foot: legs.map((l) => +(l.motion.f * 57.3).toFixed(1)) }),
-      dispose() { for (const l of legs) { l.dispose(); l.group.removeFromParent(); } bounce.removeFromParent(); chair.dispose(); damp.dispose(); floor.dispose(); },
+      dispose() { for (const l of legs) { l.dispose(); l.group.removeFromParent(); } bounce.removeFromParent(); chair.dispose(); dry.dispose(); floor.dispose(); },
     };
   },
 };

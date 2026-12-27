@@ -29,7 +29,7 @@ export class FilmCamera {
     this.stage = stage; const { renderer: r, composer, camera } = stage; ShaderChunk.shadowmap_pars_fragment = seedNoise(ShaderChunk.shadowmap_pars_fragment);
     const ao = composer.passes[0]; this.gap = new GapPass(() => ao.beautyRenderTarget.depthTexture, camera); composer.passes.length = 0; composer.addPass(ao); composer.addPass(this.gap); composer.renderToScreen = false;
     const w = r.domElement.width, h = r.domElement.height, sum = () => new WebGLRenderTarget(w, h, { type: FloatType, depthBuffer: false, minFilter: LinearFilter, magFilter: LinearFilter });
-    this.sum = [sum(), sum()]; this.gap.u.uAspect.value = w / h; this.size = [w, h];
+    this.sum = [sum()]; this.gap.u.uAspect.value = w / h; this.size = [w, h];
     this.add = new FullScreenQuad(new ShaderMaterial({ uniforms: { t: { value: null }, k: { value: 1 } }, vertexShader: VERT, fragmentShader: 'varying vec2 vUv; uniform sampler2D t; uniform float k; void main(){ gl_FragColor = vec4(texture2D(t, vUv).rgb*k, 1.); }', blending: AdditiveBlending, transparent: true, depthTest: false, depthWrite: false }));
     this.bloom = new UnrealBloomPass(new Vector2(w, h), 0.16, 0.75, 1.0);
     this.print = new FullScreenQuad(new RawShaderMaterial({ uniforms: { tA: { value: null }, tB: { value: null }, uLine: { value: new Vector3(0, 0, -1) }, uGlow: { value: 0 }, toneMappingExposure: { value: 1 }, uFade: { value: 1 }, uVignette: { value: 0.5 }, uSeed: { value: 0 }, uAspect: { value: w / h }, uPx: { value: 1080 / h } },
@@ -55,11 +55,16 @@ export class FilmCamera {
     e[8] = -e[0] * ox / focus + (R(i, 0) - 0.5) * 2 / w; e[9] = -e[5] * oy / focus + (R(i, 1) - 0.5) * 2 / h; c.projectionMatrixInverse.copy(c.projectionMatrix).invert(); if (floor) floor.foc.value = e[5] / 2;
     gap.u.uFocus.value = focus; gap.u.uK.value = view.ap / 1000 / (2 * focus * Math.tan(view.fov * Math.PI / 360)) * 1.45 / Math.sqrt(n); gap.u.uTurn.value = i * 1.7;
   }
-  begin() { const r = this.stage.renderer; for (const t of this.sum) { r.setRenderTarget(t); r.setClearColor(0, 0); r.clear(); } }
+  begin(layers) {
+    const r = this.stage.renderer;
+    if (layers && this.sum.length === 1) this.sum.push(this.sum[0].clone());
+    if (!layers && this.sum.length === 2) this.sum.pop().dispose();
+    for (const t of this.sum) { r.setRenderTarget(t); r.setClearColor(0, 0); r.clear(); }
+  }
   expose(k, layer = 0) { const { stage: { renderer: r, composer } } = this; composer.render(1 / 60); const auto = r.autoClear; r.autoClear = false; this.add.material.uniforms.t.value = composer.readBuffer.texture; this.add.material.uniforms.k.value = k; r.setRenderTarget(this.sum[layer]); this.add.render(r); r.autoClear = auto; }
   /** develop to the canvas. line: [a, b, c] splits the picture where a x + b y + c > 0 (x in heights) shows layer 1 */
   develop({ exposure = 1, fade = 1, vignette = 0.5, bloom = 0.16, line, glow = 0, seed = 0 }) {
     const { stage: { renderer: r }, sum, print } = this, u = print.material.uniforms; this.bloom.strength = bloom; for (const t of line ? sum : [sum[0]]) this.bloom.render(r, null, t, 0, false);
-    u.tA.value = sum[0].texture; u.tB.value = sum[1].texture; u.uLine.value.set(...(line || [0, 0, -1])); u.uGlow.value = line ? glow : 0; u.toneMappingExposure.value = exposure; u.uFade.value = fade; u.uVignette.value = vignette; u.uSeed.value = seed; r.setRenderTarget(null); print.render(r);
+    u.tA.value = sum[0].texture; u.tB.value = (sum[1] ?? sum[0]).texture; u.uLine.value.set(...(line || [0, 0, -1])); u.uGlow.value = line ? glow : 0; u.toneMappingExposure.value = exposure; u.uFade.value = fade; u.uVignette.value = vignette; u.uSeed.value = seed; r.setRenderTarget(null); print.render(r);
   }
 }
