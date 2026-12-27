@@ -12,6 +12,9 @@ function at(T, p) { const n = T.length, u = wrap(p) * n, i = Math.floor(u), t = 
 const V0 = (at(GAIT.x, 0.12) - at(GAIT.x, 0.38)) / 0.26;
 export const STRIDE = 0.94;                        // belt metres per cycle: 4 shoe lengths, as in the clip
 export const PERIOD = 1.40;                        // seconds per cycle: 84 frames at 60 fps in the clip, 1.37 s in the capture
+// The panel permits 1.6× at up to 50 ms per frame. Keep the scrub
+// tolerance at normal frame rates, but accept a real slow frame.
+export const phaseLimit = (dt) => Math.max(0.045, 1.6 * Math.min(dt, 0.05) / PERIOD + 1e-9);
 const V = STRIDE, SX = V / V0;
 
 /** pitch of the shoe, degrees, + = heel up. The capture was barefoot; a raised heel lands flatter and starts pitched, hence the two gains. */
@@ -42,7 +45,8 @@ const angles = (p, g) => { const b = shoeBend(p, g.bend, g); return { b, r: shoe
 // dominates for every gait angle. Cache this profile once per baked outsole.
 const profiles = new WeakMap();
 export function outsole(sole, heel, geo) {
-  if (profiles.has(sole)) return profiles.get(sole);
+  const saved = profiles.get(sole);
+  if (saved?.heel === heel && saved.hy === geo.hy && saved.hz === geo.hz && saved.pitch === geo.pitch && saved.bend === geo.bend) return saved.profile;
   const bottom = new Map(), { hy, hz } = geo;
   for (const { pos, idx } of [sole, heel]) for (const i of idx) {
     const y = pos[i * 3 + 1], z = pos[i * 3 + 2];
@@ -67,7 +71,7 @@ export function outsole(sole, heel, geo) {
   }
   const travel = (p) => { const u = clamp(p / STANCE, 0, 1) * N, i = Math.min(N - 1, Math.floor(u)); return roll[i] + (u - i) * (roll[i + 1] - roll[i]); };
   const mid = travel(0.25), profile = { support, slide: (p) => travel(p) - mid };
-  profiles.set(sole, profile); return profile;
+  profiles.set(sole, { heel, hy, hz, pitch: geo.pitch, bend: geo.bend, profile }); return profile;
 }
 
 /** forefoot-frame pose. Without a shoe the deformable floor contact is completed in Layer.plant. */

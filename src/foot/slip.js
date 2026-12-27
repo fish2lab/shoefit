@@ -1,5 +1,5 @@
 import { MathUtils, Matrix4, Vector3 } from 'three';
-import { load, heelLoad, rootPose, shoePitch, PERIOD, STANCE } from './gait.js';
+import { load, heelLoad, rootPose, shoePitch, PERIOD, STANCE, phaseLimit } from './gait.js';
 /**
  * Heel lift inside the shoe from a moment balance about the ball of the foot (one degree of freedom, radians, + = open).
  *   opens:  weight and inertia of the shoe's rear part, spring-back of the bent sole
@@ -16,7 +16,7 @@ const MATERIAL = {
   damping: 0.10,                                  // N m s / rad
 };
 const NP = 12, NS = 7, SMAX = 0.21, NG = 84, ARM = 0.10, START = 0.15, BACK = 0.613;      // BACK: rearward share of the strap's direction, see Strap.layout
-const cache = new Map(), wrap = (p) => p - Math.floor(p), wire = (T, p) => { const u = wrap(p) * NG, i = u | 0, t = u - i; return T[i % NG] * (1 - t) + T[(i + 1) % NG] * t; };
+const tables = new WeakMap(), wrap = (p) => p - Math.floor(p), wire = (T, p) => { const u = wrap(p) * NG, i = u | 0, t = u - i; return T[i % NG] * (1 - t) + T[(i + 1) % NG] * t; };
 
 /** load the foot puts on the shoe at each phase, for unit phase rate where it scales with it */
 function demand(geo, mass, sole) {
@@ -43,7 +43,10 @@ export class HeelSlip {
   static material = MATERIAL;
   static demand = demand;
   /** probe(phase, lift) poses the leg and returns {moment, grip}: N m per unit tissue stiffness */
-  constructor(key, geo, shoe, probe) {
+  constructor(head, key, geo, shoe, probe) {
+    // Same outfit names on a different bake have different contact moments.
+    if (!tables.has(head)) tables.set(head, new Map());
+    const cache = tables.get(head);
     this.back = geo.hz - geo.zb; let t = cache.get(key);
     if (!t) {
       t = { M: [], G: [], ...demand(geo, shoe.mass, shoe.stiff) };
@@ -82,7 +85,7 @@ export class HeelSlip {
   }
   /** follow the walk; after a scrub or a changed setting replay the step from the loaded heel, where the state is known to be closed */
   at(p, dt, o) {
-    const d = wrap(p - this.p), key = [o.mu, o.scale, o.strap].join(); if (d > 0.045 && d < 0.9999 || key !== this.key) { this.key = key; this.s = 0; this.p = START; return this.advance(p, 0, o); }
+    const d = wrap(p - this.p), key = [o.mu, o.scale, o.strap].join(); if (d > phaseLimit(dt) && d < 0.9999 || key !== this.key) { this.key = key; this.s = 0; this.p = START; return this.advance(p, 0, o); }
     if (o.support != null && d === 0) this.last = this.balance(p, 0, o);
     return d > 0.9999 || d === 0 ? this.s : this.advance(p, dt, o);
   }

@@ -2,7 +2,7 @@ import { Group, Mesh, Matrix4, Vector3, Vector4, CylinderGeometry, MeshBasicMate
 import { Layer } from './layer.js';
 import { HeelSlip } from './slip.js';
 import { Toes, ToeSkin, poseOf } from './toes.js';
-import { rootPose, heelSlip, heelLoad, load, shankLean, thighLean, lateral, onSpot, onBelt, outsole } from './gait.js';
+import { rootPose, heelSlip, heelLoad, load, shankLean, thighLean, lateral, onSpot, onBelt, outsole, phaseLimit } from './gait.js';
 import { SOCKS, skinOffset, biteOf, ribs } from '../sock/index.js';
 import { Tension, Ladders } from '../sock/tension.js';
 import { Shell } from '../sock/shell.js';
@@ -62,7 +62,7 @@ export class Leg {
     if (on) {
       const mats = look.shoe(shoe, U); for (const k of info.parts) if (mats[k]) this.parts[k] = add(partGeometry(m[`${shoe}.${k}`], this.M.z), mats[k], k === 'sole' || k === 'heel' ? 0 : k === 'lining' ? -1 : 1);
       this.topline = new Topline(); this.lobes = lobesOf(info, this.last); this.lobes.forEach((l, i) => U.uLobe.value[i].set(l.x, l.y, l.z, l.r2));
-      const model = new HeelSlip(`${shoe}-${foot}`, this.geo, K, (p, s) => this.probe(p, s)); this.slip = 0; this.surface(0.15, 0, {}); this.surfaceFinish(); if (K.strap) this.buildStrap(add, mats); this.slipModel = model; this.lastP = 0.15; this.learn();      // the pose everything was fitted in: the first update walks the strap from here to wherever the gait is
+      const model = new HeelSlip(head, `${shoe}-${foot}`, this.geo, K, (p, s) => this.probe(p, s)); this.slip = 0; this.surface(0.15, 0, {}); this.surfaceFinish(); if (K.strap) this.buildStrap(add, mats); this.slipModel = model; this.lastP = 0.15; this.learn();      // the pose everything was fitted in: the first update walks the strap from here to wherever the gait is
     }
     // the visible leg ends above the knee; an invisible caster keeps its shadow from ending there too
     this.capPivot.clear(); if (look.calf) { const cap = new Mesh(new CylinderGeometry(0.075, 0.066, 0.9, 24).translate(0, 1.03, 0.004), new MeshBasicMaterial({ colorWrite: false, depthWrite: false })); cap.position.x = this.K.x; cap.castShadow = true; cap.frustumCulled = false; cap.userData.noAO = true; this.capPivot.add(cap); }
@@ -137,7 +137,7 @@ export class Leg {
   knit(dt, { runs = 0 }) { this.tension?.update(this.beta, this.U.uHinge.value); if (this.ladders) { const l = this.ladders; if (l.list.length > runs) l.clear(); while (l.list.length < Math.min(3, runs)) l.snag(); l.update(dt); } this.shell?.update(); }
   update(p, dt, o) {
     // a scrubbed phase teleports the foot: put the strap back in its fitted pose and walk it to the new phase instead of letting it be run over
-    const jump = (q) => q - Math.round(q); if (this.strap && dt > 0 && Math.abs(jump(p - (this.lastP ?? p))) > 0.045) { this.strap.reset(); const d = jump(p - 0.15); for (let k = 0; k < 8; k++) { this.lastP = 0.15 + d * k / 8; this.update(((this.lastP % 1) + 1) % 1, 1 / 60, o); } }
+    const jump = (q) => q - Math.round(q); if (this.strap && dt > 0 && Math.abs(jump(p - (this.lastP ?? p))) > phaseLimit(dt)) { this.strap.reset(); const d = jump(p - 0.15); for (let k = 0; k < 8; k++) { this.lastP = 0.15 + d * k / 8; this.update(((this.lastP % 1) + 1) % 1, 1 / 60, o); } }
     this.lastP = p; this.options = o; this.lastDt = dt;
     this.surface(p, dt, o); if (!this.strap) { this.surfaceFinish(); this.knit(dt, o); }   // with a strap, normals are rebuilt once, after its imprint
     if (this.strap) {

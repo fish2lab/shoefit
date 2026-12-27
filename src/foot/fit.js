@@ -1,3 +1,4 @@
+import { phaseLimit } from './gait.js';
 import { HeelSlip } from './slip.js';
 /**
  * Fit numbers read off the solved surface of one leg (built with look.probe). Everything is in shoe rest space, metres.
@@ -28,7 +29,7 @@ export class FitProbe {
     this.configure(l.options);
     let d = this.prev == null ? 0 : (phase ?? p) - this.prev;
     if (phase == null) d -= Math.round(d);
-    if (d < -1e-9 || d > 0.045) { this.reset(); d = 0; }
+    if (d < -1e-9 || d > phaseLimit(l.lastDt)) { this.reset(); d = 0; }
     if (d > 1e-9 && l.lastDt > 0) {
       const rate = d / l.lastDt;
       if (this.rate != null && Math.abs(rate - this.rate) > 1e-6) this.reset();
