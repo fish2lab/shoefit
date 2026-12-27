@@ -30,7 +30,7 @@ export const tileFinish = (damp, { size = 0.150, joint = 0.0024, dark = [0.0085,
     // what the sole left
     vec2 q = vec2(st.y/uSize.x, (vW.x - uSize.z)/uSize.y + .5); vec2 dm = q.y > 0. && q.y < 1. ? texture2D(tDamp, q).rg : vec2(0.); float grain = v2(st*1500.)*.55 + v2(st*620.)*.45, w = dm.r, near = 1. - smoothstep(.00010, .00034, px);
     float film = smoothstep(0., .30, w - .42*(grain - .30)*mix(.35, 1., near))*smoothstep(.0, .06, w); vec3 bd = near > 0. ? beads(st, .00105, clamp(w, 0., 1.)) : vec3(0.); bd.z *= near*smoothstep(.02, .10, w);
-    float haze = clamp(film*.86 + dm.g*.42*(1. - film), 0., 1.);
+    float dew = .55*pow(clamp(dm.g/.45, 0., 1.), .667), haze = clamp(film*.86 + dew*(1. - film), 0., 1.);      // beads keep their footing while they shrink: cover goes as volume^2/3, .55 at most
     slope += bd.xy*bd.z*.42; vec3 nw = normalize(vec3(-slope.x, 1., -slope.y)), flatR = vec3(eye.x, -eye.y, eye.z), rr = reflect(eye, nw); rr.y = max(rr.y, .02); rr = normalize(rr);
     float L = 0., n = 0.; for (int i = 0; i < 8; i++) { float r = sqrt((float(i) + .5)/8.)*.020, a = float(i)*2.39996 + j; vec2 p = b + vec2(cos(a)*.6, sin(a)*1.4)*r; float d = texture2D(tReflD, p).r; if (d < 1.) { L += hitAt(p, d); n += 1.; } } L = n > 0. ? L/n : 0.;
     vec4 p0 = uVP*vec4(vW + flatR*max(L, .02), 1.), p1 = uVP*vec4(vW + rr*max(L, .02), 1.); b += clamp((p1.xy/p1.w - p0.xy/p0.w)*.5, -.2, .2);
