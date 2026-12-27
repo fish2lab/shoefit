@@ -7,7 +7,7 @@ export const footUniforms = () => ({ uCut: { value: 0 }, uBeta: { value: 0 }, uH
   uRun: { value: [new Vector4(), new Vector4(), new Vector4()] } });      // ladders in a sheer knit, sock/tension.js
 
 // ---------------------------------------------------------------- deformation shared by all layers of one shoe
-const VERT_PARS = /* glsl */`
+export const VERT_PARS = /* glsl */`
 attribute float aS; uniform float uBeta; uniform vec2 uHinge; uniform vec4 uLobe[4]; uniform float uLobeA[4]; uniform float uCrease; uniform float uShoe;
 vec2 rot2(vec2 v, float a){ float c = cos(a), s = sin(a); return vec2(c*v.x - s*v.y, s*v.x + c*v.y); }
 void creaseH(vec3 p, out float h, out float dz){ h = 0.; dz = 0.; for (int i = 0; i < 3; i++){ float c = uHinge.y + .013 - .0085*float(i) + p.x*(i==1?-.10:.08), w = .0019; float e = (p.z - c)/w; float g = exp(-e*e)*(i==1?1.:.7); h -= g; dz += g*2.*e/w; } }

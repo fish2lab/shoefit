@@ -8,7 +8,8 @@ import { HeelSlip } from './slip.js';
  *   pad    kPa per mm by region, from usual heel-pad and forefoot stiffness; insole: 3 mm of leather and foam. Estimates.
  *   sock   soft at first, then packed: p = k c / (1 - c / L), L = the part of its thickness that can go
  */
-const PAD = { heel: 26, arch: 9, ball: 30, toe: 20 }, INSOLE = 55, KNIT = 12, PACK = 0.65, TILT = 0.25, ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+export const KNIT = 12, PACK = 0.65;
+const PAD = { heel: 26, arch: 9, ball: 30, toe: 20 }, INSOLE = 55, TILT = 0.25, ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 export class Sole {
   constructor(leg) {
