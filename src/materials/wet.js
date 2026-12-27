@@ -31,5 +31,8 @@ export function wetted(o, soak, kind) {
   if (kind === 'thin') for (const slot of ['/*nap*/', '/*tau*/', '/*alpha*/']) requireSlot(frag.end, slot);
   if (kind === 'thin') frag.end = frag.end.replace('/*nap*/', '*(1. - .8*max(sat, film))').replace('/*tau*/', 'tau *= mix(1., uSoak.y, sat);').replace('/*alpha*/', /* glsl */`{ vec3 back = exp(-2.*ink); float least = min(back.r, min(back.g, back.b)), a = diffuseColor.a, b = 1. - (1. - a)*least; vec3 lit = totalDiffuse/max(diffuseColor.rgb, vec3(1e-4));
       outgoingLight = (outgoingLight*mix(a, 1., film) + (1. - a)*(back - least)*lit*vec3(.72, .421, .35)*(1. - .5*film))/max(b, .02); diffuseColor.a = b; if (film > 0.) { float up = max(b, film*.6); outgoingLight *= b/up; diffuseColor.a = up; } }`);
-  return { ...o, frag, vert: { pars: (o.vert?.pars || '') + ' attribute vec3 aTube; varying vec3 vTube;', main: (o.vert?.main || '') + ' vTube = aTube;' }, uniforms: { ...o.uniforms, ...soak }, key: o.key + '-wet' };
+  // a wet sheer knit is drawn onto the skin: sock/cling.js. From a quarter full, when the pores between the loops begin to join up
+  const cling = kind !== 'thin' ? ['', ''] : [' attribute vec4 aCling; uniform sampler2D tSoak; uniform vec4 uSoak;', /* glsl */` if (aCling.x > 0.) { float held = textureLod(tSoak, vec2(atan(aTube.y, aTube.x)/6.2831853, aTube.z), 0.).g/uSoak.x, k = smoothstep(.18, .55, held);
+    transformed = toBend(position - normal*aCling.x*k, normal); vNormal = normalize(normalMatrix*toBendN(position, normalize(mix(normal, aCling.yzw, k)))); }`];
+  return { ...o, frag, vert: { pars: (o.vert?.pars || '') + ' attribute vec3 aTube; varying vec3 vTube;' + cling[0], main: (o.vert?.main || '') + ' vTube = aTube;' + cling[1] }, uniforms: { ...o.uniforms, ...soak }, key: o.key + '-wet' };
 }

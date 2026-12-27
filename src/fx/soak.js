@@ -2,6 +2,7 @@ import { BufferAttribute, BufferGeometry, Color, DataTexture, FloatType, LinearF
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { VERT_PARS as bendGLSL } from '../materials/patch.js';
 import { KNIT, PACK } from '../foot/sole.js';
+import { Cling } from '../sock/cling.js';
 import { AIR, G, INK, KNITS, M, RHO, evaporation, wickOf } from './physics.js';
 
 /**
@@ -88,7 +89,7 @@ export class Soak {
     this.map = null; if (!knit) this.map = nearest(q.pos, r0 * C, all * C, outer);
     const tube = new Float32Array(outer.n * 3), put = (i, c, r) => { const a = (c + 0.5) / C * 2 * Math.PI; tube[i * 3] = Math.cos(a); tube[i * 3 + 1] = Math.sin(a); tube[i * 3 + 2] = (r - r0 + 0.5) / R; };
     if (knit) { for (let r = 0; r < all; r++) for (let c = 0; c < C; c++) put(r * C + c, c, r); for (let i = all * C; i < outer.n; i++) put(i, -0.5, all - 1); } else blend(outer, q, C, all, r0, R, tube);
-    outer.geometry.setAttribute('aTube', new BufferAttribute(tube, 3));
+    outer.geometry.setAttribute('aTube', new BufferAttribute(tube, 3)); if (leg.Sock.veil && leg.under && !leg.last) leg.cling = new Cling(outer, leg.under, q);
     // ---- static: size of the cells, and an uneven yarn
     const P = q.pos, at = (c, r) => ((r + r0) * C + (c + C) % C) * 3, len = (a, b) => Math.hypot(P[a] - P[b], P[a + 1] - P[b + 1], P[a + 2] - P[b + 2]), hu = new Float32Array(C * R), hv = new Float32Array(C * R); for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) { const u = Math.max(0, r - 1), w = Math.min(R - 1, r + 1); hu[r * C + c] = len(at(c - 1, r), at(c + 1, r)) / 2 * C; hv[r * C + c] = len(at(c, u), at(c, w)) / (w - u) * R; }
     const cell = new Float32Array(this.cols * this.rows * 4), mix = (f, x, y) => { x -= 0.5; y = Math.min(R - 1, Math.max(0, y - 0.5)); const i = Math.floor(x), j = Math.min(R - 2, Math.floor(y)), s = x - i, t = y - j, g = (a, b) => f[b * C + (a + C) % C]; return (g(i, j) * (1 - s) + g(i + 1, j) * s) * (1 - t) + (g(i, j + 1) * (1 - s) + g(i + 1, j + 1) * s) * t; }, wales = Float32Array.from({ length: 256 }, (_, i) => hash(i, 3)), K = this.knit = KNITS[leg.foot];

@@ -44,7 +44,7 @@ export class Leg {
     if (on) this.geo.sole = outsole(m[`${shoe}.sole`], m[`${shoe}.heel`], this.geo);
     const add = (geom, mat, shoeSign = 0, cast = true) => { const o = new Mesh(geom, mat); o.frustumCulled = false; o.castShadow = cast; o.receiveShadow = true; o.customDepthMaterial = depthMaterial(U, shoeSign); this.root.add(o); return o; };
     // ---- skin and sock layers
-    this.skin = null; this.sock = null; this.ankleCloth = null; this.tension = null; this.ladders = null; this.shell = null; this.pressure = null; const bite = this.bite = biteOf(S, m.skin.pos);
+    this.skin = null; this.sock = null; this.ankleCloth = null; this.tension = null; this.ladders = null; this.shell = null; this.cling = null; this.pressure = null; const bite = this.bite = biteOf(S, m.skin.pos);
     if (look.under || !S.mesh) { this.skin = new Layer(m.skin, head, S.skinAbove ? (p, i) => p[i + 1] > S.skinAbove : null, { rigidCalf: true, probe: look.probe && !S.mesh }); add(this.skin.geometry, look.skin(U, !!S.veil, S.veil && !on ? 0.0015 : 0), 0, look.calf); this.skin.bakeOffsets(skinOffset(S, this.skin.bind, on, bite)); if (S.veil) this.skin.shrink(); }
     if (S.mesh) {
       const q = m[S.mesh]; this.sock = new Layer(q, head, null, { thickness: S.t, rigidCalf: !!S.rigidCalf, probe: look.probe }); const { bind, knit } = this.sock;
@@ -134,7 +134,7 @@ export class Leg {
   }
   surfaceFinish() { this.outer.finish(); this.under?.finish(); }
   /** what the knit does once the surface is final */
-  knit(dt, { runs = 0 }) { this.tension?.update(this.beta, this.U.uHinge.value); if (this.ladders) { const l = this.ladders; if (l.list.length > runs) l.clear(); while (l.list.length < Math.min(3, runs)) l.snag(); l.update(dt); } this.shell?.update(); }
+  knit(dt, { runs = 0 }) { this.tension?.update(this.beta, this.U.uHinge.value); if (this.ladders) { const l = this.ladders; if (l.list.length > runs) l.clear(); while (l.list.length < Math.min(3, runs)) l.snag(); l.update(dt); } this.shell?.update(); this.cling?.update(); }
   update(p, dt, o) {
     // a scrubbed phase teleports the foot: put the strap back in its fitted pose and walk it to the new phase instead of letting it be run over
     const jump = (q) => q - Math.round(q); if (this.strap && dt > 0 && Math.abs(jump(p - (this.lastP ?? p))) > phaseLimit(dt)) { this.strap.reset(); const d = jump(p - 0.15); for (let k = 0; k < 8; k++) { this.lastP = 0.15 + d * k / 8; this.update(((this.lastP % 1) + 1) % 1, 1 / 60, o); } }
