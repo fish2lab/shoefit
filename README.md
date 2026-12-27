@@ -87,7 +87,7 @@ Node 20+、pnpm、WebGL2。`pnpm start` 启动。默认薄白丝配玛丽珍，�
 node tools/cues.mjs > cues.json                       # 从分镜表算出每一声脚步的时刻
 uv run --with numpy --with scipy --with soundfile python tools/score.py cues.json score.wav ~/Downloads/salamander
 (echo "globalThis.ARGS={out:'/abs/frames',port:5192,w:1920,h:1080,dpr:2,n:24,pages:3}"; cat tools/film.js) | ego-browser nodejs      # 4K，断点续渲；中途停下用 touch /abs/frames/STOP
-ffmpeg -framerate 30 -i /abs/frames/%05d.jpg -i score.wav -shortest -c:v hevc_videotoolbox -b:v 60M -tag:v hvc1 -pix_fmt yuv420p -c:a aac -b:a 256k -movflags +faststart film.mp4
+tools/encode.sh /abs/frames film score.wav film.mp4  # 按 manifest.json 验帧及音视频时长
 ```
 
 配乐是穆索尔斯基《图画展览会》的「漫步」，一音一步，用 Salamander 钢琴采样演奏；脚步、水声和零件声由同一份分镜表合成。
@@ -176,9 +176,9 @@ node tools/measure.mjs --frames 21 --toes rest,curl,lift   # 不开浏览器：�
 # 液体检查和截图依赖源码，以下改用 pnpm dev --port 5188
 (echo "globalThis.ARGS={revision:'$(git rev-parse HEAD)'}"; cat tools/liquid.js) | ego-browser nodejs  # 分项只写本次读数并列出缺项
 (echo "globalThis.ARGS={out:'$PWD/node_modules/.foot34/shots'};"; cat tools/lib.js tools/foot34.js) | ego-browser nodejs
-(echo "globalThis.ARGS={out:'/abs/tmp'}"; cat tools/capture.js) | ego-browser nodejs && tools/encode.sh /abs/tmp
+(echo "globalThis.ARGS={out:'/abs/tmp'}"; cat tools/capture.js) | ego-browser nodejs && tools/encode.sh /abs/tmp walk compare
 (echo "globalThis.ARGS={out:'/abs/cmp'}"; cat tools/compare.js) | ego-browser nodejs && tools/compare.sh /abs/cmp docs/comparison.jpg
-(echo "globalThis.ARGS={out:'/abs/new',root:'$PWD'}"; cat tools/lib.js tools/record.js) | ego-browser nodejs && tools/encode.sh /abs/new   # 贴合分析、湿地面；加 only:'new' 录瓷砖、坐姿、镜前
+(echo "globalThis.ARGS={out:'/abs/new',root:'$PWD'}"; cat tools/lib.js tools/record.js) | ego-browser nodejs && tools/encode.sh /abs/new fit wet   # 加 only:'new' 录制后，编码参数改为 scenes
 ```
 
 重新烘焙需要 bpy、NumPy、SciPy、scikit-image：
