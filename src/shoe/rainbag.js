@@ -13,6 +13,7 @@ import { patch, P, rgb } from '../materials/patch.js';
  */
 const RAINBAG_FRAG = {
   pars: /* glsl */`
+    uniform float uShoeFog, uFogBuild, uFogTime;
     float rbH(vec2 p){ vec3 q = fract(p.xyx*vec3(.1031,.1030,.0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y)*q.z); }
     float rbN(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f); return mix(mix(rbH(i), rbH(i+vec2(1.,0.)), f.x), mix(rbH(i+vec2(0.,1.)), rbH(i+1.), f.x), f.y); }
     // Sharp crumpled polyethylene crease facets + vertical pleat folds near the rubber band cinch
@@ -23,7 +24,7 @@ const RAINBAG_FRAG = {
       float pleat = sin(p.x*16. + r.y*14.)*exp(-pow((r.y - .255)/.045, 2.));
       return (1. - f1)*.55 + (1. - f2)*.30 + pleat*.22;
     }
-    // Subtle clear convex water beads on exterior PE film: returns (slope.x, slope.y, mask) so droplets sparkle like glass, never chalky white dots!
+    // Subtle clear convex water beads on PE film: returns (slope.x, slope.y, mask)
     vec3 rbDrops(vec2 p, float scale){
       vec2 q = p*scale, i = floor(q), f = fract(q) - .5;
       float rnd = rbH(i + scale);
@@ -35,13 +36,23 @@ const RAINBAG_FRAG = {
       if (r2 > 1.) return vec3(0.);
       return vec3(d, 1. - smoothstep(.78, 1., sqrt(r2)));
     }
-    float gCr;`,
+    float gCr, gMist;`,
   color: /* glsl */`
     gCr = crinkle(vRest);
+    // Strict thermodynamic containment: warm vapor is sealed BELOW the rubber band (y < 0.256 m) and condenses onto the inner plastic wall; ZERO mist above the band!
+    {
+      float sealed = smoothstep(.025, .085, vRest.y) * (1. - smoothstep(.232, .256, vRest.y));
+      float ang = atan(vRest.x, vRest.z - .06);
+      float cloud = .38 + .62 * rbN(vec2(ang * 3.8, vRest.y * 18. - uFogTime * 0.025));
+      float streak = .70 + .30 * rbN(vec2(ang * 19., vRest.y * 5.5 - uFogTime * 0.05));
+      float beads = .60 + .40 * rbN(vec2(ang * 40., vRest.y * 175.));
+      float lvl = clamp(uShoeFog * (0.35 + 0.90 * uFogBuild), 0.0, 1.3);
+      gMist = clamp(sealed * cloud * streak * beads * lvl * 0.65, 0.0, 0.85);
+    }
     diffuseColor.rgb = vec3(.90, .93, .97);`,
-  rough: 'roughnessFactor = mix(.045, .18, gCr);',
+  rough: 'roughnessFactor = mix(mix(.045, .18, gCr), .44, gMist);',
   normal: /* glsl */`
-    normal = bumpN(-vViewPosition, normal, gCr*.0011);`,
+    normal = bumpN(-vViewPosition, normal, gCr*.0011 + gMist * (rbN(vRest.xz * 260. + vRest.y * 180.) - .5) * .00028);`,
   end: /* glsl */`
     {
       vec3 Vv = normalize(vViewPosition);
@@ -50,27 +61,23 @@ const RAINBAG_FRAG = {
       float fres = pow(1. - ndv, 2.8);
       vec3 wv = inverseTransformDirection(Vv, viewMatrix);
       vec3 wn = inverseTransformDirection(Nv, viewMatrix);
-      // Clear exterior rain beads tilt local reflection normal for tiny crisp specular pinpoints instead of white spots
+      // Clear exterior rain beads + inner trapped condensation beads tilt local reflection normal
       vec2 cylUv = vec2(atan(vRest.x, vRest.z - .06)*0.08, vRest.y);
       vec3 d1 = rbDrops(cylUv, 130.), d2 = rbDrops(cylUv + .31, 210.);
       vec3 dr = d1.z > d2.z ? d1 : d2;
-      float dropMask = dr.z * smoothstep(.24, .03, vRest.y);
+      float dropMask = dr.z * smoothstep(.255, .025, vRest.y);
       vec3 dn = normalize(wn + vec3(dr.x, dr.y, 0.) * dropMask * 0.55);
       vec3 wr = reflect(-wv, dn);
-      // Crisp thin polyethylene crease highlights + delicate raindrop glints + subtle warm trapped inner condensation mist
-      float sp1 = pow(max(dot(wr, normalize(vec3(.28, .92, .22))), 0.), mix(110., 200., dropMask))*2.6;
-      float sp2 = pow(max(dot(wr, normalize(vec3(.34, .12, .93))), 0.), 65.)*1.45;
-      float sp3 = pow(max(dot(wr, normalize(vec3(-.65, .55, -.52))), 0.), 45.)*0.90;
+      float sharp = mix(1.0, 0.45, gMist);
+      float sp1 = pow(max(dot(wr, normalize(vec3(.28, .92, .22))), 0.), mix(110., 200., dropMask) * sharp)*2.5;
+      float sp2 = pow(max(dot(wr, normalize(vec3(.34, .12, .93))), 0.), 65. * sharp)*1.40;
+      float sp3 = pow(max(dot(wr, normalize(vec3(-.65, .55, -.52))), 0.), 45.)*0.85;
       float dropEdge = dropMask * smoothstep(.45, .95, length(dr.xy)) * 0.28;
-      // Warm trapped interior fogging (soft localized moisture haze around warm ankle & lower shin under the rubber band)
-      float fogBand = smoothstep(.035, .115, vRest.y) * (1. - smoothstep(.205, .260, vRest.y));
-      float fogPatch = .45 + .55*rbN(vec2(atan(vRest.x, vRest.z - .06)*4.2, vRest.y*20.));
-      float fogBeads = .68 + .32*rbN(vec2(atan(vRest.x, vRest.z - .06)*36., vRest.y*160.));
-      float innerMist = fogBand * fogPatch * fogBeads * 0.44;
+      // Trapped inner condensation mist strictly bounded inside the sealed bag chamber below the rubber band
       vec3 sheen = vec3(.94, .97, 1.0)*(fres*.78 + sp1 + sp2 + sp3 + dropEdge);
-      vec3 mistCol = vec3(.92, .94, .97) * innerMist * (0.50 + 0.50 * fres);
+      vec3 mistCol = vec3(.91, .94, .97) * gMist * (0.48 + 0.52 * fres);
       outgoingLight = outgoingLight*.20 + vec3(.86, .90, .95)*(.06 + .28*fres + .14*gCr*fres) + mistCol + sheen;
-      diffuseColor.a = clamp(.09 + .58*fres + .12*gCr*fres + innerMist*.44 + clamp(sp1 + sp2, 0., 1.)*.50 + dropEdge*.45, .08, .88);
+      diffuseColor.a = clamp(.09 + .58*fres + .12*gCr*fres + gMist*.54 + clamp(sp1 + sp2, 0., 1.)*.48 + dropEdge*.42, .08, .92);
     }`,
 };
 

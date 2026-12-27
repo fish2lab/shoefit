@@ -513,25 +513,12 @@ export class TactileLab {
       this.stage.still.wake();
     }
 
-    // Update 3D gel splatter & 3D viscous filaments
-    const med = FLUIDS[this.S.medium] || FLUIDS.honey;
+    // Update 3D gel splatter, organic surface rivulets & 3D viscous filaments/pendants
+    const med = FLUIDS[this.S.medium] || FLUIDS.cream;
     this.gel.update(dt, { legs, soak: act?.soak || null, strings: this.strings, belt });
     this.strings.autoSpawn(legs, this.gel, med, dt, belt);
     this.strings.update(dt, belt);
     this.dryer.update(dt);
-
-    // Trigger procedural substrate foley on foam/sand/ice (standard floor steps are synthesized by core/sound.js)
-    if (this.audio.enabled && this.S.playing && this.S.scene === 'foam' && legs.length) {
-      const surface = this.S.substrate || 'foam';
-      legs.forEach((l, i) => {
-        if (!l || l.motion) return;
-        const w = l.weight(l.lastP ?? 0);
-        if (w > 0.35 && (this.prevLoads[i] || 0) <= 0.35) {
-          this.audio.step(surface, l.shoe !== 'none');
-        }
-        this.prevLoads[i] = w;
-      });
-    }
   }
 
   get busy() {

@@ -73,26 +73,75 @@ const SOLE_WET = { pars: 'uniform float uWet;', color: 'float soak = uWet*(1. - 
 
 /** Transparent crystal PVC & jewel-grade optical amber resin/jelly shoe shader:
  *  Keeps underlying bare toes, toenails, sheer stockings and wet films visible inside.
- *  Amber mode uses Beer-Lambert optical density (saturated cognac-amber tint, deep espresso-amber curved walls
- *  & thickened penny saddle, crisp glassy studio/window reflections, luminous backlit honey rim caustics). */
+ *  Includes physically grounded windshield-style inner condensation fogging (uShoeFog * uFogBuild):
+ *   - Warm moisture accumulates on the cool enclosed inner toe-box & side walls (tapering clear at the ventilated open collar),
+ *   - Where warm toes/knuckles/instep press flush against the inner PVC wall (uLobe / uRay), frost coalesces into
+ *     glossy wiped contact-smear prints ringed by a bright milky frosted breath halo & coalesced micro-dew beads! */
 const CRYSTAL_SHELL = {
   pars: /* glsl */`
-    uniform vec3 uCrystalTint, uCrystalDeep, uCrystalRim; uniform float uCrystalOp, uShoeFog, uHole, uBand, uAmber;
-    float cFogField(vec3 r){
-      float toe = smoothstep(.138, .206, r.z)*smoothstep(.012, .036, r.y);
-      float breath = .55 + .45*vn(r*vec3(85., 65., 85.));
-      float micro = .65 + .35*vn(r*vec3(420., 420., 420.));
-      return toe*breath*micro*uShoeFog*mix(1., .24, uAmber);
-    }`,
+    uniform vec3 uCrystalTint, uCrystalDeep, uCrystalRim;
+    uniform float uCrystalOp, uShoeFog, uFogBuild, uFogTime, uHole, uBand, uAmber;
+    uniform vec4 uLobe[4], uRay[5];
+    uniform float uLobeA[4];
+    float cH2(vec2 p){ vec3 q = fract(p.xyx*vec3(.1031,.1030,.0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y)*q.z); }
+    // Ultra-fine microscopic coalesced condensation micro-beads inside fogged PVC/glass (realistic glistening sheen, NOT large polka dots)
+    float cCondBeads(vec2 p, float scale){
+      vec2 q = p*scale, i = floor(q), f = fract(q) - .5;
+      float r = cH2(i + scale);
+      if (r < .72) return 0.;
+      vec2 c = (vec2(cH2(i + 3.1), cH2(i + 17.7)) - .5)*.62;
+      float rad = .09 + .11*cH2(i + 7.3);
+      return smoothstep(rad, rad*.25, length(f - c));
+    }
+    // Returns vec3(frostedMist, wipedContactSmear, haloEdge) on the inner clear wall!
+    vec3 cFogField(vec3 r){
+      float lvl = clamp(uShoeFog * (0.30 + 0.95 * uFogBuild), 0.0, 1.35);
+      if (lvl < 0.005) return vec3(0.0);
+      // Enclosed cavity mask: strongest inside warm toe box & lower sides; fades smoothly to clear near ventilated open topline
+      float toeCav = smoothstep(.100, .168, r.z) * smoothstep(.007, .026, r.y) * (1. - smoothstep(.046, .064, r.y));
+      float sideCav = smoothstep(.032, .092, r.z) * (1. - smoothstep(.145, .192, r.z)) * smoothstep(.007, .021, r.y) * (1. - smoothstep(.034, .056, r.y)) * smoothstep(.020, .034, abs(r.x));
+      float cavity = clamp(toeCav + sideCav * 0.62, 0.0, 1.0);
+      // Organic domain-warped car-windshield condensation clouding + fine frost grain + delicate vertical weep streaks
+      vec3 warp = vec3(vn(r * 75.) - .5, vn(r * 75. + 5.2) - .5, vn(r * 75. + 11.7) - .5) * .009;
+      vec3 rw = r + warp;
+      float cloud = .40 + .60 * vn(rw * vec3(46., 42., 46.) + vec3(0., -uFogTime * 0.015, 0.));
+      float blotch = .55 + .45 * vn(rw * vec3(115., 95., 115.) + 3.1);
+      float grain = .65 + .35 * vn(r * vec3(340., 340., 340.));
+      float streaks = .74 + .26 * vn(vec3(rw.x * 185., r.y * 32. - uFogTime * 0.04, rw.z * 185.));
+      // Organic blotchy contact smears where warm toes & instep brush the inner PVC wall (NO geometric O-ring donuts!)
+      float contact = 0.0;
+      for (int i = 0; i < 4; i++) {
+        vec3 dq = rw - uLobe[i].xyz;
+        float w = exp(-dot(dq, dq) / max(uLobe[i].w * 1.65, 1e-4));
+        contact = max(contact, w * (0.48 + clamp(uLobeA[i] * 120.0, 0.0, 0.42)));
+      }
+      for (int d = 0; d < 5; d++) {
+        vec2 tipXZ = uRay[d].xy * 0.001 + uRay[d].zw * (0.034 - float(d) * 0.0038);
+        float dToe = length((rw.xz - tipXZ) * vec2(0.95, 0.80));
+        float yNear = smoothstep(.008, .024, r.y) * (1. - smoothstep(.034, .052, r.y));
+        contact = max(contact, exp(-(dToe * dToe) / 0.00024) * yNear * (0.55 + 0.40 * blotch));
+      }
+      // Inside a contact smear: frost clears organically into a damp glossy patch; soft irregular breath mist clusters around its outer edge
+      float smear = smoothstep(0.42, 0.88, contact) * cavity * clamp(lvl, 0., 1.);
+      float halo = smoothstep(0.10, 0.48, contact) * (1.0 - smoothstep(0.46, 0.88, contact)) * blotch * cavity * clamp(lvl, 0., 1.);
+      float frost = clamp(cavity * cloud * blotch * grain * streaks * lvl * (1.0 - 0.56 * smear) + halo * 0.22, 0.0, 1.0);
+      return vec3(frost, smear, halo);
+    }
+    vec3 gFog;`,
   color: /* glsl */`
     if (uBand > .5) {
       vec2 q = vec2(vSeam.x, mod(vSeam.y - uHole + .0045, .009) - .0045);
       if (vSeam.y > uHole - .005 && length(q) < .00105) discard;
     }
-    float cFog = uBand > .5 ? 0. : cFogField(vRest);
-    diffuseColor.rgb = mix(uCrystalTint, vec3(.93, .95, .98), cFog*.45);`,
-  rough: 'roughnessFactor = mix(mix(.040, .016, uAmber), .42, uBand > .5 ? 0. : cFogField(vRest));',
-  normal: 'normal = bumpN(-vViewPosition, normal, (vn(vRest*vec3(110., 110., 110.)) - .5)*mix(.000040, .000014, uAmber));',
+    gFog = uBand > .5 ? vec3(0.) : cFogField(vRest);
+    vec3 fogTint = mix(vec3(.92, .95, .98), vec3(.96, .84, .66), uAmber * 0.65);
+    diffuseColor.rgb = mix(uCrystalTint, fogTint, gFog.x * mix(.65, .36, uAmber));`,
+  rough: 'roughnessFactor = mix(mix(.040, .016, uAmber), mix(.52, .34, uAmber), gFog.x * (1. - .65 * gFog.y));',
+  normal: /* glsl */`
+    {
+      float beadH = gFog.x * (cCondBeads(vRest.xz, 340.) * .00018 + (vn(vRest * 420.) - .5) * .00016);
+      normal = bumpN(-vViewPosition, normal, (vn(vRest*vec3(110., 110., 110.)) - .5)*mix(.000040, .000014, uAmber) + beadH);
+    }`,
   end: /* glsl */`
     {
       vec3 Vv = normalize(vViewPosition);
@@ -100,22 +149,22 @@ const CRYSTAL_SHELL = {
       float ndv = abs(dot(Nv, Vv));
       float fres = pow(1. - ndv, mix(3.0, 2.1, uAmber));
       float edge = pow(1. - ndv, mix(5.0, 3.6, uAmber));
-      float fog = uBand > .5 ? 0. : cFogField(vRest);
+      float frost = gFog.x, smear = gFog.y, halo = gFog.z;
       vec3 wv = inverseTransformDirection(Vv, viewMatrix);
       vec3 wn = inverseTransformDirection(Nv, viewMatrix);
       vec3 wr = reflect(-wv, wn);
-      // Razor-sharp glass specular from studio overhead softbox, angled window card, side fill, and rear rim
-      float lTop   = pow(max(dot(wr, normalize(vec3(.30, .92, .24))), 0.), mix(180., 340., uAmber));
-      float lWin   = pow(max(dot(wr, normalize(vec3(.55, .64, .54))), 0.), mix(55., 110., uAmber));
-      float lSide  = pow(max(dot(wr, normalize(vec3(.34, .14, .93))), 0.), mix(70., 140., uAmber));
+      // Razor-sharp glass specular (softens over frosted condensation, stays crisp over wiped wet toe smears!)
+      float sharp = mix(1.0, 0.35, frost * (1.0 - 0.7 * smear));
+      float lTop   = pow(max(dot(wr, normalize(vec3(.30, .92, .24))), 0.), mix(180., 340., uAmber) * sharp);
+      float lWin   = pow(max(dot(wr, normalize(vec3(.55, .64, .54))), 0.), mix(55., 110., uAmber) * sharp);
+      float lSide  = pow(max(dot(wr, normalize(vec3(.34, .14, .93))), 0.), mix(70., 140., uAmber) * sharp);
       float lRim   = pow(max(dot(wr, normalize(vec3(-.68, .50, -.54))), 0.), 65.);
-      float broad  = pow(max(dot(wr, normalize(vec3(.38, .82, .42))), 0.), 16.);
+      float broad  = pow(max(dot(wr, normalize(vec3(.38, .82, .42))), 0.), 14.);
 
       // Subtle amber tortoise-resin organic optical depth & Beer-Lambert path darkening on curved walls
       float swirl = uAmber * (0.78 + 0.44 * vn(vRest * vec3(24., 20., 30.) + vec3(1.4)));
       float path = clamp(1.0 / max(ndv, 0.24) - 1.0, 0.0, 3.0);
       vec3 beerCol = mix(uCrystalTint, uCrystalDeep, clamp(path * 0.56 * swirl, 0.0, 1.0));
-      // Molten honey internal backlit caustic along curved rims & toe dome
       float caustic = uAmber * pow(max(dot(-wv, normalize(vec3(.34, .78, .52) + wn * .42)), 0.), 2.6) * (0.30 + 0.70 * fres);
 
       vec3 prism = vec3(.95, .98, 1.04) + vec3(.06, -.02, -.05)*sin(vRest.z*60. + ndv*8.)*edge*(1. - uAmber);
@@ -124,13 +173,17 @@ const CRYSTAL_SHELL = {
         beerCol*(.56 + .52*fres) + uCrystalRim*(.16*fres + .54*edge + caustic*.92),
         uAmber
       );
-      vec3 mistCol = vec3(.88, .91, .95)*fog*(.35 + .45*fres);
+      // Windshield-style backlit milky condensation scatter + soft irregular frosted halo + ultra-fine sparkling micro-dew!
+      float beads = (frost + halo) * max(cCondBeads(vRest.xz, 340.), cCondBeads(vRest.zy + .3, 460.) * .75);
+      vec3 mistBase = mix(vec3(.88, .92, .97), vec3(.98, .82, .62), uAmber * 0.68);
+      vec3 mistCol = mistBase * (frost * (.46 + .48 * fres + .40 * broad) + halo * .18) + vec3(1.0, .98, .96) * beads * (.12 + .58 * broad);
       vec3 specTint = mix(vec3(1.0, .99, .97), vec3(1.0, .93, .80), uAmber * 0.42);
-      vec3 glints = specTint*(lTop*mix(3.2, 5.4, uAmber) + lWin*mix(.35, 1.45, uAmber) + lSide*mix(1.55, 2.4, uAmber) + lRim*.95 + broad*mix(.06, .16, uAmber))*(.38 + .62*fres);
+      vec3 glints = specTint*(lTop*mix(3.2, 5.4, uAmber) + lWin*mix(.35, 1.45, uAmber) + lSide*mix(1.55, 2.4, uAmber) + lRim*.95 + broad*mix(.06, .16, uAmber))*(.38 + .62*fres)*mix(1., .42, frost*(1. - .75*smear));
       outgoingLight = outgoingLight*mix(.14 + .32*fres, .22 + .36*fres, uAmber) + glassCol + mistCol + glints;
-      // Amber resin: deeper saturated jewel opacity so white socks glow warm amber inside rather than chalky beige
-      float baseA = mix(uCrystalOp, mix(.88, .95, uAmber), fres) + fog*.28;
-      diffuseColor.a = clamp(baseA + clamp(lTop + lWin*.55 + lSide*.65, 0., 1.)*.58, .12, .97);
+      // Frosted inner condensation turns glass milky-translucent (like a steamed car window), while wiped toe smears stay clearer!
+      float mistAlpha = (frost * mix(.52, .30, uAmber) + halo * mix(.14, .09, uAmber) + beads * .09) * (1.0 - 0.35 * smear);
+      float baseA = mix(uCrystalOp, mix(.88, .95, uAmber), fres) + mistAlpha;
+      diffuseColor.a = clamp(baseA + clamp(lTop + lWin*.55 + lSide*.65, 0., 1.)*.55, .12, .97);
     }`,
 };
 

@@ -69,7 +69,7 @@ export function makePanel({ S, set, scene, act, stat, stage, tools }) {
     $('#tint-row').hidden = has('grid') || !SOCKS[S.foot].veil;
     $('#denier').value = S.denier;
     $('#fog').value = S.fog;
-    $('#fog').parentElement.hidden = !SHOES[S.shoe].clear;
+    $('#fog').parentElement.hidden = !(SHOES[S.shoe].clear || SHOES[S.shoe].rainbag);
     $('#steam').textContent = S.steam ? '热气 ON' : '热气';
     $('#steam').classList.toggle('on', S.steam);
     $('#sound').textContent = S.sound ? '声音 ON' : '声音 OFF';

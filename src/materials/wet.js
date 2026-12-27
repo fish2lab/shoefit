@@ -9,30 +9,48 @@ import { soakGLSL } from '../fx/soak.js';
  */
 const PARS = /* glsl */`${soakGLSL}
   uniform float uInked, uWindow; uniform vec3 uAbsorbA, uAbsorbB, uFilmTint; uniform vec4 uFilmOpt;
-  vec4 lq; float sat, film, dome, gelCov; vec3 dyed(vec2 m){ return uAbsorbA*m.x + uAbsorbB*m.y; }
+  vec4 lq; float sat, film, dome, thickBody, gelCov, milk, wetSlope; vec3 dyed(vec2 m){ return uAbsorbA*m.x + uAbsorbB*m.y; }
   // what a tall window beside the lens throws back off the film: the lamps are overhead, and a film on an upright leg never faces them
   float window(vec3 r){ vec3 z = normalize(vec3(.34, .10, .94)), x = normalize(cross(vec3(0., 1., 0.), z)); vec2 a = vec2(dot(r, x), r.y - z.y)/vec2(.055, .26); a *= a; return dot(r, z) > 0. ? exp(-a.x*a.x - a.y*a.y) : 0.; }`;
-const FETCH = /* glsl */` lq = soakAt(vec2(0.)); sat = clamp(lq.g/uSoak.x, 0., 1.); film = smoothstep(6.*uFilmOpt.x, 45.*uFilmOpt.x, lq.r); dome = smoothstep(32., 240., lq.r); gelCov = uFilmOpt.w*(1. - exp(-lq.r*.0052))*film; vec3 ink = dyed(lq.ba) + (uAbsorbA + uAbsorbB)*lq.r*uInked;`;
+const FETCH = /* glsl */` lq = soakAt(vec2(0.)); sat = clamp(lq.g/uSoak.x, 0., 1.); film = smoothstep(5.*uFilmOpt.x, 38.*uFilmOpt.x, lq.r); dome = smoothstep(32., 245., lq.r); thickBody = smoothstep(75., 420., lq.r); milk = smoothstep(.62, .88, dot(uFilmTint, vec3(.3, .5, .2))); gelCov = uFilmOpt.w * smoothstep(.04, .95, (1. - exp(-lq.r * .0038)) * (0.22 + 0.78 * thickBody)) * film; wetSlope = 0.; vec3 ink = dyed(lq.ba) + (uAbsorbA + uAbsorbB)*lq.r*uInked;`;
 // Over the height of a loop, about 40 um, a film is flat and the stitches under it no longer count. The directions around and along the tube come from the solver's own map of where the tube is
 const NORMAL = /* glsl */`if (lq.r > 2.) { vec2 q = tubeAt(), o = vec2(1., 0.); vec2 g = 1.5*uGrid; vec3 a = (textureLod(tWhere, q + vec2(g.x, 0.), 0.).xyz - textureLod(tWhere, q - vec2(g.x, 0.), 0.).xyz)/(2.*g.x), b = (textureLod(tWhere, q + vec2(0., g.y), 0.).xyz - textureLod(tWhere, q - vec2(0., g.y), 0.).xyz)/(2.*g.y);      // m per turn, per length
-  vec2 s = vec2(soakAt(o).r - soakAt(-o).r, soakAt(o.yx).r - soakAt(-o.yx).r)*.5e-6*uSoak.zw*uFilmOpt.z; vec3 lean = (viewMatrix*vec4(a*s.x/max(dot(a, a), 1e-9) + b*s.y/max(dot(b, b), 1e-9), 0.)).xyz; float l = length(lean); lean *= min(1., .92/max(l, 1e-6));
+  vec2 s = vec2(soakAt(o).r - soakAt(-o).r, soakAt(o.yx).r - soakAt(-o.yx).r)*.5e-6*uSoak.zw*uFilmOpt.z; vec3 lean = (viewMatrix*vec4(a*s.x/max(dot(a, a), 1e-9) + b*s.y/max(dot(b, b), 1e-9), 0.)).xyz; float l = length(lean); lean *= min(1., .98/max(l, 1e-6));
+  wetSlope = clamp(l, 0., 1.);
   vec3 up = normalize((viewMatrix*vec4(cross(b, a), 0.)).xyz); up *= sign(dot(up, nonPerturbedNormal)); normal = normalize(mix(normal, normalize(up - lean), film)); }`;
-const SHINE = /* glsl */`{ vec3 Vv = normalize(vViewPosition); float ndv = max(dot(normal, Vv), 0.), fr = .02 + .98*pow(1. - ndv, 5.); vec3 wv = inverseTransformDirection(Vv, viewMatrix), wr = reflect(-wv, inverseTransformDirection(normal, viewMatrix));
-  // bright window highlight + crisp overhead studio specular + luminous translucent honey/jelly subsurface glow (never darkens to black!)
-  float upSpec = pow(max(dot(wr, normalize(vec3(.25, .92, .28))), 0.), mix(90., 240., dome));
-  float rimGlow = pow(1. - ndv, 2.0);
-  vec3 gelBody = uFilmTint*(.18 + .32*dome + .42*rimGlow);
-  outgoingLight = mix(outgoingLight, outgoingLight*mix(vec3(1.), uFilmTint*.92, .65) + gelBody*.55, gelCov);
-  outgoingLight += mix(vec3(1.), uFilmTint, .25)*(film*fr*window(wr)*9.*uWindow*uFilmOpt.y + film*upSpec*1.25*uFilmOpt.y); }`;
-const ROUGH = 'roughnessFactor = mix(mix(roughnessFactor, roughnessFactor*.72, sat), mix(.075, .032, clamp(uFilmOpt.y - 1., 0., 1.)), film);', PHYS = 'material.sheenColor *= 1. - .85*max(sat, film);';
+const SHINE = /* glsl */`{ vec3 Vv = normalize(vViewPosition); float ndv = max(dot(normal, Vv), 0.), fr = .025 + .975*pow(1. - ndv, 4.6);
+  vec3 wv = inverseTransformDirection(Vv, viewMatrix), wWetN = normalize(inverseTransformDirection(normal, viewMatrix));
+  vec3 wBaseN = normalize(inverseTransformDirection(nonPerturbedNormal, viewMatrix));
+  vec3 wr = reflect(-wv, wWetN);
+  // Contact / refraction undercut shadow beneath the downward-facing convex belly & thick rim edges of veins/drops
+  vec3 keyDir = normalize(vec3(.28, .90, .34));
+  float slopeShade = clamp((dot(wBaseN, keyDir) - dot(wWetN, keyDir)) * 1.95, 0., 1.);
+  float edgeRim = smoothstep(.08, .52, wetSlope) * (.32 + .68 * max(0., -wWetN.y + .28));
+  float undercut = dome * film * (0.14 + 0.28 * uFilmOpt.w) * clamp(slopeShade * 0.85 + edgeRim * 0.55, 0., 1.);
+  outgoingLight *= 1.0 - undercut;
+  // Thickness-graded opalescence (NEVER opaque white paint!): thin edges stay glassy clear, thick pooled veins/drops turn pearlescent semi-translucent!
+  float rimGlow = pow(1. - ndv, 2.2);
+  float litWrap = 0.56 + 0.44 * max(dot(wWetN, keyDir), 0.);
+  // Subtle skin/stocking warmth bleeds through the translucent opalescent body
+  vec3 pearlCol = mix(outgoingLight * 1.10, uFilmTint * (0.72 + 0.26 * litWrap + 0.16 * rimGlow), 0.72);
+  float pearlMix = clamp((0.12 + 0.54 * thickBody + 0.14 * wetSlope) * uFilmOpt.w * film, 0., 0.68);
+  vec3 jewelCol = outgoingLight * mix(vec3(1.), uFilmTint * 0.94, 0.62) + uFilmTint * (0.14 + 0.28 * dome + 0.38 * rimGlow) * 0.55;
+  outgoingLight = mix(mix(outgoingLight, jewelCol, gelCov), mix(outgoingLight, pearlCol, pearlMix), milk);
+  // Razor-sharp pure-white dielectric specular streaks & pinpoint wet catchlights along the convex crest
+  float upSpec = pow(max(dot(wr, normalize(vec3(.26, .92, .28))), 0.), mix(200., 520., dome));
+  float sideSpec = pow(max(dot(wr, normalize(vec3(.36, .16, .92))), 0.), mix(150., 360., dome));
+  float glints = upSpec * 2.8 + sideSpec * 1.75;
+  vec3 specTint = mix(vec3(1.0, .995, .99), uFilmTint, 0.08 * (1. - milk));
+  outgoingLight += specTint * (film * fr * window(wr) * 11.5 * uWindow * uFilmOpt.y + film * glints * uFilmOpt.y); }`;
+const ROUGH = 'roughnessFactor = mix(mix(roughnessFactor, roughnessFactor*.72, sat), mix(.060, .018, clamp(uFilmOpt.y - 1., 0., 1.)), film);', PHYS = 'material.sheenColor *= 1. - .85*max(sat, film);';
 /** adds liquid to the options of patch(). kind: skin, thin, thick */
 export function wetted(o, soak, kind) {
   if (!soak) return o; const f = o.frag;
-  const color = { skin: 'diffuseColor.rgb *= exp(-2.*ink)*(1. - .10*sat); diffuseColor.rgb = mix(diffuseColor.rgb, uFilmTint*.88, gelCov*.68);',
+  const color = { skin: 'diffuseColor.rgb *= exp(-2.*ink)*(1. - .08*sat); diffuseColor.rgb = mix(diffuseColor.rgb, uFilmTint*mix(.88, .96, milk), gelCov*mix(.50, .16, milk));',
     // the yarn's own colour; what happens to the skin behind it is worked out with the opacity
-    thin: 'vec3 yarn = diffuseColor.rgb; diffuseColor.rgb *= exp(-2.*ink)*mix(1., .80, sat); diffuseColor.rgb = mix(diffuseColor.rgb, uFilmTint*.92, gelCov*.72);',
+    thin: 'vec3 yarn = diffuseColor.rgb; diffuseColor.rgb *= exp(-2.*ink)*mix(1., .80, sat); diffuseColor.rgb = mix(diffuseColor.rgb, uFilmTint*mix(.92, .97, milk), gelCov*mix(.52, .18, milk));',
     // Kubelka-Munk: a pile this deep only shows its outer layers, so what counts is absorption against scattering; over skin, S t = 4 dry
-    thick: 'float St = 4.*mix(1., uSoak.y, sat), Rw = St/(1. + St); vec3 sk = vec3(.69, .402, .315), wet = Rw + (1. - Rw)*(1. - Rw)*sk/(1. - Rw*sk), dry = .8 + .04*sk/(1. - .8*sk), ks = ink/St; diffuseColor.rgb *= wet/dry*(1. + ks - sqrt(ks*ks + 2.*ks)); diffuseColor.rgb = mix(diffuseColor.rgb, uFilmTint*.90, gelCov*.72);' }[kind];
+    thick: 'float St = 4.*mix(1., uSoak.y, sat), Rw = St/(1. + St); vec3 sk = vec3(.69, .402, .315), wet = Rw + (1. - Rw)*(1. - Rw)*sk/(1. - Rw*sk), dry = .8 + .04*sk/(1. - .8*sk), ks = ink/St; diffuseColor.rgb *= wet/dry*(1. + ks - sqrt(ks*ks + 2.*ks)); diffuseColor.rgb = mix(diffuseColor.rgb, uFilmTint*mix(.90, .97, milk), gelCov*mix(.50, .18, milk));' }[kind];
   const stitches = kind === 'skin' ? '' : 'ink *= mix(mix(1., .62 + .62*kgap, kfade), 1., film);';      // yarn holds the dye, the gaps between show skin
   const frag = { ...f, pars: f.pars + PARS, color: f.color + FETCH + stitches + color, rough: f.rough + ROUGH, normal: f.normal + NORMAL, phys: (f.phys || '') + PHYS, end: (f.end || '') + SHINE };
   if (kind === 'thin') for (const slot of ['/*nap*/', '/*tau*/', '/*alpha*/']) requireSlot(frag.end, slot);

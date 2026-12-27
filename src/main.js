@@ -24,7 +24,7 @@ const S = {
   speed: 1, observe: false, playing: !q.has('phase'), fit: get('fit', 'force'), mu: 0.30, slip: 1, slack: 0,
   open: false, blur: true, heat: 'gap', focus: 0, toes: get('toes', 'rest'), toe: [0, 0, 0, 0, 0], fan: 0, runs: 0,
   // tactile lab state
-  tool: get('tool', 'orbit'), medium: get('medium', 'ink'), gel: get('gel', 'jelly'),
+  tool: get('tool', 'orbit'), medium: get('medium', 'ink'), gel: get('gel', 'cream'),
   substrate: get('substrate', 'foam'),
   tint: get('tint', 'white'), denier: +(get('denier', '0.50')), fog: +(get('fog', '0.42')), sound: false, steam: q.has('steam'),
 };
@@ -48,6 +48,8 @@ function syncTakenOff() {
   takenOff.place(S.scene, S.shoe === 'none', act?.belt || 0);
 }
 
+const fogState = { build: 0.45, time: 0 };
+
 function applyLegLook() {
   const t = STOCKING_TINTS[S.tint] || STOCKING_TINTS.white;
   for (const l of act?.legs || []) {
@@ -56,6 +58,8 @@ function applyLegLook() {
     l.U.uStockNap.value.setRGB(...t.nap);
     l.U.uStockDenier.value = S.denier;
     l.U.uShoeFog.value = S.fog;
+    l.U.uFogBuild.value = fogState.build;
+    l.U.uFogTime.value = fogState.time;
   }
 }
 
@@ -82,7 +86,7 @@ function enter(id, o) {
   if (!Object.hasOwn(SOCKS, state.foot) || !Object.hasOwn(SHOES, state.shoe)) throw Error('unknown shoe or sock');
   if (next.shod && state.shoe === 'none') throw Error(id + ' requires shoes');
   gel.clear(); strings.clear(); steam.clear();
-  act?.dispose(); def = next; Object.assign(S, state); dirty = true;
+  act?.dispose(); def = next; Object.assign(S, state); steam.enabled = !!S.steam; dirty = true;
   sound.listener.reset();
   act = def.create({ stage, head, S, set, gel, strings, steam, audio }); act.build();
   syncTakenOff(); applyLegLook(); light();
@@ -100,7 +104,7 @@ function set(o) {
   if ('tint' in o && !('denier' in o) && STOCKING_TINTS[o.tint]) o = { ...o, denier: STOCKING_TINTS[o.tint].denier };
   Object.assign(S, o); stage.still.wake();
   dirty ||= Object.keys(o).some((k) => !['playing', 'observe', 'blur', 'cam', 'focus', 'look', 'tool', 'gel', 'sound'].includes(k) && was[k] !== S[k]);
-  if (['foot', 'shoe', 'pair'].some((k) => S[k] !== was[k])) { gel.clear(); strings.clear(); act.build(); syncTakenOff(); }
+  if (['foot', 'shoe', 'pair'].some((k) => S[k] !== was[k])) { gel.clear(); strings.clear(); fogState.build = 0.35; act.build(); syncTakenOff(); }
   else if (S.open !== was.open) act.clasp?.();
   if (S.medium !== was.medium) act.setMedium?.(S.medium);
   if (S.substrate !== was.substrate) act.setSubstrate?.(S.substrate);
@@ -118,10 +122,26 @@ enter(S.scene, Object.fromEntries(Object.entries(S).filter(([k]) => q.has(k))));
 
 function sim(dt) {
   dirty = false; const t0 = performance.now(); act.update(dt); tools.update(dt);
+  // Accumulate warm inner condensation fog inside enclosed transparent shoes & rainbag (defrosted by hairdryer!)
+  const hasEnclosedClear = (act?.legs || []).some((l) => l?.Shoe?.clear || l?.Shoe?.rainbag);
+  if (hasEnclosedClear) {
+    fogState.time += dt;
+    if (tools.dryer?.active) {
+      fogState.build = Math.max(0.02, fogState.build - dt * 0.55);
+    } else {
+      const rate = (S.steam ? 0.14 : 0.055) * (S.playing ? 1.25 : 0.65);
+      fogState.build = Math.min(1.0, fogState.build + dt * rate);
+    }
+    for (const l of act?.legs || []) {
+      if (!l?.U) continue;
+      l.U.uFogBuild.value = fogState.build;
+      l.U.uFogTime.value = fogState.time;
+    }
+  }
   const autoSteam = (S.scene === 'foam' && S.substrate === 'ice');
-  steam.update(dt, act?.legs || [], { auto: autoSteam, intensity: autoSteam ? 0.85 : 1.0, takenOff });
+  steam.update(dt, act?.legs || [], { auto: autoSteam, intensity: autoSteam ? 0.85 : 1.0, takenOff, belt: act?.belt || 0, sceneId: S.scene });
   stat.sim += (performance.now() - t0 - stat.sim) * 0.1; rig.follow();
-  if (!S.manual && S.scene !== 'foam') sound.update(act, S, dt, !!def.clear);
+  if (!S.manual) sound.update(act, S, dt, !!def.clear);
 }
 const soft = () => S.blur && !def.flat;
 function draw() { rig.controls.update(); act.draw?.(); stage.draw(rig.controls.target, soft()); }

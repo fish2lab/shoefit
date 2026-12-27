@@ -23,10 +23,10 @@ export default {
     const legs = [new Leg(head, 1), new Leg(head, -1)], chair = makeChair({ seat: SEAT }), floor = makeFloor(tileFinish(damp)), bounce = tileBounce(); let last = S.phase, from = null; chair.group.position.z = -0.075; stage.scene.add(bounce, chair.group, ...legs.map((l) => l.group)); stage.dress({ floor });
     return {
       legs, belt: 0,
-      build() { legs.forEach((l, i) => { l.motion = null; l.anchor = { x: l.side * 0.082, z: 0 }; l.build(S.foot, S.shoe); l.motion = new Swing(l, { knee: KNEE, lead: i ? 0.50 : 0, amp: i ? 0.29 : 0.33, yaw: 0.12, seed: 1 + i }); l.motion.settle(l, S); }); this.clasp(); },
+      build() { legs.forEach((l, i) => { l.motion = null; l.anchor = { x: l.side * 0.082, z: 0 }; l.build(S.foot, S.shoe); l.motion = new Swing(l, { knee: KNEE, lead: i ? 0.55 : 0, amp: i ? 0.23 : 0.27, yaw: 0.12, seed: 1 + i }); l.motion.settle(l, S); }); this.clasp(); },
       clasp() { for (const l of legs) if (l.strap && l.strap.closed === S.open) { l.strap.closed = !S.open; if (!S.open) l.motion.settle(l, S); } },
       aim(name, out) { const l = legs[0], z = l.motion ? l.motion.L * -Math.sin(l.motion.q) : 0; out.set(...cams[name].at); from = from === null ? z : from + (z - from) * 0.06; out.z += name === 'hero' || name === 'front' ? 0 : (z - 0.03) * 0.55; return out; },
-      advance(dt) { S.phase += dt * S.speed / 1.4; },
+      advance(dt) { S.phase += dt * S.speed / 2.6; },
       update(dt) { const d = (S.phase - last) * 1.4; last = S.phase; for (const l of legs) { l.motion.update(d > 0 && d < 0.5 ? d : 0); l.update(0.15, dt, S); l.U.uCut.value = 0; } },
       read: () => ({ shank: legs.map((l) => +(l.motion.q * 57.3).toFixed(1)), foot: legs.map((l) => +(l.motion.f * 57.3).toFixed(1)) }),
       dispose() { for (const l of legs) { l.dispose(); l.group.removeFromParent(); } bounce.removeFromParent(); chair.dispose(); dry.dispose(); floor.dispose(); },

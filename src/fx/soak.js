@@ -57,18 +57,25 @@ export const FLUIDS = {
     gelColor: [1.0, 0.97, 0.88], gelOpacity: 0.42,
   },
   honey: {
-    name: '拉丝蜂蜜', mu: 0.28, gamma: 0.056, yield: 0.36, shear: 1.5, pin: 0.45, wick: 0.10, ink: 0, dry: 0.04, stringy: 0.92,
+    name: '拉丝蜂蜜', mu: 0.28, gamma: 0.056, yield: 0.36, shear: 1.5, pin: 0.48, wick: 0.09, ink: 0, dry: 0.04, stringy: 0.94,
     rate: 0.30, radius: 0.0058,
     absorbA: [0, 0, 0], absorbB: [0, 0, 0],
-    filmTint: [0.90, 0.42, 0.02], filmOpt: [0.60, 2.45, 2.35, 0.86],
-    gelColor: [0.95, 0.46, 0.03], gelOpacity: 0.78,
+    filmTint: [0.92, 0.44, 0.025], filmOpt: [0.58, 2.60, 2.75, 0.86],
+    gelColor: [0.95, 0.46, 0.03], gelOpacity: 0.76,
   },
   jelly: {
-    name: '樱花果冻啫喱', mu: 0.46, gamma: 0.046, yield: 0.72, shear: 2.6, pin: 0.62, wick: 0.06, ink: 0, dry: 0.08, stringy: 1.0,
-    rate: 0.34, radius: 0.0066,
+    name: '樱花果冻啫喱', mu: 0.46, gamma: 0.048, yield: 0.68, shear: 2.5, pin: 0.62, wick: 0.06, ink: 0, dry: 0.08, stringy: 1.0,
+    rate: 0.34, radius: 0.0064,
     absorbA: [0, 0, 0], absorbB: [0, 0, 0],
-    filmTint: [0.96, 0.34, 0.56], filmOpt: [0.55, 2.65, 2.55, 0.88],
+    filmTint: [0.96, 0.34, 0.56], filmOpt: [0.54, 2.75, 2.90, 0.88],
     gelColor: [1.0, 0.42, 0.66], gelOpacity: 0.68,
+  },
+  cream: {
+    name: '半透粘液', mu: 0.34, gamma: 0.052, yield: 0.42, shear: 2.0, pin: 0.58, wick: 0.05, ink: 0, dry: 0.04, stringy: 1.0,
+    rate: 0.34, radius: 0.0062,
+    absorbA: [0, 0, 0], absorbB: [0, 0, 0],
+    filmTint: [0.97, 0.955, 0.935], filmOpt: [0.52, 2.95, 3.25, 0.92],
+    gelColor: [0.97, 0.955, 0.935], gelOpacity: 0.72,
   },
 };
 const target = (w, h, filter = LinearFilter, type = FloatType) => { const t = new WebGLRenderTarget(w, h, { type, format: RGBAFormat, minFilter: filter, magFilter: filter, depthBuffer: false }); t.texture.wrapS = RepeatWrapping; return t; };

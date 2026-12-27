@@ -32,8 +32,9 @@ export default {
     const syncDripMedium = (id) => {
       const f = FLUIDS[id] || FLUIDS.ink, mat = drip.balls.material;
       drip.HANG = 2 * Math.PI * 0.002 * f.gamma * 0.65 / (RHO * G);
-      if (id === 'ink') { mat.color.setRGB(0.003, 0.010, 0.050); mat.transparent = false; mat.opacity = 1; mat.roughness = 0.06; }
-      else { mat.color.setRGB(...f.gelColor); mat.transparent = f.gelOpacity < 0.85; mat.opacity = Math.min(0.95, f.gelOpacity + 0.14); mat.roughness = 0.04; }
+      if (id === 'ink') { mat.color.setRGB(0.003, 0.010, 0.050); mat.transparent = false; mat.opacity = 1; mat.roughness = 0.06; mat.clearcoatRoughness = 0.03; }
+      else if (id === 'cream') { mat.color.setRGB(...f.gelColor); mat.transparent = true; mat.opacity = 0.78; mat.roughness = 0.025; mat.clearcoatRoughness = 0.015; }
+      else { mat.color.setRGB(...f.gelColor); mat.transparent = f.gelOpacity < 0.85; mat.opacity = Math.min(0.95, f.gelOpacity + 0.14); mat.roughness = 0.035; mat.clearcoatRoughness = 0.02; }
       mat.needsUpdate = true;
     };
     /** place on the tube nearest a point of the resting leg */
@@ -99,25 +100,43 @@ export default {
             soak.pour(tip.u, tip.v, med.radius, (s.ml * boost) / s.take, along(s, (a - s.at) / s.take), a - clock + t, b - clock + t);
           }
         }
-        soak.update(t); if (S.shoe === 'none') drip.update(t, { sync: !!S.manual }); brush.visible = !!tip; if (tip) {
+        soak.update(t); if (S.shoe === 'none') {
+          drip.update(t, { sync: !!S.manual });
+          // Spawn glistening hanging viscous pendant icicles beneath accumulating underside drops on stringy media (cream/honey/jelly)
+          if (strings && med.stringy > 0.5) {
+            for (const h of drip.hanging) {
+              if (!h.pendant && h.i >= 0 && h.V > drip.HANG * 0.30) {
+                h.pendant = true;
+                strings.spawnPendant({ type: 'leg', leg: near, layer: near.outer, idx: h.i }, {
+                  color: med.gelColor, opacity: Math.max(0.70, med.gelOpacity),
+                  radius: 0.0017, length: 0.026 + Math.random() * 0.034, life: 8.5,
+                });
+              }
+            }
+          }
+        } brush.visible = !!tip; if (tip) {
           v.copy(tip.p); if (tip.normal) n.copy(tip.normal); else n.fromArray(near.outer.nr, tip.i * 3);
           near.root.updateWorldMatrix(true, false); v.applyMatrix4(near.root.matrixWorld); n.transformDirection(near.root.matrixWorld);
           if (from && !hand) v.lerpVectors(from, v, on ? 0.7 : 1); from = v.clone();
           brush.position.copy(v).addScaledVector(n, 0.0005 + (tip.off || 0) * 0.12);
           brush.quaternion.setFromUnitVectors(Y, n.multiplyScalar(0.55).add(new Vector3(0.10, 0.80, 0.30)).normalize());
-          if (strings && med.stringy > 0.5 && tip.off > 0.01 && tip.i !== undefined) {
+          if (strings && med.stringy > 0.5 && tip.off > 0.01 && tip.off < 0.16 && tip.i !== undefined) {
             if (!brushString || brushString.snapped) {
               brushTipAnc = { type: 'pointer', pos: brush.position.clone() };
               brushString = strings.spawn({ type: 'leg', leg: near, layer: near.outer, idx: tip.i }, brushTipAnc, {
-                color: med.gelColor, opacity: 0.88, radius: 0.0018, maxLen: 0.125, sag: 0.014,
+                color: med.gelColor, opacity: Math.min(0.84, med.gelOpacity + 0.08), radius: 0.0016, maxLen: 0.095, sag: 0.010, life: 1.8,
               });
             } else if (brushTipAnc) {
               brushTipAnc.pos.copy(brush.position);
             }
           } else {
+            if (brushString && !brushString.snapped) { brushString.snapped = true; brushString.snapT = 0; }
             brushString = null;
           }
-        } else { from = null; brushString = null; }
+        } else {
+          if (brushString && !brushString.snapped) { brushString.snapped = true; brushString.snapT = 0; }
+          from = null; brushString = null;
+        }
       },
       read() { const r = soak.read(), f = (x, k = 2) => +x.toFixed(k); return { poured: f(soak.poured, 6), film: f(r.film), held: f(r.held), dye: f(r.dye), thickest: f(r.thickest, 0), wet: f(r.wet * 1e4, 1), stained: f(r.stained * 1e4, 1), ...drip.read() }; },
       dispose() { el.removeEventListener('pointerdown', down, true); el.removeEventListener('pointermove', move, true); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); for (const l of legs) { l.dispose(); l.group.removeFromParent(); } soak.dispose(); drip.dispose(); brush.removeFromParent(); brush.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); chair.dispose(); floor.dispose(); },
