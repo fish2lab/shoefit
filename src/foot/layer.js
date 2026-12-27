@@ -1,4 +1,5 @@
 import { plantarShape } from './pads.js';
+import { ANGLES, pointed, tendons } from './tendon.js';
 import { BufferGeometry, BufferAttribute, DynamicDrawUsage } from 'three';
 const ss = (a, b, x) => { const t = x <= a ? 0 : x >= b ? 1 : (x - a) / (b - a); return t * t * (3 - 2 * t); };
 const POSE = { h: 0.0025 };
@@ -133,7 +134,7 @@ export class Layer {
    */
   update(bones, o) {
     const { n, w: W, p: P, press: S, s: BS, sn: SN, used, head, span } = this, mz = head.mtp[2], last = o.last, F = this.fit, room = !last || (this.room && (this.moulded || this.roomAt === this.posed?.version)) ? this.room : this.measureRoom(), fixed = this.moulded, M = bones, O0 = this.o0, SO = this.sole, WR = o.wrinkle ? this.wr : null, wrk = o.wrinkle || 0, rlx = o.relax, brim = o.topline, tally = o.tally, high = last ? last.high : 0; let maxPen = 0;
-    const { pos: B, nrm: N } = this.posed || this.base, lobes = o.lobes; if (lobes) for (const l of lobes) { l.sum = 0; l.cnt = 0; }
+    const { pos: B, nrm: N } = this.posed || this.base, lobes = o.lobes, shin = M[1], foot = M[2], [ta, tb, strain] = pointed(Math.atan2(foot[9], foot[5]) - Math.atan2(shin[9], shin[5])), TD = strain > 0 ? (this.taut ||= tendons(head, this.bind, W)) : null, TK = ANGLES.length; this.along = TD ? [shin[6], shin[10]] : null; if (TD) this.shift ||= new Float32Array(n); if (lobes) for (const l of lobes) { l.sum = 0; l.cnt = 0; }
     for (let i = 0; i < n; i++) {
       if (!used[i]) continue;
       const a = i * 3, b = i * 4; let x = B[a], y = B[a + 1], z = B[a + 2]; let nx = N[a], ny = N[a + 1], nz = N[a + 2];
@@ -142,9 +143,9 @@ export class Layer {
       for (let k = span[i * 2], e = span[i * 2 + 1]; k < e; k++) { const wt = W[b + k]; if (wt < 1e-4) continue; const m = M[k];
         X += wt * (m[0] * x + m[1] * y + m[2] * z + m[3]); Y += wt * (m[4] * x + m[5] * y + m[6] * z + m[7]); Z += wt * (m[8] * x + m[9] * y + m[10] * z + m[11]);
         U += wt * (m[0] * nx + m[1] * ny + m[2] * nz); V += wt * (m[4] * nx + m[5] * ny + m[6] * nz); Q += wt * (m[8] * nx + m[9] * ny + m[10] * nz); }
-      let pr = 0; if (F) { F[i * 2] = 0; F[i * 2 + 1] = 1; }
+      let pr = 0, out = 1; if (F) { F[i * 2] = 0; F[i * 2 + 1] = 1; }
       if (last && Y < high && W[b + 2] + W[b + 3] > 0.01) {
-        const c = last.rim(X, Y, Z);
+        const c = last.rim(X, Y, Z); out = ss(0, 0.012, c);
         if (c < 0.026) {
           const d = last.sample(X, Y, Z), g = last.g; let lift = 0;
           if (lobes) for (const l of lobes) { if (l.a === 0) continue; const q = ((X - l.x) ** 2 + (Y - l.y) ** 2 + (Z - l.z) ** 2) / l.r2; if (q < 6) lift += l.a * Math.exp(-q); }
@@ -165,6 +166,7 @@ export class Layer {
           const seat = o.load > 0 ? Y - last.insole(Z) : 1; if (seat < 0.03) { const e = o.load * o.spread * Math.exp(-(((seat - 0.012) / 0.008) ** 2)) * (1 - Math.abs(V)) * (d < -0.0004 ? Math.min(1, -d / 0.001) : 0) * room[i] * (fixed ? 1 - fixed[i] : 1); X += U * e; Y += V * e; Z += Q * e; }
         }
       }
+      if (TD) { const q = i * TK + ta, e = this.shift[i] = out * strain * (TD[q] + (TD[q + 1] - TD[q]) * tb); Y += shin[6] * e; Z += shin[10] * e; }      // the shoe, not the tendon, shapes what is inside it
       P[a] = X; P[a + 1] = Y; P[a + 2] = Z; S[i] = pr; SN[a] = U; SN[a + 1] = V; SN[a + 2] = Q;
       BS[i] = Math.max(bendWeight(Z, mz), W[b] + W[b + 1]);   // same function of position as the shoe, so bending cannot create penetration
     }

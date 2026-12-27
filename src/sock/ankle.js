@@ -25,6 +25,9 @@ export function ankleCloth(layer, cols, stiff) {
   let elapsed = 0;
   return dt => {
     elapsed += Math.min(.05,dt);
+    // The tendons (foot/tendon.js) carry the knit along without stretching or crushing it: solve on the surface before that.
+    const slide = sign => { if (layer.along) for (let i=0; i<count; i++) { const e = sign*layer.shift[i+start]; x[3*i+1] += layer.along[0]*e; x[3*i+2] += layer.along[1]*e; } };
+    slide(-1);
     for (let i=0; i<x.length; i++) x[i] += n[i]*offset[Math.floor(i/3)];
     while (elapsed >= 1/120) {
       elapsed -= 1/120;
@@ -40,5 +43,6 @@ export function ankleCloth(layer, cols, stiff) {
         for (let k=a; k<a+3; k++) x[k] += n[k]*d;
       }
     }
+    slide(1);
   };
 }
