@@ -1,6 +1,7 @@
 import { SCENES } from '../scenes/index.js';
 import { SOCKS } from '../sock/index.js';
 import { SHOES } from '../shoe/index.js';
+import { POSES } from '../foot/toes.js';
 
 const $ = (s) => document.querySelector(s);
 const COMBOS = Object.keys(SHOES).filter((k) => k !== 'none').flatMap((shoe) => ['thin', 'thick', 'bare'].map((foot) => ({ shoe, foot })));
@@ -8,7 +9,9 @@ const buttons = (g, list) => g.replaceChildren(...list.map(([v, name]) => Object
 
 /** Controls. Rows are filled from the scene, sock and shoe registries, so adding an entry there is enough to show it here. */
 export function makePanel({ S, set, scene, act, stat, stage }) {
-  buttons($('#scenes'), SCENES.map((s) => [s.id, s.name])); let shown = null;
+  buttons($('#scenes'), SCENES.map((s) => [s.id, s.name])); buttons($('[data-group=toes]'), [...Object.entries(POSES).map(([k, v]) => [k, v.name]), ['wave', '依次'], ['hand', '逐趾']]); let shown = null;
+  const slider = (name, min, put) => { const l = document.createElement('label'), i = Object.assign(document.createElement('input'), { type: 'range', min, max: 1, step: 0.01, value: 0 }); i.setAttribute('value', 0); i.oninput = () => { put(+i.value); if (S.toes !== 'hand') set({ toes: 'hand' }); }; l.append(name, i); return l; };
+  $('#hand').append(...['拇趾', '二趾', '三趾', '四趾', '小趾'].map((n, d) => slider(n, -1, (v) => { S.toe[d] = v; })), slider('张开', 0, (v) => { S.fan = v; }));
   for (const g of document.querySelectorAll('[data-group]')) g.onclick = (e) => { const v = e.target.value; if (v) set({ [g.dataset.group]: v }); };
   for (const k of ['speed', 'slip', 'slack', 'mu']) $('#' + k).oninput = (e) => { S[k] = +e.target.value; };
   $('#phase').oninput = (e) => { S.phase = +e.target.value; S.playing = false; sync(); };
@@ -40,7 +43,7 @@ export function makePanel({ S, set, scene, act, stat, stage }) {
   function hud() {
     if (S.playing) $('#phase').value = S.phase % 1; act().hud?.(); $('#fps').textContent = `${(1000 / stage.ms).toFixed(0)} fps / ${stat.cpu.toFixed(1)} ms`; if (scene().panel.includes('grid')) return;
     const l = act().legs[0], s = l.strap, mm = (v) => (v * 1000).toFixed(1) + ' mm'; if ($('#more').open) section(l);
-    $('#gap').textContent = l.last ? mm(l.heelGap()) : '–'; $('#buckle').textContent = s ? mm(s.travel()) : '–'; $('#tension').textContent = s ? Math.round(s.tension * 100) + ' %' : '–'; const b = S.fit === 'force' && l.slipModel?.last; $('#moment').textContent = b ? `${b.open.toFixed(2)} / ${b.close.toFixed(2)} / ±${b.grip.toFixed(2)} N·m` : '–'; $('#press').textContent = l.last ? mm(l.outer.maxPen) : '–';
+    $('#gap').textContent = l.last ? mm(l.heelGap()) : '–'; $('#buckle').textContent = s ? mm(s.travel()) : '–'; $('#tension').textContent = s ? Math.round(s.tension * 100) + ' %' : '–'; const b = S.fit === 'force' && l.slipModel?.last; $('#moment').textContent = b ? `${b.open.toFixed(2)} / ${b.close.toFixed(2)} / ±${b.grip.toFixed(2)} N·m` : '–'; $('#press').textContent = l.last ? mm(l.outer.maxPen) : '–'; const t = l.toes.read(); $('#bend').textContent = `${t.toe.join(' ')}° / ${t.fold.toFixed(1)} mm`;
   }
   return { sync, hud };
 }

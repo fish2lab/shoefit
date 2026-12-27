@@ -5,7 +5,9 @@ import { patch, P, rgb } from './patch.js';
 // (MIT). Charts fitted to this mesh, independent of the editor's native UVs.
 const SKIN = {
   pars: /* glsl */`
+  uniform vec4 uToe[5], uRay[5], uKnuckle[5];
   float bell(float t){ return exp(-t*t); }
+  int toeAt(float x){ return x < -11. ? 0 : x < 5. ? 1 : x < 18. ? 2 : x < 31. ? 3 : 4; }
   // Nail centre (x,z), half width and projected half length. The little toes
   // slope down towards the floor so their free edges also wrap onto the tip.
   vec4 bed(float x){
@@ -65,9 +67,26 @@ const SKIN = {
       diffuseColor.rgb = mix(diffuseColor.rgb*(1.-.22*rim),plate,nail);
       // Two curved creases at the dorsal interphalangeal joint.
       float joint = d.y/scale + 11.3 + .067*(d.x/scale)*(d.x/scale) + .37*bloom;
-      float folds = (bell(joint/.54)+.55*bell((joint+1.65)/.46))*bell(d.x/b.z)*top;
+      // Bending a toe draws the skin over the knuckle tight, and shuts it
+      // like a book on the other side; lifting does the reverse at the ball.
+      int k = toeAt(mm.x); vec4 bend = uToe[k], line = uRay[k], hinge = uKnuckle[k];
+      float along = dot(mm.xz-line.xy,line.zw), far = 1.-smoothstep(.4,1.3,px);
+      float tight = smoothstep(.10,.75,bend.x);
+      float folds = (bell(joint/.54)+.55*bell((joint+1.65)/.46))*bell(d.x/b.z)*top*(1.-.9*tight);
+      float under = smoothstep(1.5,-2.5,mm.y-hinge.z)*smoothstep(150.,162.,ray);
+      float wave = .5*vn(vec3(mm.x*.45,mm.y*.5,float(k)*7.))-.25;
+      float mid = along-hinge.x+wave, end = along-hinge.y+wave;
+      float shut = smoothstep(.05,.7,bend.x)*(bell(mid/.42)+.6*bell((mid-2.5)/.34)+.5*bell((mid+2.3)/.34))
+                 + smoothstep(.05,.5,bend.y)*(.8*bell(end/.36)+.35*bell((end-1.9)/.30));
+      shut *= under;
+      float hump = along+2.2*wave;
+      float rolled = smoothstep(.08,.5,bend.z)*(1.-smoothstep(7.,13.,abs(hump-1.)))*smoothstep(12.,20.,mm.y)
+                   * (.5+.5*sin(hump*2.05+1.2*sin(mm.x*.23+float(k))));
+      float crease = folds+1.5*shut+.55*rolled;
       diffuseColor.rgb *= 1.-.102*folds;
-      relief += (.095*nail-.068*rim-.10*folds)*(1.-smoothstep(.4,1.3,px));
+      diffuseColor.rgb *= exp(-shut*vec3(.20,.52,.55)-rolled*vec3(.035,.085,.09));
+      diffuseColor.rgb = mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.05,1.10,1.10),tight*top*bell((along-hinge.x)/5.)*(1.-nail));
+      relief += (.095*nail-.068*rim-.10*crease)*far;
     }
   }
   diffuseColor.rgb *= 1.+.077*bloom+.065*fleck+.07*pores;`,

@@ -472,6 +472,7 @@ for k, a in shoes.items():
 head.update(len=float(LEN), ankle=ANKLE.tolist(), knee=KNEE.tolist(), mtp=MTP.tolist(), toeOut=float(ROT[0]))
 open(f'{OUT}/shoefit.bin', 'wb').write(blob); json.dump(head, open(f'{OUT}/shoefit.json', 'w'))
 print('bytes', len(blob))
+import toes; toes.add(OUT)      # toe weights, hinges and skin thickness, appended behind the shapes
 if len(sys.argv) > 3:      # debug npz for preview renders
     for n, e in head['meshes'].items():
         g = lambda k, t, c: np.frombuffer(blob, t, e[k][1], e[k][0]).reshape(-1, c)

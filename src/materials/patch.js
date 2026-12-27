@@ -1,7 +1,9 @@
 import { MeshPhysicalMaterial, MeshDepthMaterial, RGBADepthPacking, ShaderChunk, ShaderMaterial, Color, Vector2, Vector4, DoubleSide } from 'three';
 
+const five = () => Array.from({ length: 5 }, () => new Vector4());
 /** uniforms shared by everything that lives in one shoe's rest space */
-export const footUniforms = () => ({ uCut: { value: 0 }, uBeta: { value: 0 }, uHinge: { value: new Vector2() }, uLobe: { value: [new Vector4(), new Vector4(), new Vector4()] }, uLobeA: { value: [0, 0, 0] }, uCrease: { value: 0 } });
+export const footUniforms = () => ({ uCut: { value: 0 }, uBeta: { value: 0 }, uHinge: { value: new Vector2() }, uLobe: { value: [new Vector4(), new Vector4(), new Vector4()] }, uLobeA: { value: [0, 0, 0] }, uCrease: { value: 0 },
+  uToe: { value: five() }, uRay: { value: five() }, uKnuckle: { value: five() } });      // toes: see Toes.uniforms and Leg.build
 
 // ---------------------------------------------------------------- deformation shared by all layers of one shoe
 const VERT_PARS = /* glsl */`

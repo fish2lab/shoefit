@@ -13,7 +13,9 @@ export class Layer {
     this.n = n; this.bind = pos; this.bn = nrm; this.w = w; this.idx = idx; this.knit = knit; this.head = head;
     this.area = new Float32Array(n);       // m^2 per vertex, for contact forces
     for (let i = 0; i < idx.length; i += 3) { const [a, b, c] = [idx[i] * 3, idx[i + 1] * 3, idx[i + 2] * 3], u = [0, 1, 2].map((k) => pos[b + k] - pos[a + k]), v = [0, 1, 2].map((k) => pos[c + k] - pos[a + k]); const A = Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 6; for (const q of [a, b, c]) this.area[q / 3] += A; }
-    this.used = new Uint8Array(n); for (const i of idx) this.used[i] = 1;
+    this.used = new Uint8Array(n); for (const i of idx) this.used[i] = 1; this.rows = mesh.rows; this.cols = mesh.cols;
+    this.base = { pos, nrm };              // the shape the bones move: the bake, or for a veiled foot the bake drawn in (shrink)
+    this.posed = null;                     // {pos, nrm}: base with the toes turned, see toes.js; null = toes at rest
     this.p = new Float32Array(n * 3); this.nr = new Float32Array(n * 3); this.press = new Float32Array(n); this.sn = new Float32Array(n * 3);   // sn: skinned bind normals. Contact uses these, never the dented surface's own normals (that feeds back)
     this.s = new Float32Array(n);
     const g = this.geometry = new BufferGeometry(); const dyn = (a, k) => new BufferAttribute(a, k).setUsage(DynamicDrawUsage);
@@ -39,6 +41,30 @@ export class Layer {
   bakeOffsets(off) {
     const B = this.bind; this.o0 = new Float32Array(this.n); this.sole = new Float32Array(this.n);
     for (let i = 0; i < this.n; i++) { this.o0[i] = off(i); const y = B[i * 3 + 1], z = B[i * 3 + 2]; if (y < 0.024) this.sole[i] = (1 - y / 0.024) * (0.0008 * Math.exp(-(((z - 0.034) / 0.020) ** 2)) - 0.0050 * Math.exp(-(((z - 0.098) / 0.030) ** 2))); }
+  }
+  /** average a displacement field (3 per vertex) over neighbouring vertices of the toes, in place of itself */
+  blurToes(D, passes) {
+    const { n, bind: B, idx, used } = this; if (!this.toeEdges) { this.onToe = new Uint8Array(n); for (let i = 0; i < n; i++) this.onToe[i] = used[i] && B[i * 3 + 2] > 0.150 && B[i * 3 + 1] < 0.045; const e = []; for (let t = 0; t < idx.length; t += 3) for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) if (this.onToe[idx[t + a]] && this.onToe[idx[t + b]]) e.push(idx[t + a] * 3, idx[t + b] * 3); this.toeEdges = Uint32Array.from(e); }
+    const { toeEdges: e, onToe: at } = this, S = new Float32Array(n * 3), c = new Float32Array(n); for (let p = 0; p < passes; p++) { S.set(D); c.fill(1); for (let k = 0; k < e.length; k += 2) { const a = e[k], b = e[k + 1]; S[a] += D[b]; S[a + 1] += D[b + 1]; S[a + 2] += D[b + 2]; c[a / 3]++; } for (let i = 0; i < n; i++) if (at[i]) for (let q = 0; q < 3; q++) D[i * 3 + q] = S[i * 3 + q] / c[i]; } return D;
+  }
+  /** Draw the skin in under a knit once, in the bind shape. Along the plain normals the two lips of a nail fold would pass through each
+   *  other, so on the toes the direction is averaged over the neighbouring skin first. */
+  shrink() { const { bind: B, bn: N, o0 } = this, D = this.blurToes(Float32Array.from(N, (v, k) => v * o0[(k / 3) | 0]), 24); this.base = { pos: B.map((v, k) => v + D[k]), nrm: N }; this.o0 = new Float32Array(this.n); }
+  /** Toes in a toe box hardly move against it, so they take its shape once, evenly: projecting them point by point from the free shape every
+   *  frame folds the clefts and nail edges over. keep: leave it at that, for skin under a knit, which the knit's own contact covers. */
+  mould(bones, o, keep, passes = 8) {
+    const { n, w: W, p: P, used } = this, B = this.base.pos.slice(), m = bones[3], D = new Float32Array(n * 3); this.base = { pos: B, nrm: this.base.nrm }; this.moulded = null; const share = new Float32Array(n); for (let i = 0; i < n; i++) share[i] = ss(0.6, 0.98, W[i * 4 + 3]) * ss(0.156, 0.174, this.bind[i * 3 + 2]);
+    for (let k = 0; k < passes; k++) { this.update(bones, { ...o, load: 0 }); D.fill(0); this.left = 0; for (let i = 0; i < n; i++) { if (!used[i] || W[i * 4 + 3] < 0.98 || !this.press[i]) continue; const a = i * 3; D[a] = P[a] - B[a] - m[3]; D[a + 1] = P[a + 1] - B[a + 1] - m[7]; D[a + 2] = P[a + 2] - B[a + 2] - m[11]; this.left = Math.max(this.left, Math.hypot(D[a], D[a + 1], D[a + 2])); } this.blurToes(D, 14); for (let i = 0; i < n; i++) if (used[i]) for (let q = 0; q < 3; q++) B[i * 3 + q] += D[i * 3 + q] * share[i]; }
+    const even = this.blurToes(B.slice(), 3); for (let i = 0; i < n; i++) if (used[i]) for (let q = 0; q < 3; q++) B[i * 3 + q] += (even[i * 3 + q] - B[i * 3 + q]) * share[i];      // nail grooves pressed shut
+    this.moulded = keep ? share : null; this.room = null;
+  }
+  /** share of the sideways spread under load that is open to each point: none where a neighbouring toe faces it within 3 mm */
+  measureRoom() {
+    const { n, base: { pos: B, nrm: N }, used } = this, cell = 0.003, grid = new Map(), key = (x, y, z) => Math.floor(x / cell + 500) * 1e6 + Math.floor(y / cell + 500) * 1e3 + Math.floor(z / cell + 500), at = []; this.room = new Float32Array(n).fill(1);
+    for (let i = 0; i < n; i++) if (used[i] && B[i * 3 + 2] > 0.140 && B[i * 3 + 1] < 0.045) { at.push(i); const k = key(B[i * 3], B[i * 3 + 1], B[i * 3 + 2]); grid.has(k) ? grid.get(k).push(i) : grid.set(k, [i]); }
+    for (const i of at) { const a = i * 3; for (let u = -1; u < 2; u++) for (let v = -1; v < 2; v++) for (let w = -1; w < 2; w++) for (const j of grid.get(key(B[a] + u * cell, B[a + 1] + v * cell, B[a + 2] + w * cell)) || []) {
+      const b = j * 3; if (N[a] * N[b] + N[a + 1] * N[b + 1] + N[a + 2] * N[b + 2] > 0.4) continue; const x = B[b] - B[a], y = B[b + 1] - B[a + 1], z = B[b + 2] - B[a + 2], d = Math.hypot(x, y, z); if (x * N[a] + y * N[a + 1] + z * N[a + 2] > 0.1 * d) this.room[i] = Math.min(this.room[i], ss(0.0008, 0.003, d)); } }
+    return this.room;
   }
   /** Ground response for the unshod foot. Precompute the compliant
    * regions once, in bind space, shared by the sock and underlying skin. */
@@ -84,8 +110,8 @@ export class Layer {
    * o: {last, relax, clear, soft, heelLoad, flex, strap}
    */
   update(bones, o) {
-    const { n, bind: B, bn: N, w: W, p: P, press: S, s: BS, sn: SN, used, head } = this, mz = head.mtp[2], last = o.last, F = this.fit, M = bones, O0 = this.o0, SO = this.sole, WR = o.wrinkle ? this.wr : null, wrk = o.wrinkle || 0, rlx = o.relax; let maxPen = 0;
-    const lobes = o.lobes; if (lobes) for (const l of lobes) { l.sum = 0; l.cnt = 0; }
+    const { n, w: W, p: P, press: S, s: BS, sn: SN, used, head } = this, mz = head.mtp[2], last = o.last, F = this.fit, room = this.room || this.measureRoom(), fixed = this.moulded, M = bones, O0 = this.o0, SO = this.sole, WR = o.wrinkle ? this.wr : null, wrk = o.wrinkle || 0, rlx = o.relax; let maxPen = 0;
+    const { pos: B, nrm: N } = this.posed || this.base, lobes = o.lobes; if (lobes) for (const l of lobes) { l.sum = 0; l.cnt = 0; }
     for (let i = 0; i < n; i++) {
       if (!used[i]) continue;
       const a = i * 3, b = i * 4; let x = B[a], y = B[a + 1], z = B[a + 2]; let nx = N[a], ny = N[a + 1], nz = N[a + 2];
@@ -102,14 +128,14 @@ export class Layer {
           if (lobes) for (const l of lobes) { const q = ((X - l.x) ** 2 + (Y - l.y) ** 2 + (Z - l.z) ** 2) / l.r2; if (q < 6) lift += l.a * Math.exp(-q); }
           const edge = c / 0.0035, lim = lift - o.clear - o.dent * Math.exp(-edge * edge), pen = d - lim; if (F) { F[i * 2] = -pen; F[i * 2 + 1] = c; }
           if (pen > 0) {
-            const inside = 1 - ss(-0.002, 0.024, c); const m = pen * inside; X -= g[0] * m; Y -= g[1] * m; Z -= g[2] * m;
+            const inside = 1 - ss(-0.002, 0.024, c), m = pen * inside * (fixed ? 1 - fixed[i] : 1); X -= g[0] * m; Y -= g[1] * m; Z -= g[2] * m;
             // pressure = stiffness x overlap (taken before the upper gives way); the insole is left out, it only stops the heel at zero
             const f = o.force; if (f && Z < f.z && g[1] > -0.6) { const q = (pen + lift) * inside * this.area[i], ry = Y - f.y, rz = Z - f.z; f.moment -= (ry * g[2] - rz * g[1]) * q; f.grip += Math.hypot(ry, rz) * q; }
-            pr = m; if (m > maxPen && g[1] > -0.5) { maxPen = m; this.maxAt = [X, Y, Z]; }
+            pr = pen * inside; if (m > maxPen && g[1] > -0.5) { maxPen = m; this.maxAt = [X, Y, Z]; }
             if (lobes) for (const l of lobes) { const q = ((X - l.x) ** 2 + (Y - l.y) ** 2 + (Z - l.z) ** 2) / l.r2; if (q < 1.5 && c < 0) { l.sum += pen + lift; l.cnt++; } }
           }
           // heel pad / ball spread sideways under load
-          const seat = Y - last.insole(Z); if (o.load > 0 && seat < 0.03) { const e = o.load * o.spread * Math.exp(-(((seat - 0.012) / 0.008) ** 2)) * (1 - Math.abs(V)) * (d < -0.0004 ? Math.min(1, -d / 0.001) : 0); X += U * e; Y += V * e; Z += Q * e; }
+          const seat = Y - last.insole(Z); if (o.load > 0 && seat < 0.03) { const e = o.load * o.spread * Math.exp(-(((seat - 0.012) / 0.008) ** 2)) * (1 - Math.abs(V)) * (d < -0.0004 ? Math.min(1, -d / 0.001) : 0) * room[i]; X += U * e; Y += V * e; Z += Q * e; }
         }
       }
       P[a] = X; P[a + 1] = Y; P[a + 2] = Z; S[i] = pr; SN[a] = U; SN[a + 1] = V; SN[a + 2] = Q;

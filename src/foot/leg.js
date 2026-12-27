@@ -1,6 +1,7 @@
-import { Group, Mesh, Matrix4, Vector3, CylinderGeometry, MeshBasicMaterial } from 'three';
+import { Group, Mesh, Matrix4, Vector3, Vector4, CylinderGeometry, MeshBasicMaterial } from 'three';
 import { Layer } from './layer.js';
 import { HeelSlip } from './slip.js';
+import { Toes, ToeSkin, poseOf } from './toes.js';
 import { rootPose, heelSlip, heelLoad, load, shankLean, thighLean, lateral, onSpot } from './gait.js';
 import { SOCKS, skinOffset } from '../sock/index.js';
 import { SHOES, partGeometry, lobesOf } from '../shoe/index.js';
@@ -10,7 +11,7 @@ import { buckleGeometry, keeperGeometry } from '../shoe/hardware.js';
 import { footUniforms, makeSkin, shoeMaterials, makeMetal, depthMaterial } from '../materials/index.js';
 
 const row = (m) => { const e = m.elements; return [e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14]]; };
-const DOWN = new Vector3(0, -9.8, 0);
+const MM = new Vector4(1000, 1000, 1, 1), DOWN = new Vector3(0, -9.8, 0);
 const about = (ang, p) => new Matrix4().makeTranslation(p.x, p.y, p.z).multiply(new Matrix4().makeRotationX(ang)).multiply(new Matrix4().makeTranslation(-p.x, -p.y, -p.z));
 /**
  * Default look: the real materials. A scene swaps any of these to render the same foot, sock and shoe differently.
@@ -23,7 +24,8 @@ export const LOOK = { skin: makeSkin, sock: (U, cuff, sock) => sock.material(U, 
  * One leg wearing one sock and one shoe.
  *   build(foot, shoe, look)  names from SOCKS and SHOES, look overrides LOOK
  *   update(p, dt, o)  solve gait phase p. o: {fit: 'force' | 'curve', mu: friction of the upper, slip: scale of the preset curve, slack: strap,
- *                    tick: solve the strap in steps of exactly this long, for callers whose dt varies: where it settles depends on the step}
+ *                    tick: solve the strap in steps of exactly this long, for callers whose dt varies: where it settles depends on the step
+ *                    toes: a pose by name or {toe: [5] -1 lifted .. 1 curled, fan}, see foot/toes.js}
  *   anchor  null: walks on the belt; {x, z}: steps in place there; with {dx, dz, yaw, turn} too: stands there, and a cycle carries it dx, dz further and turns it
  *   motion  replaces the walk: {root(leg, ankle), shank, thigh, yaw, open(leg), felt}, see swing.js
  *   sway    extra lean of the shank, rad
@@ -39,7 +41,7 @@ export class Leg {
     const add = (geom, mat, shoeSign = 0, cast = true) => { const o = new Mesh(geom, mat); o.frustumCulled = false; o.castShadow = cast; o.receiveShadow = true; o.customDepthMaterial = depthMaterial(U, shoeSign); this.root.add(o); return o; };
     // ---- skin and sock layers
     this.skin = null; this.sock = null; this.ankleCloth = null;
-    if (look.under || !S.mesh) { this.skin = new Layer(m.skin, head, S.skinAbove ? (p, i) => p[i + 1] > S.skinAbove : null, { rigidCalf: true, probe: look.probe && !S.mesh }); add(this.skin.geometry, look.skin(U, !!S.veil, S.veil && !on ? 0.0015 : 0), 0, look.calf); this.skin.bakeOffsets(skinOffset(S, this.skin.bind, on)); }
+    if (look.under || !S.mesh) { this.skin = new Layer(m.skin, head, S.skinAbove ? (p, i) => p[i + 1] > S.skinAbove : null, { rigidCalf: true, probe: look.probe && !S.mesh }); add(this.skin.geometry, look.skin(U, !!S.veil, S.veil && !on ? 0.0015 : 0), 0, look.calf); this.skin.bakeOffsets(skinOffset(S, this.skin.bind, on)); if (S.veil) this.skin.shrink(); }
     if (S.mesh) {
       const q = m[S.mesh]; this.sock = new Layer(q, head, null, { rigidCalf: !!S.rigidCalf, probe: look.probe }); const { bind, knit } = this.sock;
       const mesh = add(this.sock.geometry, look.sock(U, q.cuff, S), 0, look.calf); if (S.veil) mesh.renderOrder = 2;
@@ -47,6 +49,8 @@ export class Leg {
     }
     this.outer = this.sock || this.skin; this.under = this.sock ? this.skin : null;
     if (!on) { this.outer.bindFloor(); this.under?.bindFloor(); }
+    else { this.pose(0.15, 0); if (this.skin && !S.skinAbove) { this.skin.mould(this.bones, { last: this.last, load: 0, spread: 0, dent: 0.0002, relax: 0, clear: S.mesh ? 0.0007 : 0.0003 }, !!S.mesh); } }
+    this.toes = new Toes(head); this.toeSkins = []; this.toes.rays.forEach((r, d) => { U.uRay.value[d].set(r.at[0][0], r.at[0][2], r.dx, r.dz).multiply(MM); U.uKnuckle.value[d].set(r.s[1], r.s[2] ?? r.s[1], r.at[1][1], 0).multiplyScalar(1000); }); const follow = (l, name, o) => { const t = new ToeSkin(this.toes, l, m[name], o); this.toeSkins.push(t); return t; }, flesh = this.skin && !S.skinAbove ? follow(this.skin, 'skin', { skin: true }) : null; if (this.sock) follow(this.sock, S.mesh, { under: flesh });
     // ---- shoe
     this.strap = null; this.lobes = null; this.parts = {};
     if (on) {
@@ -94,8 +98,13 @@ export class Leg {
     this.U.uBeta.value = beta; this.U.uCrease.value = Shoe.crease * Math.min(1, beta / 0.35);
     return this;
   }
+  /** toes: straight on in the bind shape, so everything after it (skinning, contact with the shoe, the floor) sees the bent toe */
+  wiggle(p, dt, o) {
+    const shod = !!this.last, e = this.rootM?.elements, y = this.h0, z = this.M.z, how = shod ? { room: [0.07, 0.20], ground: 1, floor: [0, 1, 0] } : this.motion ? {} : { ground: Math.min(1, Math.max(0, load(p) * 8)), floor: [e[13] + e[5] * y, e[5], e[9]] };
+    this.toeTime = (this.toeTime || 0) + dt; this.toes.drive(poseOf(o, this.toeTime), dt, { ...how, snap: o.snap, knit: this.Sock.toes }); for (const t of this.toeSkins) t.update(); this.toes.uniforms(this.U);
+  }
   surface(p, dt, o) {
-    this.pose(p, this.lift(p, dt, o)); const air = this.motion ? 0 : 1, ld = air * (heelLoad(p) * 0.6 + load(p) * 0.4), { last, lobes } = this; const dorsi = Math.max(0, this.bones[1][9]);   // shin pitch relative to the foot
+    if (this.last) this.wiggle(p, dt, o); this.pose(p, this.lift(p, dt, o)); if (!this.last) this.wiggle(p, dt, o); const air = this.motion ? 0 : 1, ld = air * (heelLoad(p) * 0.6 + load(p) * 0.4), { last, lobes } = this; const dorsi = Math.max(0, this.bones[1][9]);   // shin pitch relative to the foot
     // loaded heel sinks into the insole: shift the foot bones down a touch and let the last push the pad flat
     const sink = 0.0016 * ld; const b = this.bones.map((q) => q.slice()); for (const k of [0, 1, 2]) b[k][7] -= sink;
     if (lobes && dt > 0) { lobes.forEach((l, i) => { const want = l.cnt ? Math.min(0.006, 0.83 * l.sum / l.cnt) : 0; l.a += (want - l.a) * Math.min(1, dt * 20); this.U.uLobeA.value[i] = l.a; }); }
