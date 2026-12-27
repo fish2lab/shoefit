@@ -2,7 +2,7 @@ import { plantarShape } from './pads.js';
 import { ANGLES, pointed, tendons } from './tendon.js';
 import { BufferGeometry, BufferAttribute, DynamicDrawUsage } from 'three';
 const ss = (a, b, x) => { const t = x <= a ? 0 : x >= b ? 1 : (x - a) / (b - a); return t * t * (3 - 2 * t); };
-const POSE = { h: 0.0025 };
+const POSE = { h: 0.0025 }, REACH = 0.003, FACING = 0.4;
 
 /** Bend parameter shared by foot, sock, shoe and strap: 0 on the forefoot, 1 behind the ball. */
 export const bendWeight = (z, mz) => 1 - ss(mz - 0.034, mz + 0.022, z);
@@ -90,24 +90,35 @@ export class Layer {
   }
   /** share of the sideways spread under load that is open to each point: none where a neighbouring toe faces it within 3 mm.
    *  A lifted toe faces another part of its neighbour, so this belongs to the pose and not to the foot. */
-  measureRoom() {
-    const { n, used, bind } = this, { pos: B, nrm: N } = this.posed || this.base, reach = 0.003, room = this.room = new Float32Array(n).fill(1); this.roomAt = this.posed?.version;
-    const at = this.facing ||= Uint32Array.from([...used.keys()].filter((i) => used[i] && bind[i * 3 + 2] > 0.140 && bind[i * 3 + 1] < 0.045)), m = at.length; if (!m) return room;
+  sortRoom() {
+    const { n, used, bind } = this, { pos: B, nrm: N } = this.posed || this.base, room = (this.room ||= new Float32Array(n)).fill(1); this.roomAt = this.posed?.version;
+    const at = this.facing ||= Uint32Array.from([...used.keys()].filter((i) => used[i] && bind[i * 3 + 2] > 0.140 && bind[i * 3 + 1] < 0.045)), m = at.length; this.cells = null; if (!m) return;
     // cells of one reach over the forefoot, with an empty one all round. Points are copied out in cell order: this runs on every frame a toe moves
     const lo = [1, 1, 1], hi = [-1, -1, -1]; for (const i of at) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], B[i * 3 + k]); hi[k] = Math.max(hi[k], B[i * 3 + k]); }
-    const [l, h, w] = lo.map((v, k) => ((hi[k] - v) / reach | 0) + 3), start = new Uint32Array(l * h * w + 1), slot = new Uint32Array(m), P = new Float32Array(m * 6);
-    for (let k = 0; k < m; k++) { const a = at[k] * 3; slot[k] = ((((B[a] - lo[0]) / reach | 0) + 1) * h + ((B[a + 1] - lo[1]) / reach | 0) + 1) * w + ((B[a + 2] - lo[2]) / reach | 0) + 1; start[slot[k]]++; }
+    const [l, h, w] = lo.map((v, k) => ((hi[k] - v) / REACH | 0) + 3), start = new Uint32Array(l * h * w + 1), slot = new Uint32Array(m), P = new Float32Array(m * 6);
+    for (let k = 0; k < m; k++) { const a = at[k] * 3; slot[k] = ((((B[a] - lo[0]) / REACH | 0) + 1) * h + ((B[a + 1] - lo[1]) / REACH | 0) + 1) * w + ((B[a + 2] - lo[2]) / REACH | 0) + 1; start[slot[k]]++; }
     for (let c = 1; c < start.length; c++) start[c] += start[c - 1];
     for (let k = 0; k < m; k++) { const a = at[k] * 3, o = --start[slot[k]] * 6; for (let q = 0; q < 3; q++) { P[o + q] = B[a + q]; P[o + 3 + q] = N[a + q]; } }
-    for (let k = 0; k < m; k++) {
-      const a = at[k] * 3, x0 = B[a], y0 = B[a + 1], z0 = B[a + 2], nx = N[a], ny = N[a + 1], nz = N[a + 2]; let near = reach * reach;
-      for (let u = -h; u <= h; u += h) for (let v = -1; v < 2; v++) { const c = slot[k] + (u + v) * w; for (let o = start[c - 1] * 6, e = start[c + 2] * 6; o < e; o += 6) {
-        const x = P[o] - x0, y = P[o + 1] - y0, z = P[o + 2] - z0, d2 = x * x + y * y + z * z; if (d2 >= near) continue;
-        const out = x * nx + y * ny + z * nz; if (out > 0 && out * out > 0.01 * d2 && nx * P[o + 3] + ny * P[o + 4] + nz * P[o + 5] <= 0.4) near = d2;
-      } }
-      room[at[k]] = ss(0.0008, reach, Math.sqrt(near));
+    const of = this.slotOf ||= new Int32Array(n); for (let k = 0; k < m; k++) { of[at[k]] = slot[k]; room[at[k]] = -1; } 
+    // per cell: mean normal, and how far a normal may point away from it before some point in there could face it (dot <= FACING)
+    const cone = new Float32Array((start.length - 1) * 4); for (let c = 0; c < start.length - 1; c++) {
+      const p = start[c] * 6, q = start[c + 1] * 6; if (p === q) continue; let x = 0, y = 0, z = 0, least = 1; for (let o = p; o < q; o += 6) { x += P[o + 3]; y += P[o + 4]; z += P[o + 5]; }
+      const l = 1 / (Math.sqrt(x * x + y * y + z * z) || 1); x *= l; y *= l; z *= l; for (let o = p; o < q; o += 6) least = Math.min(least, x * P[o + 3] + y * P[o + 4] + z * P[o + 5]);
+      const spare = Math.acos(FACING) - Math.acos(Math.max(-1, least)); cone[c * 4] = x; cone[c * 4 + 1] = y; cone[c * 4 + 2] = z; cone[c * 4 + 3] = spare > 0 ? Math.cos(spare) + 1e-5 : 2;
     }
-    return room;
+    this.cells = { h, w, start, cone, P, B, N };
+  }
+  /** found when asked for: only a loaded sole that does not touch the upper wants to know */
+  roomOf(i) {
+    const { room, cells } = this; if (room[i] >= 0) return room[i]; const { h, w, start, cone, P, B, N } = cells, s = this.slotOf[i], a = i * 3, x0 = B[a], y0 = B[a + 1], z0 = B[a + 2], nx = N[a], ny = N[a + 1], nz = N[a + 2]; let near = REACH * REACH;
+    for (let u = -h; u <= h; u += h) for (let v = -1; v < 2; v++) for (let c = s + (u + v) * w - 1, end = c + 3; c < end; c++) {
+      const e = start[c + 1] * 6; let o = start[c] * 6; if (o === e || nx * cone[c * 4] + ny * cone[c * 4 + 1] + nz * cone[c * 4 + 2] > cone[c * 4 + 3]) continue;
+      for (; o < e; o += 6) {
+        const x = P[o] - x0, y = P[o + 1] - y0, z = P[o + 2] - z0, d2 = x * x + y * y + z * z; if (d2 >= near) continue;
+        const out = x * nx + y * ny + z * nz; if (out > 0 && out * out > 0.01 * d2 && nx * P[o + 3] + ny * P[o + 4] + nz * P[o + 5] <= FACING) near = d2;
+      } if (near < 6.4e-7) return room[i] = 0;
+    }
+    return room[i] = ss(0.0008, REACH, Math.sqrt(near));
   }
   /** Ground response for the unshod foot. Precompute the compliant
    * regions once, in bind space, shared by the sock and underlying skin. */
@@ -156,7 +167,7 @@ export class Layer {
    * o: {last, relax, clear, soft, heelLoad, flex, strap}
    */
   update(bones, o) {
-    if (this.laid !== this.base.pos) this.lay(); const { n, live, w: W, p: P, press: S, s: BS, sn: SN, head, span } = this, mz = head.mtp[2], last = o.last, F = this.fit, room = !last || (this.room && (this.moulded || this.roomAt === this.posed?.version)) ? this.room : this.measureRoom(), fixed = this.moulded, M = bones, O0 = this.o0, SO = this.sole, WR = o.wrinkle ? this.wr : null, wrk = o.wrinkle || 0, rlx = o.relax, brim = o.topline, tally = o.tally, high = last ? last.high : 0, low = last ? last.low : 0, { clear, dent, force: f } = o; let maxPen = 0;
+    if (this.laid !== this.base.pos) this.lay(); if (o.last && o.load > 0 && !(this.room && (this.moulded || this.roomAt === this.posed?.version))) this.sortRoom(); const { n, live, w: W, p: P, press: S, s: BS, sn: SN, head, span } = this, mz = head.mtp[2], last = o.last, F = this.fit, fixed = this.moulded, M = bones, O0 = this.o0, SO = this.sole, WR = o.wrinkle ? this.wr : null, wrk = o.wrinkle || 0, rlx = o.relax, brim = o.topline, tally = o.tally, high = last ? last.high : 0, low = last ? last.low : 0, { clear, dent, force: f } = o; let maxPen = 0;
     const { pos: B, nrm: N } = this.posed || this.base, lobes = o.lobes, shin = M[1], foot = M[2], [ta, tb, strain] = pointed(Math.atan2(foot[9], foot[5]) - Math.atan2(shin[9], shin[5])), TD = strain > 0 ? (this.taut ||= tendons(head, this.bind, W)) : null, TK = ANGLES.length; this.along = TD ? [shin[6], shin[10]] : null; if (TD) this.shift ||= new Float32Array(n); const L = lobes ? lobes.length * 5 : 0, LB = this.lob ||= new Float64Array(40), up = lobes?.some((l) => l.a !== 0); if (lobes) lobes.forEach((l, k) => { l.sum = 0; l.cnt = 0; LB[k * 5] = l.x; LB[k * 5 + 1] = l.y; LB[k * 5 + 2] = l.z; LB[k * 5 + 3] = l.r2; LB[k * 5 + 4] = l.a; });
     for (let j = 0; j < live.length; j++) {
       const i = live[j], a = i * 3, b = i * 4; let x = B[a], y = B[a + 1], z = B[a + 2]; let nx = N[a], ny = N[a + 1], nz = N[a + 2];
@@ -185,7 +196,7 @@ export class Layer {
           }
           if (brim) { if (c > 0 && c < 0.014) { const e = brim.rise(X, Z, c); X += U * e; Y += V * e; Z += Q * e; } else if (tally && pen > 0 && c < 0 && c > -0.010) brim.add(X, Z, pen + lift, this.area[i]); }
           // heel pad / ball spread sideways under load
-          const seat = o.load > 0 && Y < low ? Y - last.insole(Z) : 1; if (seat < 0.03) { const e = o.load * o.spread * Math.exp(-(((seat - 0.012) / 0.008) ** 2)) * (1 - Math.abs(V)) * (d < -0.0004 ? Math.min(1, -d / 0.001) : 0) * room[i] * (fixed ? 1 - fixed[i] : 1); X += U * e; Y += V * e; Z += Q * e; }
+          const seat = o.load > 0 && Y < low ? Y - last.insole(Z) : 1; if (seat < 0.03) { const e = o.load * o.spread * Math.exp(-(((seat - 0.012) / 0.008) ** 2)) * (1 - Math.abs(V)) * (d < -0.0004 ? Math.min(1, -d / 0.001) : 0); if (e) { const f = e * this.roomOf(i) * (fixed ? 1 - fixed[i] : 1); X += U * f; Y += V * f; Z += Q * f; } }
         }
       }
       if (TD) { const q = i * TK + ta, e = this.shift[i] = out * strain * (TD[q] + (TD[q + 1] - TD[q]) * tb); Y += shin[6] * e; Z += shin[10] * e; }      // the shoe, not the tendon, shapes what is inside it
