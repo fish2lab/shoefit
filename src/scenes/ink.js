@@ -1,8 +1,9 @@
 import { Color, CylinderGeometry, Group, LatheGeometry, Mesh, MeshPhysicalMaterial, Raycaster, Vector2, Vector3 } from 'three';
 import { makeChair } from '../env/chair.js';
-import { makeFloor } from '../env/floor.js';
+import { makeFloor, PALE } from '../env/floor.js';
 import { Leg } from '../foot/leg.js';
 import { Swing } from '../foot/swing.js';
+import { Drip } from '../fx/drip.js';
 import { Soak } from '../fx/soak.js';
 import { makeSkin } from '../materials/index.js';
 
@@ -11,10 +12,12 @@ const cams = {
   hero: { name: '墨水', from: [1.06, 0.06, 0.74], at: [0.050, 0.385, 0.070] },
   run: { name: '液膜', from: [0.44, 0.06, 0.40], at: [0.078, 0.440, 0.046] },
   foot: { name: '脚背', from: [0.42, 0.20, 0.34], at: [0.070, 0.300, 0.110] },
+  drip: { name: '滴落', from: [0.98, 0.30, 0.72], at: [0.060, 0.145, 0.085] },
   front: { name: '正面', from: [0.12, 0.10, 0.98], at: [0.050, 0.370, 0.060] },
 };
-/** what the brush does by itself: points on the resting leg it passes (m, + x is the outside of it), ml. First down the shin, then across it: a wide edge breaks into several runs */
-const STROKES = [{ at: 0.5, take: 1.3, way: [[0.036, 0.262, 0.060], [0.036, 0.215, 0.066]], ml: 0.30 }, { at: 3.6, take: 2.4, way: [[-0.012, 0.238, 0.092], [0.016, 0.236, 0.088], [0.034, 0.232, 0.066]], ml: 0.95 }];
+/** what the brush does by itself: points on the resting leg it passes (m, + x is the outside of it), ml. First down the shin, then across it: a wide edge breaks into several runs. Last over the instep, more than the toes can hold */
+const STROKES = [{ at: 0.5, take: 1.3, way: [[0.036, 0.262, 0.060], [0.036, 0.215, 0.066]], ml: 0.30 }, { at: 3.6, take: 2.4, way: [[-0.012, 0.238, 0.092], [0.016, 0.236, 0.088], [0.034, 0.232, 0.066]], ml: 0.95 },
+  { at: 7.4, take: 3.4, way: [[0.004, 0.078, 0.086], [0.014, 0.060, 0.112], [0.010, 0.040, 0.150]], ml: 1.10 }];
 function makeBrush() {
   const g = new Group(), P = (c, o) => new MeshPhysicalMaterial({ color: new Color().setRGB(...c), ...o }), hair = P([0.010, 0.012, 0.022], { roughness: 0.32, sheen: 0.4 }), steel = P([0.55, 0.56, 0.58], { metalness: 1, roughness: 0.25 }), wood = P([0.018, 0.017, 0.020], { roughness: 0.3, clearcoat: 0.8 });
   const add = (geo, mat, y) => { const m = new Mesh(geo, mat); m.position.y = y; m.castShadow = true; g.add(m); }; add(new LatheGeometry([[0, 0], [0.0009, 0.002], [0.0026, 0.009], [0.0036, 0.016], [0.0031, 0.022], [0.0024, 0.025]].map(([x, y]) => new Vector2(x, y)), 24), hair, 0); add(new CylinderGeometry(0.0031, 0.0026, 0.018, 24), steel, 0.033); add(new CylinderGeometry(0.0022, 0.0032, 0.130, 24), wood, 0.107); return g;
@@ -23,7 +26,7 @@ function makeBrush() {
 export default {
   id: 'ink', name: '墨水', cams, cam: 'hero', panel: ['shoe-off', 'ink'], under: 2.3, state: { shoe: 'none', foot: 'thin' },
   create({ stage, head, S }) {
-    const { renderer } = stage, soak = new Soak(renderer, { cols: 512, rows: 768, step: 1 / 1000, reach: 0.44, film: true }), worn = () => soak.uniforms, legs = [new Leg(head, 1), new Leg(head, -1)], chair = makeChair({ seat: SEAT }), floor = makeFloor(), brush = makeBrush(), ray = new Raycaster(), px = new Vector2(), el = renderer.domElement;
+    const { renderer } = stage, soak = new Soak(renderer, { cols: 512, rows: 768, step: 1 / 1000, reach: 0.44, film: true }), worn = () => soak.uniforms, legs = [new Leg(head, 1), new Leg(head, -1)], chair = makeChair({ seat: SEAT }), floor = makeFloor(PALE), brush = makeBrush(), drip = new Drip(stage.scene, soak), ray = new Raycaster(), px = new Vector2(), el = renderer.domElement;
     chair.group.position.z = -0.075; stage.scene.add(chair.group, brush, ...legs.map((l) => l.group)); stage.dress({ floor }); let last = S.phase, clock = 0, hand = null, from = null; const near = legs[0], v = new Vector3(), n = new Vector3(), look = { sock: (U, cuff, sock) => sock.material(U, cuff, worn()), skin: (U, veiled, back) => makeSkin(U, veiled, back, S.foot === 'bare' ? worn() : null) };
     /** place on the tube nearest a point of the resting leg */
     const find = ([x, y, z]) => { const { bind, used, geometry } = near.outer, t = geometry.attributes.aTube.array; let best = 1, at = 0; for (let i = 0; i < used.length; i++) { if (!used[i]) continue; const d = (bind[i * 3] - x) ** 2 + (bind[i * 3 + 1] - y) ** 2 + (bind[i * 3 + 2] - z) ** 2; if (d < best) { best = d; at = i; } } return { i: at, u: Math.atan2(t[at * 3 + 1], t[at * 3]) / (2 * Math.PI), v: t[at * 3 + 2] }; };
@@ -49,13 +52,13 @@ export default {
     };
     const move = (e) => { if (pointer === e.pointerId) sample(e, touch(e)); };
     const up = (e) => { if (pointer === e.pointerId) { pointer = null; sample(e, null); } };
-    const reset = () => { clock = 0; hand = from = pointer = null; events.length = 0; lastFrame = performance.now(); };
+    const reset = () => { clock = 0; hand = from = pointer = null; events.length = 0; lastFrame = performance.now(); drip.reset(); };
     addEventListener('pointercancel', up);
     el.addEventListener('pointerdown', down, true); el.addEventListener('pointermove', move, true); addEventListener('pointerup', up);
     // where the brush is after a share f of a stroke: it goes from vertex to vertex along the way, so it stays on the leg
     let strokes = []; const along = (s, f) => { s.line ||= Array.from({ length: 17 }, (_, j) => { const e = j / 16 * (s.way.length - 1), i = Math.min(s.way.length - 2, Math.floor(e)); return find(s.way[i].map((x, k) => x + (s.way[i + 1][k] - x) * (e - i))); }); const e = f * 16, j = Math.min(15, Math.floor(e)), w = e - j, { p } = near.outer, A = s.line[j], B = s.line[j + 1], g = (k) => p[A.i * 3 + k] * (1 - w) + p[B.i * 3 + k] * w; let du = B.u - A.u; du -= Math.round(du); return { i: A.i, u: A.u + du * w, v: A.v + (B.v - A.v) * w, p: new Vector3(g(0), g(1), g(2)) }; };
     const act = {
-      legs, soak, belt: 0,
+      legs, soak, drip, belt: 0,
       build() { legs.forEach((l, i) => { l.motion = null; l.anchor = { x: l.side * 0.082, z: 0 }; l.build(S.foot, S.shoe, i ? undefined : look); l.motion = new Swing(l, { knee: KNEE, lead: i ? 0.5 : 0, amp: 0.012, yaw: 0.12, seed: 1 + i }); l.motion.q = l.motion.f = -0.02 * i; l.motion.settle(l, S); }); this.clasp(); soak.wear(near); strokes = STROKES.map((s) => ({ ...s })); reset(); },
       clasp() { for (const l of legs) if (l.strap && l.strap.closed === S.open) { l.strap.closed = !S.open; if (!S.open) l.motion.settle(l, S); } },
       /** a fresh sock, and the brush starts over */
@@ -84,10 +87,10 @@ export default {
             soak.pour(tip.u, tip.v, 0.0035, s.ml / s.take, along(s, (a - s.at) / s.take), a - clock + t, b - clock + t);
           }
         }
-        soak.update(t); brush.visible = !!tip; if (tip) { v.copy(tip.p); if (tip.normal) n.copy(tip.normal); else n.fromArray(near.outer.nr, tip.i * 3); near.root.updateWorldMatrix(true, false); v.applyMatrix4(near.root.matrixWorld); n.transformDirection(near.root.matrixWorld); if (from && !hand) v.lerpVectors(from, v, on ? 0.7 : 1); from = v.clone(); brush.position.copy(v).addScaledVector(n, 0.0005 + (tip.off || 0) * 0.12); brush.quaternion.setFromUnitVectors(Y, n.multiplyScalar(0.55).add(new Vector3(0.10, 0.80, 0.30)).normalize()); } else from = null;
+        soak.update(t); if (S.shoe === 'none') drip.update(t); brush.visible = !!tip; if (tip) { v.copy(tip.p); if (tip.normal) n.copy(tip.normal); else n.fromArray(near.outer.nr, tip.i * 3); near.root.updateWorldMatrix(true, false); v.applyMatrix4(near.root.matrixWorld); n.transformDirection(near.root.matrixWorld); if (from && !hand) v.lerpVectors(from, v, on ? 0.7 : 1); from = v.clone(); brush.position.copy(v).addScaledVector(n, 0.0005 + (tip.off || 0) * 0.12); brush.quaternion.setFromUnitVectors(Y, n.multiplyScalar(0.55).add(new Vector3(0.10, 0.80, 0.30)).normalize()); } else from = null;
       },
-      read() { const r = soak.read(), f = (x, k = 2) => +x.toFixed(k); return { poured: f(soak.poured, 6), film: f(r.film), held: f(r.held), dye: f(r.dye), thickest: f(r.thickest, 0), wet: f(r.wet * 1e4, 1), stained: f(r.stained * 1e4, 1) }; },
-      dispose() { el.removeEventListener('pointerdown', down, true); el.removeEventListener('pointermove', move, true); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); for (const l of legs) { l.dispose(); l.group.removeFromParent(); } soak.dispose(); brush.removeFromParent(); brush.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); chair.dispose(); floor.dispose(); },
+      read() { const r = soak.read(), f = (x, k = 2) => +x.toFixed(k); return { poured: f(soak.poured, 6), film: f(r.film), held: f(r.held), dye: f(r.dye), thickest: f(r.thickest, 0), wet: f(r.wet * 1e4, 1), stained: f(r.stained * 1e4, 1), ...drip.read() }; },
+      dispose() { el.removeEventListener('pointerdown', down, true); el.removeEventListener('pointermove', move, true); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); for (const l of legs) { l.dispose(); l.group.removeFromParent(); } soak.dispose(); drip.dispose(); brush.removeFromParent(); brush.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); chair.dispose(); floor.dispose(); },
     };
     return act;
   },
