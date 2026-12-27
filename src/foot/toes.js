@@ -80,8 +80,8 @@ const O = [0, 0, 0], Q = [0, 0, 0];
 
 /** The part of one skin or sock surface that follows the toes. */
 export class ToeSkin {
-  /** under: the ToeSkin of the skin this knit covers */
-  constructor(toes, layer, mesh, { skin = false, under = null } = {}) {
+  /** under: the ToeSkin of the skin this knit covers. wall: the knit is thick enough to bridge a crease */
+  constructor(toes, layer, mesh, { skin = false, under = null, wall = false } = {}) {
     this.toes = toes; this.layer = layer; this.skin = skin; this.under = under; this.version = -1; const { base: { pos: B, nrm: N }, idx, used } = layer, n = B.length / 3, W = new Float32Array(n * TOES);
     for (let k = 0; k < mesh.toeAt.length; k++) for (let d = 0; d < TOES; d++) W[mesh.toeAt[k] * TOES + d] = mesh.toeW[k * TOES + d];
     // tendons fan out over the dorsum: distance from the line between the ankle retinaculum and each head
@@ -93,6 +93,7 @@ export class ToeSkin {
     }
     this.W = W; this.at = Uint32Array.from([...active.keys()].filter((i) => active[i])); this.pos = B.slice(); this.nrm = N.slice(); const t = []; for (let k = 0; k < idx.length; k += 3) if (active[idx[k]] || active[idx[k + 1]] || active[idx[k + 2]]) t.push(idx[k], idx[k + 1], idx[k + 2]); this.tri = Uint32Array.from(t);
     if (skin) { this.links(); this.share(10, this.web); this.walls(); } else if (under) { this.links(); this.cover(); } else this.soles();
+    if (wall) { const e = []; for (let k = 0; k < this.tri.length; k += 3) for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) e.push(this.tri[k + a] * 3, this.tri[k + b] * 3); this.edges = Uint32Array.from(e); this.turned = new Float32Array(n * 3); this.sum = new Float32Array(n * 3); this.count = new Float32Array(n); }
   }
   /** facing flanks of neighbouring toes and the pulp of each, thinned out: enough to keep them apart and off the floor */
   walls() {
@@ -145,7 +146,19 @@ export class ToeSkin {
       for (const k of [a, b, c]) { M[k] += x; M[k + 1] += y; M[k + 2] += z; }
     }
     for (const i of at) { const a = i * 3, l = 1 / (Math.hypot(M[a], M[a + 1], M[a + 2]) || 1); M[a] *= l; M[a + 1] *= l; M[a + 2] *= l; }
+    if (this.edges) this.bridge();
     layer.posed = this; return true;
+  }
+  /** The wall is laid out along these directions. Where two toes bend unequally the hollow between them is tighter than the wall is thick, and
+   *  plain normals meet inside it. Turn each direction with the cloth around it. Only the turn is averaged, so a foot leaving rest does not jump. */
+  bridge() {
+    const { at, nrm: M, edges, turned: D, sum: S, count: c, layer: { base: { nrm: N } } } = this; for (const i of at) for (let a = i * 3; a < i * 3 + 3; a++) D[a] = M[a] - N[a];
+    for (let p = 0; p < 2; p++) {
+      for (const i of at) { c[i] = 1; S[i * 3] = D[i * 3]; S[i * 3 + 1] = D[i * 3 + 1]; S[i * 3 + 2] = D[i * 3 + 2]; }
+      for (let k = 0; k < edges.length; k += 2) { const a = edges[k], b = edges[k + 1]; S[a] += D[b]; S[a + 1] += D[b + 1]; S[a + 2] += D[b + 2]; c[a / 3]++; }
+      for (const i of at) for (let a = i * 3; a < i * 3 + 3; a++) D[a] = S[a] / c[i];
+    }
+    for (const i of at) { const a = i * 3, x = N[a] + D[a], y = N[a + 1] + D[a + 1], z = N[a + 2] + D[a + 2], l = 1 / (Math.hypot(x, y, z) || 1); M[a] = x * l; M[a + 1] = y * l; M[a + 2] = z * l; }
   }
   /** keep neighbours from passing through each other: push a pair apart by what their flanks overlap, along the row (after the chain projection in humanoit foot-rig.js) */
   part() {
