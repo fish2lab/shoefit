@@ -33,6 +33,8 @@
 
 scottstts/NeDO-Web-Sim 和 serdarozturk/three-drape 是 Apache-2.0，读过但没有引入。
 
+液体部分（src/fx/soak.js、damp.js、physics.js）是按论文公式自写的，没有复制代码。读过但没有使用：PavelDoGreat/WebGL-Fluid-Simulation、amandaghassaei/FluidSimulation、JustinRaver/wet-paper、arsena21/writing-on-water（均为 MIT），libWetCloth（MPL-2.0）。它们解的是不可压缩二维流、纸面晕染或离线布料，没有实时薄膜和针织芯吸。引用的论文列在 docs/DESIGN-liquid-2026-12-27.md 第 6 节。
+
 `docs/ref/feet-32-34/` 里的照片来源和许可没有核实，没有加入仓库。
 
 ## 素材
