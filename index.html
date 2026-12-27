@@ -11,7 +11,7 @@
   <div class="row" data-group="shoe" data-out="grid"></div>
   <div class="row" data-group="pair" data-in="pair"><button value="one">单只</button><button value="both">双只</button></div>
   <div class="row" data-group="toes" data-out="grid"></div>
-  <div class="row" data-group="heat" data-in="heat"><button value="gap">间隙</button><button value="press">压入</button></div>
+  <div class="row" data-group="heat" data-in="heat"><button value="gap">间隙</button><button value="press">压入</button><button value="load">足底压强</button></div>
   <div class="row" data-group="move" data-in="move"><button value="stand">站立踏步</button><button value="walk">行走</button></div>
   <div class="row" data-group="cam"></div>
   <div class="row"><button id="play">暂停</button><button id="unbuckle" data-out="grid">解开搭扣</button><button id="snag" data-out="grid">勾丝</button></div>
@@ -24,7 +24,7 @@
     <label data-out="grid">带子<input id="slack" type="range" min="-0.03" max="0.05" step="0.001" value="0"></label>
     <div id="hand" data-out="grid"></div>
     <canvas id="section" data-out="grid" width="440" height="150"></canvas><small data-out="grid">鞋内剖面：灰是鞋垫，浅色是脚底，橙是间隙</small>
-    <dl data-out="grid"><dt>跟离垫</dt><dd id="gap"></dd><dt>开 / 合 / 摩擦</dt><dd id="moment"></dd><dt>搭扣位移</dt><dd id="buckle"></dd><dt>带子张力</dt><dd id="tension"></dd><dt>最大压入</dt><dd id="press"></dd><dt>趾屈 / 趾底折痕</dt><dd id="bend"></dd><dt>袜口压强 / 陷入 后·前</dt><dd id="band"></dd><dt>织物拉伸 / 袜壁</dt><dd id="knit"></dd></dl>
+    <dl data-out="grid"><dt>跟离垫</dt><dd id="gap"></dd><dt>开 / 合 / 摩擦</dt><dd id="moment"></dd><dt>搭扣位移</dt><dd id="buckle"></dd><dt>带子张力</dt><dd id="tension"></dd><dt>最大压入</dt><dd id="press"></dd><dt>趾屈 / 趾底折痕</dt><dd id="bend"></dd><dt>袜口压强 / 陷入 后·前</dt><dd id="band"></dd><dt>织物拉伸 / 袜壁</dt><dd id="knit"></dd><dt>足底峰压 / 接触面积</dt><dd id="sole"></dd><dt>鞋口挤压 / 鞋面顶起</dt><dd id="rim"></dd></dl>
     <dl><dt>帧率 / CPU</dt><dd id="fps"></dd></dl>
   </details>
 </aside>

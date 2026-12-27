@@ -49,5 +49,5 @@ window.shoefit = { THREE, S, stat, stage, rig, SCENES, set, draw, get act() { re
     setCam(S.cam); if (view) rig.view(view); draw(); return this.read();
   },
   step(dp, dt, show = true) { S.phase += dp; sim(dt); if (show) draw(); },
-  read() { const l = act.legs[0], s = l.strap, mm = (v, d = 2) => +(v * 1000).toFixed(d); return { gap: mm(l.heelGap()), tension: s ? +s.tension.toFixed(2) : null, buckle: s ? mm(s.travel()) : null, press: mm(l.outer.maxPen), lobes: l.lobes?.map((k) => mm(k.a)), ...l.toes.read(), ...l.sockRead(), sim: +stat.sim.toFixed(2), ...act.read?.() }; } };
+  read() { const l = act.legs[0], s = l.strap, mm = (v, d = 2) => +(v * 1000).toFixed(d); return { gap: mm(l.heelGap()), tension: s ? +s.tension.toFixed(2) : null, buckle: s ? mm(s.travel()) : null, press: mm(l.outer.maxPen), lobes: l.lobes?.map((k) => mm(k.a)), ...l.toes.read(), ...l.sockRead(), ...l.loadRead(l.lastP), sim: +stat.sim.toFixed(2), ...act.read?.() }; } };
 document.body.dataset.ready = '1';

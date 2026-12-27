@@ -28,12 +28,12 @@ export default {
       changed() { show(S.heat); cards.legend(S.heat); tick = 0; },
       aim(name, out) { out.set(...cams[name].at); if (name !== 'grid') { const a = legs[S.focus].anchor; out.x += a.x; out.z += a.z; } return out; },
       advance(dt) { S.phase += dt * S.speed / PERIOD; },
-      update(dt) { const p = wrap(S.phase); legs.forEach((l, i) => { l.update(p, dt, S); probes[i].trace(p); }); },
+      update(dt) { const p = wrap(S.phase); legs.forEach((l, i) => { l.update(p, dt, S); probes[i].trace(p, S.heat === 'load'); }); },
       draw() {
         const grid = S.cam === 'grid'; legs.forEach((l, i) => { l.group.visible = grid || i === S.focus; }); cards.place(legs.map((l) => v.set(l.anchor.x, 0, l.anchor.z + 0.10).project(stage.camera).toArray()), grid, S.focus);
         if (S.manual || tick++ % 6 === 0) cards.update(probes, S.heat, wrap(S.phase));
       },
-      read: () => ({ fit: probes.map((q, i) => { const r = q.read(), mm = (k) => +(r[k] * 1000).toFixed(1); return { ...PAIRS[i], toe: mm('toe'), arch: mm('arch'), held: +r.held.toFixed(2), ball: mm('ball'), peak: mm('peak') }; }) }),
+      read: () => ({ fit: probes.map((q, i) => { const r = q.read(), mm = (k) => +(r[k] * 1000).toFixed(1); return { ...PAIRS[i], toe: mm('toe'), arch: mm('arch'), held: +r.held.toFixed(2), ball: mm('ball'), peak: mm('peak'), kPa: Math.round(r.kPa), area: +r.area.toFixed(1), rim: +(r.rim * 1000).toFixed(2) }; }) }),
       dispose() { for (const l of legs) { l.dispose(); l.group.removeFromParent(); } cards.dispose(); floor.dispose(); },
     };
     return act;

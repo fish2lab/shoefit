@@ -7,11 +7,13 @@ import { SOCKS, skinOffset, biteOf, ribs } from '../sock/index.js';
 import { Tension, Ladders } from '../sock/tension.js';
 import { Shell } from '../sock/shell.js';
 import { SHOES, partGeometry, lobesOf } from '../shoe/index.js';
-import { Last } from '../shoe/last.js';
+import { Last, Topline } from '../shoe/last.js';
+import { Sole } from './sole.js';
 import { Strap } from '../shoe/strap.js';
 import { buckleGeometry, keeperGeometry } from '../shoe/hardware.js';
 import { footUniforms, makeSkin, shoeMaterials, makeMetal, depthMaterial } from '../materials/index.js';
 
+const give = (l) => (l.cnt ? Math.min(0.006, 0.83 * l.sum / l.cnt) : 0);      // the upper takes most of the overlap, the foot the rest
 const row = (m) => { const e = m.elements; return [e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14]]; };
 const MM = new Vector4(1000, 1000, 1, 1), DOWN = new Vector3(0, -9.8, 0);
 const about = (ang, p) => new Matrix4().makeTranslation(p.x, p.y, p.z).multiply(new Matrix4().makeRotationX(ang)).multiply(new Matrix4().makeTranslation(-p.x, -p.y, -p.z));
@@ -42,7 +44,7 @@ export class Leg {
     U.uHinge.value.set(on ? info.h0 : 0, this.M.z); this.geo = { ...(on ? { zb: info.zb, zt: info.zt, zPivot: this.M.z + 0.030, toeY: info.toeY } : { zb: 0, zt: head.len, zPivot: head.len - 0.035, toeY: 0.004 }), pitch: K.pitch, bend: K.bend, hy: U.uHinge.value.x, hz: this.M.z };
     const add = (geom, mat, shoeSign = 0, cast = true) => { const o = new Mesh(geom, mat); o.frustumCulled = false; o.castShadow = cast; o.receiveShadow = true; o.customDepthMaterial = depthMaterial(U, shoeSign); this.root.add(o); return o; };
     // ---- skin and sock layers
-    this.skin = null; this.sock = null; this.ankleCloth = null; this.tension = null; this.ladders = null; this.shell = null; const bite = this.bite = biteOf(S, m.skin.pos);
+    this.skin = null; this.sock = null; this.ankleCloth = null; this.tension = null; this.ladders = null; this.shell = null; this.pressure = null; const bite = this.bite = biteOf(S, m.skin.pos);
     if (look.under || !S.mesh) { this.skin = new Layer(m.skin, head, S.skinAbove ? (p, i) => p[i + 1] > S.skinAbove : null, { rigidCalf: true, probe: look.probe && !S.mesh }); add(this.skin.geometry, look.skin(U, !!S.veil, S.veil && !on ? 0.0015 : 0), 0, look.calf); this.skin.bakeOffsets(skinOffset(S, this.skin.bind, on, bite)); if (S.veil) this.skin.shrink(); }
     if (S.mesh) {
       const q = m[S.mesh]; this.sock = new Layer(q, head, null, { rigidCalf: !!S.rigidCalf, probe: look.probe }); const { bind, knit } = this.sock;
@@ -56,14 +58,19 @@ export class Leg {
     else { this.pose(0.15, 0); if (this.skin && !S.skinAbove) { this.skin.mould(this.bones, { last: this.last, load: 0, spread: 0, dent: 0.0002, relax: 0, clear: S.mesh ? 0.0007 : 0.0003 }, !!S.mesh); } }
     this.toes = new Toes(head); this.toeSkins = []; this.toes.rays.forEach((r, d) => { U.uRay.value[d].set(r.at[0][0], r.at[0][2], r.dx, r.dz).multiply(MM); U.uKnuckle.value[d].set(r.s[1], r.s[2] ?? r.s[1], r.at[1][1], 0).multiplyScalar(1000); }); const follow = (l, name, o) => { const t = new ToeSkin(this.toes, l, m[name], o); this.toeSkins.push(t); return t; }, flesh = this.skin && !S.skinAbove ? follow(this.skin, 'skin', { skin: true }) : null; if (this.sock) follow(this.sock, S.mesh, { under: flesh });
     // ---- shoe
-    this.strap = null; this.lobes = null; this.parts = {};
+    this.strap = null; this.lobes = null; this.topline = null; this.parts = {};
     if (on) {
       const mats = look.shoe(shoe, U); for (const k of info.parts) if (mats[k]) this.parts[k] = add(partGeometry(m[`${shoe}.${k}`], this.M.z), mats[k], k === 'sole' || k === 'heel' ? 0 : k === 'lining' ? -1 : 1);
-      this.lobes = lobesOf(info); this.lobes.forEach((l, i) => U.uLobe.value[i].set(l.x, l.y, l.z, l.r2));
-      const model = new HeelSlip(`${shoe}-${foot}`, this.geo, K, (p, s) => this.probe(p, s)); this.slip = 0; this.surface(0.15, 0, {}); this.surfaceFinish(); if (K.strap) this.buildStrap(add, mats); this.slipModel = model; this.lastP = 0.15;      // the pose everything was fitted in: the first update walks the strap from here to wherever the gait is
+      this.topline = new Topline(); this.lobes = lobesOf(info, this.last); this.lobes.forEach((l, i) => U.uLobe.value[i].set(l.x, l.y, l.z, l.r2));
+      const model = new HeelSlip(`${shoe}-${foot}`, this.geo, K, (p, s) => this.probe(p, s)); this.slip = 0; this.surface(0.15, 0, {}); this.surfaceFinish(); if (K.strap) this.buildStrap(add, mats); this.slipModel = model; this.lastP = 0.15; this.learn();      // the pose everything was fitted in: the first update walks the strap from here to wherever the gait is
     }
     // the visible leg ends above the knee; an invisible caster keeps its shadow from ending there too
     this.capPivot.clear(); if (look.calf) { const cap = new Mesh(new CylinderGeometry(0.075, 0.066, 0.9, 24).translate(0, 1.03, 0.004), new MeshBasicMaterial({ colorWrite: false, depthWrite: false })); cap.position.x = this.K.x; cap.castShadow = true; cap.frustumCulled = false; cap.userData.noAO = true; this.capPivot.add(cap); }
+  }
+  /** one quiet cycle: how hard a resting big toe already presses on the upper. Leaves the leg as it was */
+  learn() {
+    const toe = this.lobes.find((l) => l.toe); toe.rest = 1; let rest = 0; for (let k = 0; k <= 14; k++) { this.surface((0.15 + k / 14) % 1, 1 / 20, {}); rest = Math.max(rest, give(toe)); } toe.rest = rest + 0.0002;
+    for (const l of this.lobes) l.a = 0; this.topline.v.fill(0); this.topline.force = 0; this.slipModel.s = 0; this.slipModel.p = 0.15; this.slip = 0; this.toeTime = 0; this.surface(0.15, 0, {}); this.surfaceFinish();
   }
   buildStrap(add, mats) {
     const { outer, under, look } = this, upper = this.head.meshes[`${this.shoe}.upper`], s = this.strap = new Strap(this.last, outer); s.candidates(outer, upper); s.indent = this.Sock.indent;
@@ -104,16 +111,16 @@ export class Leg {
   }
   /** toes: straight on in the bind shape, so everything after it (skinning, contact with the shoe, the floor) sees the bent toe */
   wiggle(p, dt, o) {
-    const shod = !!this.last, e = this.rootM?.elements, y = this.h0, z = this.M.z, how = shod ? { room: [0.07, 0.20], ground: 1, floor: [0, 1, 0] } : this.motion ? {} : { ground: Math.min(1, Math.max(0, load(p) * 8)), floor: [e[13] + e[5] * y, e[5], e[9]] };
+    const shod = !!this.last, e = this.rootM?.elements, y = this.h0, z = this.M.z, how = shod ? { room: [0.07, 0.35], ground: 1, floor: [0, 1, 0] } : this.motion ? {} : { ground: Math.min(1, Math.max(0, load(p) * 8)), floor: [e[13] + e[5] * y, e[5], e[9]] };
     this.toeTime = (this.toeTime || 0) + dt; this.toes.drive(poseOf(o, this.toeTime), dt, { ...how, snap: o.snap, knit: this.Sock.toes }); for (const t of this.toeSkins) t.update(); this.toes.uniforms(this.U);
   }
   surface(p, dt, o) {
     if (this.last) this.wiggle(p, dt, o); this.pose(p, this.lift(p, dt, o)); if (!this.last) this.wiggle(p, dt, o); const air = this.motion ? 0 : 1, ld = air * (heelLoad(p) * 0.6 + load(p) * 0.4), { last, lobes } = this; const dorsi = Math.max(0, this.bones[1][9]);   // shin pitch relative to the foot
     // loaded heel sinks into the insole: shift the foot bones down a touch and let the last push the pad flat
     const sink = 0.0016 * ld; const b = this.bones.map((q) => q.slice()); for (const k of [0, 1, 2]) b[k][7] -= sink;
-    if (lobes && dt > 0) { lobes.forEach((l, i) => { const want = l.cnt ? Math.min(0.006, 0.83 * l.sum / l.cnt) : 0; l.a += (want - l.a) * Math.min(1, dt * 20); this.U.uLobeA.value[i] = l.a; }); }
-    const base = { last, load: ld, spread: 0.0014, dent: 0.0002 };
-    this.outer.update(b, { ...base, lobes, relax: this.relax, clear: 0.0003, wrinkle: this.Sock.wrinkle * Math.min(1, dorsi * 2.4) });
+    if (lobes && dt > 0) { lobes.forEach((l, i) => { const want = l.toe ? Math.max(0, give(l) - l.rest) : give(l); l.a += (want - l.a) * Math.min(1, dt * 20); this.U.uLobeA.value[i] = l.a; }); this.topline.settle(Math.min(1, dt * 20)); }
+    const base = { last, load: ld, spread: 0.0014, dent: 0.0002, topline: this.topline };
+    this.outer.update(b, { ...base, lobes, tally: true, relax: this.relax, clear: 0.0003, wrinkle: this.Sock.wrinkle * Math.min(1, dorsi * 2.4) });
     this.ankleCloth?.(dt); this.under?.update(b, { ...base, lobes: lobes?.map((l) => ({ ...l })), relax: this.relax, clear: 0.0007 });
     if (!last) {
       const weight = air * Math.max(0, load(p)), heel = air * heelLoad(p);
@@ -140,6 +147,13 @@ export class Leg {
   sockRead() {
     const { bite, tension, shell, ladders, sock, Sock } = this, mm = (v) => +(v * 1000).toFixed(2), r = {}; if (bite) r.band = { kPa: +(bite.pressure / 1000).toFixed(2), back: mm(bite.back), front: mm(bite.front) }; if (tension) { r.stretch = tension.read(); if (ladders.length) r.ladder = mm(ladders.length); }
     if (shell) { let thin = 1; for (let i = sock.cols * 4; i < sock.rows * sock.cols; i++) thin = Math.min(thin, shell.wall(i)); r.wall = { loose: mm(Sock.t), least: mm(thin) }; } return r;
+  }
+  /** pressure under the foot, made when first asked for */
+  get soleOf() { return (this.pressure ||= new Sole(this)); }
+  /** force through the layers: {sole: pressure under the foot (sole.js), rim: the topline biting, vamp: how far the foot lifts the upper at the throat and over the big toe, mm} */
+  loadRead(p) {
+    const mm = (v) => +(v * 1000).toFixed(2), s = this.soleOf.solve(p), r = { sole: s && { N: Math.round(s.N), kPa: Math.round(s.peak / 1000), cm2: +(s.area * 1e4).toFixed(1), cop: Math.round(s.cop * 1000), toes: Math.round(s.toes * 100), sock: mm(s.sock) } };
+    if (this.topline) { const t = this.topline.read(HeelSlip.material.tissue); r.rim = { mm: mm(t.rise), kPa: +t.kPa.toFixed(2), N: +t.N.toFixed(2) }; r.vamp = { throat: mm(this.lobes[0].a), toe: mm(this.lobes[3].a) }; } return r;
   }
   /** mid-line section inside the shoe: [z, underside of foot or sock, insole] in rest space, metres */
   section() { const q = this.outer.p, lo = new Map(); for (let i = 0; i < q.length; i += 3) if (Math.abs(q[i]) < 0.009 && q[i + 1] < 0.11) { const k = Math.round(q[i + 2] / 0.005); if (!(lo.get(k) < q[i + 1])) lo.set(k, q[i + 1]); } return [...lo].sort((a, b) => a[0] - b[0]).map(([k, y]) => [k * 0.005, y, this.last.insole(k * 0.005)]); }

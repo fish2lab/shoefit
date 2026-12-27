@@ -110,7 +110,7 @@ export class Layer {
    * o: {last, relax, clear, soft, heelLoad, flex, strap}
    */
   update(bones, o) {
-    const { n, w: W, p: P, press: S, s: BS, sn: SN, used, head } = this, mz = head.mtp[2], last = o.last, F = this.fit, room = this.room || this.measureRoom(), fixed = this.moulded, M = bones, O0 = this.o0, SO = this.sole, WR = o.wrinkle ? this.wr : null, wrk = o.wrinkle || 0, rlx = o.relax; let maxPen = 0;
+    const { n, w: W, p: P, press: S, s: BS, sn: SN, used, head } = this, mz = head.mtp[2], last = o.last, F = this.fit, room = this.room || this.measureRoom(), fixed = this.moulded, M = bones, O0 = this.o0, SO = this.sole, WR = o.wrinkle ? this.wr : null, wrk = o.wrinkle || 0, rlx = o.relax, brim = o.topline, tally = o.tally; let maxPen = 0;
     const { pos: B, nrm: N } = this.posed || this.base, lobes = o.lobes; if (lobes) for (const l of lobes) { l.sum = 0; l.cnt = 0; }
     for (let i = 0; i < n; i++) {
       if (!used[i]) continue;
@@ -132,10 +132,11 @@ export class Layer {
             // pressure = stiffness x overlap (taken before the upper gives way); the insole is left out, it only stops the heel at zero
             const f = o.force; if (f && Z < f.z && g[1] > -0.6) { const q = (pen + lift) * inside * this.area[i], ry = Y - f.y, rz = Z - f.z; f.moment -= (ry * g[2] - rz * g[1]) * q; f.grip += Math.hypot(ry, rz) * q; }
             pr = pen * inside; if (m > maxPen && g[1] > -0.5) { maxPen = m; this.maxAt = [X, Y, Z]; }
-            if (lobes) for (const l of lobes) { const q = ((X - l.x) ** 2 + (Y - l.y) ** 2 + (Z - l.z) ** 2) / l.r2; if (q < 1.5 && c < 0) { l.sum += pen + lift; l.cnt++; } }
+            if (lobes) for (const l of lobes) { const q = ((X - l.x) ** 2 + (Y - l.y) ** 2 + (Z - l.z) ** 2) / l.r2; if (q < 1.5 && c < 0 && (!l.toe || g[1] > 0.35)) { l.sum += pen + lift; l.cnt++; } }
           }
+          if (brim) { if (c > 0 && c < 0.014) { const e = brim.rise(X, Z, c); X += U * e; Y += V * e; Z += Q * e; } else if (tally && pen > 0 && c < 0 && c > -0.010) brim.add(X, Z, pen + lift, this.area[i]); }
           // heel pad / ball spread sideways under load
-          const seat = Y - last.insole(Z); if (o.load > 0 && seat < 0.03) { const e = o.load * o.spread * Math.exp(-(((seat - 0.012) / 0.008) ** 2)) * (1 - Math.abs(V)) * (d < -0.0004 ? Math.min(1, -d / 0.001) : 0) * room[i]; X += U * e; Y += V * e; Z += Q * e; }
+          const seat = Y - last.insole(Z); if (o.load > 0 && seat < 0.03) { const e = o.load * o.spread * Math.exp(-(((seat - 0.012) / 0.008) ** 2)) * (1 - Math.abs(V)) * (d < -0.0004 ? Math.min(1, -d / 0.001) : 0) * room[i] * (fixed ? 1 - fixed[i] : 1); X += U * e; Y += V * e; Z += Q * e; }
         }
       }
       P[a] = X; P[a + 1] = Y; P[a + 2] = Z; S[i] = pr; SN[a] = U; SN[a + 1] = V; SN[a + 2] = Q;

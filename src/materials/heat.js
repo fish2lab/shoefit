@@ -1,9 +1,10 @@
 import { MeshStandardMaterial, MeshBasicMaterial, DataTexture, DoubleSide, LinearFilter, SRGBColorSpace } from 'three';
 import { patch, rgb } from './patch.js';
 
-/** What the fit view can paint. One hue per quantity, dark = 0 so an exact fit recedes. `max` and `line` (contour spacing) in millimetres. */
+/** What the fit view can paint. One hue per quantity, dark = 0 so an exact fit recedes. `max` and `line` (contour spacing) in millimetres, or in `unit`: then the surface carries value / 1000. */
 export const HEAT = {
   gap: { name: '间隙', note: '袜面到鞋腔的距离', sign: 1, max: 12, line: 2, stops: ['#0b2340', '#0e3d7e', '#1757ac', '#2370cd', '#519ced', '#9dc8f7', '#e6f1fe'] },
+  load: { name: '足底压强', note: '承重时经袜和鞋垫传到地面', unit: 'kPa', sign: 1, max: 200, line: 40, stops: ['#10241c', '#0f4a3a', '#15755a', '#2fa07a', '#74c7a4', '#b9e3cf', '#effaf4'] },
   press: { name: '压入', note: '袜面被鞋腔推回的深度', sign: -1, max: 6, line: 1, stops: ['#2b1408', '#6b2c0e', '#a8441a', '#e76624', '#f39a68', '#fbd0b5', '#fff0e6'] },
 };
 /** ramp colour at t in 0..1, sRGB bytes */

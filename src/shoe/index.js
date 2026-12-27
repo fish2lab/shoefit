@@ -15,8 +15,10 @@ export function partGeometry(q, mtpZ) {
   g.setAttribute('position', new BufferAttribute(q.pos, 3)); g.setAttribute('normal', new BufferAttribute(q.nrm, 3)); g.setAttribute('aS', new BufferAttribute(s, 1)); if (q.seam) g.setAttribute('aSeam', new BufferAttribute(q.seam, 2)); g.setIndex(new BufferAttribute(q.idx, 1)); return g;
 }
 
-/** soft spots of the upper: they give way where the foot presses, at the throat and either side of the ball */
-export function lobesOf(info) {
+/** soft spots of the upper: they give way where the foot presses, at the throat, either side of the ball, and over the big toe. That last one (`toe`)
+ *  answers only to what exceeds the pressure of a resting toe, see Leg.build */
+export function lobesOf(info, last) {
   const { rim } = info, top = rim.reduce((a, b) => (b[2] > a[2] ? b : a)), side = (s, z) => rim.filter((p) => Math.sign(p[0] + 0.004) === s).reduce((a, b) => (Math.abs(b[2] - z) < Math.abs(a[2] - z) ? b : a));
-  const L = (p, r, y) => ({ x: p[0], y: p[1] - y, z: p[2], r2: r * r, a: 0, sum: 0, cnt: 0 }); return [L(top, 0.030, 0), L(side(-1, 0.086), 0.028, 0.006), L(side(1, 0.086), 0.028, 0.006)];
+  const L = (p, r, y) => ({ x: p[0], y: p[1] - y, z: p[2], r2: r * r, a: 0, sum: 0, cnt: 0 }), roof = (x, z, r) => { let y = last.insole(z) + 0.008; while (y < 0.09 && last.sample(x, y, z) < 0) y += 0.0004; return { ...L([x, y, z], r, 0), toe: true, rest: 0 }; };
+  return [L(top, 0.030, 0), L(side(-1, 0.086), 0.028, 0.006), L(side(1, 0.086), 0.028, 0.006), roof(-0.022, 0.209, 0.020)];
 }

@@ -46,6 +46,7 @@ export function makePanel({ S, set, scene, act, stat, stage }) {
     const l = act().legs[0], s = l.strap, mm = (v) => (v * 1000).toFixed(1) + ' mm'; if ($('#more').open) section(l);
     $('#gap').textContent = l.last ? mm(l.heelGap()) : '–'; $('#buckle').textContent = s ? mm(s.travel()) : '–'; $('#tension').textContent = s ? Math.round(s.tension * 100) + ' %' : '–'; const b = S.fit === 'force' && l.slipModel?.last; $('#moment').textContent = b ? `${b.open.toFixed(2)} / ${b.close.toFixed(2)} / ±${b.grip.toFixed(2)} N·m` : '–'; $('#press').textContent = l.last ? mm(l.outer.maxPen) : '–'; const t = l.toes.read(); $('#bend').textContent = `${t.toe.join(' ')}° / ${t.fold.toFixed(1)} mm`;
     const k = l.sockRead(); $('#band').textContent = k.band ? `${k.band.kPa.toFixed(1)} kPa / ${k.band.back.toFixed(1)}·${k.band.front.toFixed(1)} mm` : '–'; $('#knit').textContent = k.stretch ? `小腿 ${k.stretch.calf}% 踝 ${k.stretch.ankle}%，动作 ${k.stretch.least}~+${k.stretch.most}%` : k.wall ? `${k.wall.loose.toFixed(1)} mm，最薄 ${k.wall.least.toFixed(1)} mm` : '–';
+    if ($('#more').open) { const f = l.loadRead(l.lastP); $('#sole').textContent = f.sole ? `${f.sole.kPa} kPa / ${f.sole.cm2.toFixed(0)} cm²` : '–'; $('#rim').textContent = f.rim ? `${f.rim.mm.toFixed(1)} mm / 脚背 ${f.vamp.throat.toFixed(1)}·趾 ${f.vamp.toe.toFixed(1)} mm` : '–'; }
   }
   return { sync, hud };
 }

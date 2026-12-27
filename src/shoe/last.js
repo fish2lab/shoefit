@@ -27,3 +27,21 @@ export class Last {
   }
   insole(z) { return this.lut(this.seat, z); }
 }
+
+/**
+ * The topline squeezed by the foot: what the edge pushes in wells up just above it. One value per direction round the ankle, taken from the
+ * overlap of the last frame in the centimetre below the edge, as the lobes of the upper are.
+ */
+const WAYS = 40, WELL = 0.42, MOST = 0.0014;
+export class Topline {
+  constructor() { this.v = new Float32Array(WAYS + 1); this.sum = new Float32Array(WAYS); this.cnt = new Float32Array(WAYS); this.force = 0; this.load = 0; }
+  static way(x, z) { return (Math.atan2(x + 0.006, z - 0.052) / (2 * Math.PI) + 0.5) * WAYS; }
+  add(x, z, pen, area) { const k = Math.min(WAYS - 1, Topline.way(x, z) | 0); this.sum[k] += pen; this.cnt[k]++; this.load += pen * area; }
+  /** outward shift at c metres above the edge */
+  rise(x, z, c) { const u = Topline.way(x, z), i = Math.min(WAYS - 1, u | 0), a = u - i, v = this.v[i] * (1 - a) + this.v[i + 1] * a; return Math.min(MOST, WELL * v) * Math.exp(-(((c - 0.0042) / 0.0036) ** 2)) * Math.min(1, c / 0.0015); }
+  settle(rate) {
+    const { v, sum, cnt } = this, w = Float32Array.from(sum, (s, k) => (cnt[k] ? s / cnt[k] : 0)); for (let k = 0; k < WAYS; k++) { const a = w[(k + WAYS - 1) % WAYS], b = w[(k + 1) % WAYS], want = 0.25 * a + 0.5 * w[k] + 0.25 * b; v[k] += (want - v[k]) * rate; } v[WAYS] = v[0]; this.force += (this.load - this.force) * rate; sum.fill(0); cnt.fill(0); this.load = 0;
+  }
+  /** highest welling, m, and the pressure of the edge at its hardest, for tissue stiffness k N/m^3 */
+  read(k) { const m = Math.max(...this.v); return { rise: Math.min(MOST, WELL * m), kPa: k * m / 1000, N: k * this.force }; }
+}
