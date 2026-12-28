@@ -152,21 +152,34 @@ export class RainBag {
     this.shoeCx = sc ? sx / sc : 0;
     this.shoeCz = sc ? sz / sc : 0.115;
 
-    // ---- 2. Pre-index representative leg vertices in y_bind in [0.015, 0.365] (fast per-frame scan: ~3.5k vertices) ----
+    // ---- 2. Bind-pose extremal-hull decimation in y_bind in [0.015, 0.365] ----
+    // Keep the outermost vertex in each (8 mm height band × 6° angular sector): <=2.4k exact hull samples instead of ~10k raw vertices.
     const layer = leg.outer;
     const B = layer.bind, used = layer.used;
-    const stride = layer.n > 20000 ? 3 : 2;
-    const sampleIdx = [];
+    const Y_LO = 0.015, Y_HI = 0.365, NB = 44, invBand = NB / (Y_HI - Y_LO);
+    const bcx = new Float32Array(NB), bcz = new Float32Array(NB), bcn = new Int32Array(NB);
     for (let i = 0; i < layer.n; i++) {
       if (!used[i]) continue;
       const by = B[i * 3 + 1];
-      if (by < 0.015 || by > 0.365) continue;
-      if (by >= 0.215 && by <= 0.308) {
-        sampleIdx.push(i);
-      } else if (i % stride === 0) {
-        sampleIdx.push(i);
-      }
+      if (by < Y_LO || by >= Y_HI) continue;
+      const b = (by - Y_LO) * invBand | 0;
+      bcx[b] += B[i * 3]; bcz[b] += B[i * 3 + 2]; bcn[b]++;
     }
+    for (let b = 0; b < NB; b++) if (bcn[b]) { bcx[b] /= bcn[b]; bcz[b] /= bcn[b]; }
+    const bestIdx = new Int32Array(NB * COLS).fill(-1);
+    const bestR2 = new Float32Array(NB * COLS).fill(-1);
+    for (let i = 0; i < layer.n; i++) {
+      if (!used[i]) continue;
+      const by = B[i * 3 + 1];
+      if (by < Y_LO || by >= Y_HI) continue;
+      const b = (by - Y_LO) * invBand | 0;
+      const dx = B[i * 3] - bcx[b], dz = B[i * 3 + 2] - bcz[b];
+      const cell = b * COLS + angBin(dx, dz);
+      const r2 = dx * dx + dz * dz;
+      if (r2 > bestR2[cell]) { bestR2[cell] = r2; bestIdx[cell] = i; }
+    }
+    const sampleIdx = [];
+    for (let k = 0; k < bestIdx.length; k++) if (bestIdx[k] >= 0) sampleIdx.push(bestIdx[k]);
     this.sampleIdx = Uint32Array.from(sampleIdx);
     this.sockWall = leg.shell ? (leg.Sock.t || 0.0024) : 0;
 
@@ -385,42 +398,55 @@ export class RainBag {
     // ---- Pass 2: Accumulate strict required enclosing radius `req[r, c]` from shoe + live leg + live strap ----
     req.fill(0.012);
 
-    // 2a. Static shoe silhouette
+    // 2a. Static shoe silhouette (direct copy when centerline matches shoeCx/Cz; re-bin only in transition rows)
     for (let r = 0; r < ROWS; r++) {
       const yr = RING_Y[r];
       if (yr > 0.118) continue;
       const off = r * COLS;
       const dcx = shoeCx - cx[r], dcz = shoeCz - cz[r];
       const pad = 0.0022;
-      for (let c = 0; c < COLS; c++) {
-        const sr = shoeRad[off + c];
-        if (sr <= 1e-4) continue;
-        const px = sinA[c] * sr + dcx;
-        const pz = cosA[c] * sr + dcz;
-        const d = Math.hypot(px, pz) + pad;
-        const tc = angBin(px, pz);
-        const tPrev = (tc + COLS - 1) % COLS, tNext = (tc + 1) % COLS;
-        if (d > req[off + tc]) req[off + tc] = d;
-        if (d > req[off + tPrev]) req[off + tPrev] = d;
-        if (d > req[off + tNext]) req[off + tNext] = d;
+      if (Math.abs(dcx) + Math.abs(dcz) < 1e-4) {
+        for (let c = 0; c < COLS; c++) {
+          const sr = shoeRad[off + c];
+          if (sr <= 1e-4) continue;
+          const d = sr + pad;
+          const cPrev = c ? c - 1 : COLS - 1, cNext = c + 1 < COLS ? c + 1 : 0;
+          if (d > req[off + c]) req[off + c] = d;
+          if (d > req[off + cPrev]) req[off + cPrev] = d;
+          if (d > req[off + cNext]) req[off + cNext] = d;
+        }
+      } else {
+        for (let c = 0; c < COLS; c++) {
+          const sr = shoeRad[off + c];
+          if (sr <= 1e-4) continue;
+          const px = sinA[c] * sr + dcx;
+          const pz = cosA[c] * sr + dcz;
+          const d = Math.sqrt(px * px + pz * pz) + pad;
+          const tc = angBin(px, pz);
+          const tPrev = tc ? tc - 1 : COLS - 1, tNext = tc + 1 < COLS ? tc + 1 : 0;
+          if (d > req[off + tc]) req[off + tc] = d;
+          if (d > req[off + tPrev]) req[off + tPrev] = d;
+          if (d > req[off + tNext]) req[off + tNext] = d;
+        }
       }
     }
 
     // 2b. Live leg outer surface (+ thick-sock shell wall clearance)
     const legMargin = 0.0022 + sockWall;
     for (let j = 0; j < nS; j++) {
-      const x = live[j * 3], y = live[j * 3 + 1], z = live[j * 3 + 2];
+      const j3 = j * 3;
+      const x = live[j3], y = live[j3 + 1], z = live[j3 + 2];
       if (y < RING_Y[0] - 0.01 || y > TOP_Y + 0.025) continue;
       let r0 = 0;
       while (r0 < ROWS - 2 && RING_Y[r0 + 1] < y) r0++;
-      const rLo = Math.max(0, r0 - 1), rHi = Math.min(ROWS - 1, r0 + 2);
+      const rLo = r0 > 0 ? r0 - 1 : 0, rHi = r0 + 2 < ROWS ? r0 + 2 : ROWS - 1;
       for (let r = rLo; r <= rHi; r++) {
         if (Math.abs(RING_Y[r] - y) > 0.016) continue;
         const dx = x - cx[r], dz = z - cz[r];
-        const d = Math.hypot(dx, dz) + legMargin;
+        const d = Math.sqrt(dx * dx + dz * dz) + legMargin;
         const c = angBin(dx, dz);
         const off = r * COLS;
-        const cPrev = (c + COLS - 1) % COLS, cNext = (c + 1) % COLS;
+        const cPrev = c ? c - 1 : COLS - 1, cNext = c + 1 < COLS ? c + 1 : 0;
         if (d > req[off + c]) req[off + c] = d;
         if (d > req[off + cPrev]) req[off + cPrev] = d;
         if (d > req[off + cNext]) req[off + cNext] = d;
@@ -435,13 +461,14 @@ export class RainBag {
         const x = sxArr[i], y = sxArr[i + 1], z = sxArr[i + 2];
         let r0 = 0;
         while (r0 < ROWS - 2 && RING_Y[r0 + 1] < y) r0++;
-        for (let r = Math.max(0, r0 - 1); r <= Math.min(ROWS - 1, r0 + 2); r++) {
+        const rLo = r0 > 0 ? r0 - 1 : 0, rHi = r0 + 2 < ROWS ? r0 + 2 : ROWS - 1;
+        for (let r = rLo; r <= rHi; r++) {
           if (Math.abs(RING_Y[r] - y) > 0.016) continue;
           const dx = x - cx[r], dz = z - cz[r];
-          const d = Math.hypot(dx, dz) + strapMargin;
+          const d = Math.sqrt(dx * dx + dz * dz) + strapMargin;
           const c = angBin(dx, dz);
           const off = r * COLS;
-          const cPrev = (c + COLS - 1) % COLS, cNext = (c + 1) % COLS;
+          const cPrev = c ? c - 1 : COLS - 1, cNext = c + 1 < COLS ? c + 1 : 0;
           if (d > req[off + c]) req[off + c] = d;
           if (d > req[off + cPrev]) req[off + cPrev] = d;
           if (d > req[off + cNext]) req[off + cNext] = d;
@@ -533,8 +560,9 @@ export class RainBag {
       nrm[a] = nrm[b] = nx; nrm[a + 1] = nrm[b + 1] = ny; nrm[a + 2] = nrm[b + 2] = nz;
     }
     for (let i = 0; i < nrm.length; i += 3) {
-      const l = 1 / (Math.hypot(nrm[i], nrm[i + 1], nrm[i + 2]) || 1);
-      nrm[i] *= l; nrm[i + 1] *= l; nrm[i + 2] *= l;
+      const nx = nrm[i], ny = nrm[i + 1], nz = nrm[i + 2];
+      const l = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+      nrm[i] = nx * l; nrm[i + 1] = ny * l; nrm[i + 2] = nz * l;
     }
 
     const gA = this.geometry.attributes;
@@ -556,7 +584,7 @@ export class RainBag {
       const dx = sinA[c] * R, dz = cosA[c] * R;
       const proj = (dx * shinTx + dz * shinTz) * invT2;
       const ox = dx - proj * shinTx, oy = -proj, oz = dz - proj * shinTz;
-      const oLen = 1 / (Math.hypot(ox, oy, oz) || 1);
+      const oLen = 1 / (Math.sqrt(ox * ox + oy * oy + oz * oz) || 1);
       const rx = ox * oLen, ry = oy * oLen, rz = oz * oLen;
       const px = bcx + ox + rx * (bandTubeR * 0.68);
       const py = CINCH_Y + oy + ry * (bandTubeR * 0.68);

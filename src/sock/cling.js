@@ -33,14 +33,30 @@ export class Cling {
   update() {
     const { sock: { p: P, nr: N }, skin: { p: K }, ids, at, hit, e, sum, cnt, edges, tris, q, nr, a, outside, room } = this; e.fill(0); room.fill(GIVE);      // a point with no skin below it hangs over an open cleft and goes with its neighbours
     for (let k = 0; k < at.length; k++) {
-      const h = k * 6, i = ids[at[k]] * 3, A = hit[h] * 3, B = hit[h + 1] * 3, C = hit[h + 2] * 3, u = hit[h + 3], v = hit[h + 4], w = 1 - u - v; let d = 0; for (let x = 0; x < 3; x++) d += (P[i + x] - (w * K[A + x] + u * K[B + x] + v * K[C + x])) * N[i + x];
-      d = room[at[k]] = Math.max(0, Math.min(d, hit[h + 5] + LEAST) - LEAST); e[at[k]] = GIVE * (1 - Math.exp(-d / GIVE));
+      const h = k * 6, ak = at[k], i = ids[ak] * 3, A = hit[h] * 3, B = hit[h + 1] * 3, C = hit[h + 2] * 3, u = hit[h + 3], v = hit[h + 4], w = 1 - u - v;
+      let d = (P[i] - (w * K[A] + u * K[B] + v * K[C])) * N[i]
+            + (P[i + 1] - (w * K[A + 1] + u * K[B + 1] + v * K[C + 1])) * N[i + 1]
+            + (P[i + 2] - (w * K[A + 2] + u * K[B + 2] + v * K[C + 2])) * N[i + 2];
+      d = room[ak] = Math.max(0, Math.min(d, hit[h + 5] + LEAST) - LEAST); e[ak] = GIVE * (1 - Math.exp(-d / GIVE));
     }
     for (let s = 0; s < PASSES; s++) { sum.set(e); cnt.fill(1); for (let k = 0; k < edges.length; k += 2) { const x = edges[k], y = edges[k + 1]; sum[x] += e[y]; sum[y] += e[x]; cnt[x]++; cnt[y]++; } for (let k = 0; k < e.length; k++) e[k] = outside[k] ? 0 : Math.min(sum[k] / cnt[k], room[k]); }      // never into the skin
     for (let k = 0; k < tris.length; k++) { const i = tris[k] * 3; q[i] = P[i]; q[i + 1] = P[i + 1]; q[i + 2] = P[i + 2]; nr[i] = nr[i + 1] = nr[i + 2] = 0; }
-    for (let k = 0; k < ids.length; k++) { const i = ids[k] * 3; q[i] -= N[i] * e[k]; q[i + 1] -= N[i + 1] * e[k]; q[i + 2] -= N[i + 2] * e[k]; }
-    for (let t = 0; t < tris.length; t += 3) { const A = tris[t] * 3, B = tris[t + 1] * 3, C = tris[t + 2] * 3, ux = q[B] - q[A], uy = q[B + 1] - q[A + 1], uz = q[B + 2] - q[A + 2], vx = q[C] - q[A], vy = q[C + 1] - q[A + 1], vz = q[C + 2] - q[A + 2], x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx; for (const i of [A, B, C]) { nr[i] += x; nr[i + 1] += y; nr[i + 2] += z; } }
-    for (let k = 0; k < ids.length; k++) { const i = ids[k], o = i * 3, l = 1 / (Math.sqrt(nr[o] ** 2 + nr[o + 1] ** 2 + nr[o + 2] ** 2) || 1), j = i * 4; a[j] = outside[k] ? 0 : Math.max(e[k], 1e-7); a[j + 1] = nr[o] * l; a[j + 2] = nr[o + 1] * l; a[j + 3] = nr[o + 2] * l; }
+    for (let k = 0; k < ids.length; k++) { const i = ids[k] * 3, ek = e[k]; q[i] -= N[i] * ek; q[i + 1] -= N[i + 1] * ek; q[i + 2] -= N[i + 2] * ek; }
+    for (let t = 0; t < tris.length; t += 3) {
+      const A = tris[t] * 3, B = tris[t + 1] * 3, C = tris[t + 2] * 3;
+      const ax = q[A], ay = q[A + 1], az = q[A + 2];
+      const ux = q[B] - ax, uy = q[B + 1] - ay, uz = q[B + 2] - az;
+      const vx = q[C] - ax, vy = q[C + 1] - ay, vz = q[C + 2] - az;
+      const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+      nr[A] += x; nr[A + 1] += y; nr[A + 2] += z;
+      nr[B] += x; nr[B + 1] += y; nr[B + 2] += z;
+      nr[C] += x; nr[C + 1] += y; nr[C + 2] += z;
+    }
+    for (let k = 0; k < ids.length; k++) {
+      const i = ids[k], o = i * 3, nx = nr[o], ny = nr[o + 1], nz = nr[o + 2];
+      const l = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1), j = i * 4;
+      a[j] = outside[k] ? 0 : Math.max(e[k], 1e-7); a[j + 1] = nx * l; a[j + 2] = ny * l; a[j + 3] = nz * l;
+    }
     this.attr.needsUpdate = true;
   }
   /** deepest pull, mm, and how many points of the knit stand off the skin */

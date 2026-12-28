@@ -174,9 +174,19 @@ export class Layer {
       const i = live[j], a = i * 3, b = i * 4; let x = B[a], y = B[a + 1], z = B[a + 2]; let nx = N[a], ny = N[a + 1], nz = N[a + 2];
       const t = O0[i] + SO[i] * rlx + (WR ? WR[i] * wrk : 0); x += nx * t; y += ny * t; z += nz * t;
       let X = 0, Y = 0, Z = 0, U = 0, V = 0, Q = 0;
-      for (let k = span[i * 2], e = span[i * 2 + 1]; k < e; k++) { const wt = W[b + k]; if (wt < 1e-4) continue; const m = M[k];
-        X += wt * (m[0] * x + m[1] * y + m[2] * z + m[3]); Y += wt * (m[4] * x + m[5] * y + m[6] * z + m[7]); Z += wt * (m[8] * x + m[9] * y + m[10] * z + m[11]);
-        U += wt * (m[0] * nx + m[1] * ny + m[2] * nz); V += wt * (m[4] * nx + m[5] * ny + m[6] * nz); Q += wt * (m[8] * nx + m[9] * ny + m[10] * nz); }
+      const k0 = span[i * 2], k1 = span[i * 2 + 1];
+      if (k1 - k0 === 1) {
+        const wt = W[b + k0];
+        if (wt >= 1e-4) {
+          const m = M[k0];
+          X = wt * (m[0] * x + m[1] * y + m[2] * z + m[3]); Y = wt * (m[4] * x + m[5] * y + m[6] * z + m[7]); Z = wt * (m[8] * x + m[9] * y + m[10] * z + m[11]);
+          U = wt * (m[0] * nx + m[1] * ny + m[2] * nz); V = wt * (m[4] * nx + m[5] * ny + m[6] * nz); Q = wt * (m[8] * nx + m[9] * ny + m[10] * nz);
+        }
+      } else {
+        for (let k = k0; k < k1; k++) { const wt = W[b + k]; if (wt < 1e-4) continue; const m = M[k];
+          X += wt * (m[0] * x + m[1] * y + m[2] * z + m[3]); Y += wt * (m[4] * x + m[5] * y + m[6] * z + m[7]); Z += wt * (m[8] * x + m[9] * y + m[10] * z + m[11]);
+          U += wt * (m[0] * nx + m[1] * ny + m[2] * nz); V += wt * (m[4] * nx + m[5] * ny + m[6] * nz); Q += wt * (m[8] * nx + m[9] * ny + m[10] * nz); }
+      }
       let pr = 0, out = 1; if (F) { F[i * 2] = 0; F[i * 2 + 1] = 1; }
       if (last && Y < high && W[b + 2] + W[b + 3] > 0.01) {
         const c = last.rim(X, Y, Z); if (TD) out = ss(0, 0.012, c);
@@ -214,7 +224,14 @@ export class Layer {
       const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
       N[a] += x; N[a + 1] += y; N[a + 2] += z; N[b] += x; N[b + 1] += y; N[b + 2] += z; N[c] += x; N[c + 1] += y; N[c + 2] += z;
     }
-    for (let j = 0; j < live.length; j++) { const i = live[j] * 3; if (B[i + 1] >= calf) { N[i] = SN[i]; N[i + 1] = SN[i + 1]; N[i + 2] = SN[i + 2]; } const l = 1 / (Math.sqrt(N[i] * N[i] + N[i + 1] * N[i + 1] + N[i + 2] * N[i + 2]) || 1); N[i] *= l; N[i + 1] *= l; N[i + 2] *= l; }
+    const checkCalf = this.all && calf < 1;
+    for (let j = 0; j < live.length; j++) {
+      const i = live[j] * 3;
+      if (checkCalf && B[i + 1] >= calf) { N[i] = SN[i]; N[i + 1] = SN[i + 1]; N[i + 2] = SN[i + 2]; }
+      const nx = N[i], ny = N[i + 1], nz = N[i + 2];
+      const l = 1 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+      N[i] = nx * l; N[i + 1] = ny * l; N[i + 2] = nz * l;
+    }
     if (this.geometry.boundingSphere && this.geometry.boundingSphere.radius < 0.05) this.geometry.boundingSphere = null;
     const A = this.geometry.attributes, [from, count] = this.range; for (const q of [A.position, A.normal, A.aPress, A.aS, A.aFit]) if (q) { q.clearUpdateRanges(); if (this.sent === this.lays) q.addUpdateRange(from * q.itemSize, count * q.itemSize); q.needsUpdate = true; }
   }
