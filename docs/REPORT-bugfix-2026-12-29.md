@@ -99,7 +99,20 @@ Three user-reported bugs from `shoefit.fcsu.dev` reproduced, root-caused, fixed 
 
 ---
 
-## 7. Regression Suite Verification
+## 7. Mirror scene (`mirror`) missing taken-off shoes
+
+- **Symptom**: Entering `镜前` (`mirror`) unshod (`shoe: 'none'`) showed no resting kicked-off shoes on the floor, and transitioning from standalone `实体鞋` (`shoe`) via `命令穿上` skipped `mirror`.
+- **Root cause**: `TakenOffShoes.place()` (`src/shoe/takenoff.js`) whitelisted `['shoe', 'seat', 'ink', 'tile', 'foam']` and omitted `'mirror'`; `src/main.js` `lastFootScene` likewise omitted `'mirror'`.
+- **Fix** (`src/shoe/takenoff.js`, `src/scenes/mirror.js`, `src/main.js`):
+  - Added `TakenOffShoes.restPose(sceneId)` as single source of truth including `'mirror'` (`[-0.245, 0, 0.065, ry: 0.14]` & `[-0.368, 0, 0.015, ry: 0.03]`), visible both directly in `hero` and reflected in the beveled glass mirror; added `shoes` (`鞋旁`) camera preset to `mirror.js` and added `'mirror'` to `lastFootScene`.
+- **Verification** (36-phase full 14 s `STEPS` 3D vertex sweep):
+  - Foot-to-shoe clearance: **`+68.1 mm`**.
+  - Shoe-to-shoe clearance: **`+41.1 mm`**.
+  - Shoe-to-mirror plane clearance: **`+243.7 mm`**.
+
+---
+
+## 8. Regression Suite Verification
 
 - `node tools/readings.mjs`: **100% bit-identical** on every physical reading against pre-fix baseline (`docs/metrics.json` / `docs/fit.json` unaffected).
 - `ego-browser nodejs < tools/check.js`: **`ok`** — 12/12 shoe/sock/fit combos green, 11/11 scenes `finite: true, glError: 0, leaked: [0, 0]`.

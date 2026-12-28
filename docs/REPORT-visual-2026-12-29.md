@@ -46,6 +46,21 @@ Four targeted optical and material upgrades implemented on top of the three bug 
 
 ---
 
+## 5. Choreographed Wear/Remove/Squish/Pose Animations, Expressive Emoji Bubbles & Tactile Surprises
+
+- **Choreographed Wear & Remove (`src/fx/wearanim.js`, `src/foot/leg.js`, `src/fx/wearmess.js`)**:
+  - `命令穿上` (`1.85 s`): reluctant toe curl → high backward lift (`dy +105 mm, dz -95 mm`) clearing the closed vamp → diagonal slide-in into open collar → exact rigid-matrix handoff (`M_world * S_x(side)`) at raised heel-slip → staggered heel squish triggering wet squelch foley, rim overflow, squished clear-wall film & viscous strings → strap buckle clasp.
+  - `命令脱下` (`1.75 s`): staggered unbuckle → heel peel stretching heel-gap strings → exact world-pose resting shoe handoff → diagonal pull-out (`dy +105 mm, dz -95 mm`) stretching long foot-to-shoe viscous threads before shoes glide cleanly aside → stained floor/foam landing.
+  - Added secondary commands **`命令踩挤`** (double heel-pump + toe-squirm inside Mary Jane / Crystal Mary Jane pumping strings & rim beads) and **`命令抬脚`** (lifts & tilts unshod foot toward camera/mirror showing glistening sole & fanned curling toes while pulling sticky floor threads).
+- **Top-of-Screen Expressive Emoji Bubbles (`src/ui/bubble.js`, `src/ui/style.css`)**:
+  - Speech-bubble popup directly under `#topbar` with three distinct moods — **生气** (`angry`, crimson glow + shake), **害羞** (`shy`, blush glow + gentle bob), and **挑逗** (`tease`, orchid glow + playful tilt) — dynamically selected from liquid load, scene (`mirror` custom lines), and rapid-command streak, plus soft WebAudio chimes (`audio.bubblePop`).
+- **Optical & Tactile Surprises**:
+  - **Refractive Mirror Droplets & Breath Mist** (`src/env/mirror.js`, `src/interact/tools.js`, `src/fx/gel.js`): squirting the dressing mirror creates smooth C1 refractive teardrop splashes (`4.5–8.5 mm` + satellite micro-beads) with gravity trails that refract the reflected stockings/shoes and dry under the hairdryer tool, alongside warm lower-glass mist.
+  - **Dynamic Capillary Blush (`uFlush`) & Crystal Micro-Bubbles** (`src/materials/skin.js`, `src/materials/leather.js`, `src/materials/patch.js`): bare toes/soles and sheer-stocking-veiled feet flush warm rosy pink on commands/tickling/squirts (`uFlush = 0` at rest → zero baseline drift), while Crystal Mary Jane's squished wet inner wall renders drifting sparkling micro-bubbles.
+  - **Squirt Toe-Flinch & Wet Squelch Foley** (`src/interact/tools.js`, `src/interact/audio.js`): hitting a foot triggers a brief involuntary toe-curl flinch; stepping/squishing plays dual-filter wet suction foley.
+
+---
+
 ## Regression Suite
 
 - `node tools/readings.mjs`: 100% bit-identical to baseline (`docs/metrics.json`, `docs/fit.json` unchanged).
