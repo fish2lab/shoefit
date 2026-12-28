@@ -62,7 +62,7 @@ export class Leg {
     this.toes = new Toes(head); this.toeSkins = []; this.toes.rays.forEach((r, d) => { U.uRay.value[d].set(r.at[0][0], r.at[0][2], r.dx, r.dz).multiply(MM); U.uKnuckle.value[d].set(r.s[1], r.s[2] ?? r.s[1], r.at[1][1], 0).multiplyScalar(1000); }); const follow = (l, name, o) => { const t = new ToeSkin(this.toes, l, m[name], o); this.toeSkins.push(t); return t; }, flesh = this.skin && !S.skinAbove ? follow(this.skin, 'skin', { skin: true }) : null; if (this.sock) follow(this.sock, S.mesh, { under: flesh, wall: S.t > 0.001 });
     if (!on) { this.lastP = 0.15; this.pose(0.15, 0); this.surface(0.15, 0, {}); this.surfaceFinish(); }
     // ---- shoe
-    this.strap = null; this.lobes = null; this.topline = null; this.parts = {};
+    this.strap = null; this.lobes = null; this.topline = null; this.rainbag = null; this.parts = {};
     if (on) {
       const mats = look.shoe(shoe, U);
       for (const k of info.parts) if (mats[k]) {
@@ -73,7 +73,7 @@ export class Leg {
       }
       this.topline = new Topline(); this.lobes = lobesOf(info, this.last); this.lobes.forEach((l, i) => U.uLobe.value[i].set(l.x, l.y, l.z, l.r2));
       const model = new HeelSlip(head, `${meshKey}-${foot}`, this.geo, K, (p, s) => this.probe(p, s)); this.slip = 0; this.surface(0.15, 0, {}); this.surfaceFinish(); if (K.strap) this.buildStrap(add, mats); this.slipModel = model; this.lastP = 0.15; this.learn();      // the pose everything was fitted in: the first update walks the strap from here to wherever the gait is
-      if (K.rainbag) { for (const rb of buildRainBag(head, U, this.M.z, this.side)) this.root.add(rb); }
+      if (K.rainbag) { this.rainbag = buildRainBag(this); this.root.add(this.rainbag.mesh, this.rainbag.band); this.parts.rainbag = this.rainbag.mesh; }
     }
     // the visible leg ends above the knee; an invisible caster keeps its shadow from ending there too
     this.capPivot.clear(); if (look.calf) { const cap = new Mesh(new CylinderGeometry(0.075, 0.066, 0.9, 24).translate(0, 1.03, 0.004), new MeshBasicMaterial({ colorWrite: false, depthWrite: false })); cap.position.x = this.K.x; cap.castShadow = true; cap.frustumCulled = false; cap.userData.noAO = true; this.capPivot.add(cap); }
@@ -162,6 +162,7 @@ export class Leg {
       s.dentLayer(outer, this.dents, 0, 0.0100); outer.finish(); if (this.Sock.veil && under) s.dentLayer(under, this.skinDent, 0.0010, 0.0100); under?.finish(); this.knit(dt, o);
       s.render(this.buckle, this.keeper); this.strapHole.value = s.hole; this.bucklePivot.matrix.copy(about(this.beta, new Vector3(0, this.U.uHinge.value.x, this.M.z))); this.bucklePivot.matrixWorldNeedsUpdate = true;
     }
+    this.rainbag?.update(this);
   }
   /** what the sock reports: knit stretch in %, the band's pressure and dents, the wall of a thick sock where the shoe presses hardest */
   sockRead() {
