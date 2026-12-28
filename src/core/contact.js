@@ -7,7 +7,7 @@ import { VERT } from './aperture.js';
  * lifts it off the surface, so there the map says lit. This follows the depth picture towards the light instead. The shaded colour is all it has to work on:
  * k is how much of that the key gives at most, less where the surface turns from it.
  */
-const REACH = 0.012, THICK = 0.007, STEPS = 12;
+const REACH = 0.012, THICK = 0.007, STEPS = 8;
 export class ContactPass extends Pass {
   constructor(depthOf, camera, key) {
     super(); this.depthOf = depthOf; this.camera = camera; this.key = key; this.u = { tDiffuse: { value: null }, tDepth: { value: null }, uP: { value: new Matrix4() }, uQ: { value: new Matrix4() }, uL: { value: new Vector3() }, k: { value: 0.5 }, uTurn: TURN };

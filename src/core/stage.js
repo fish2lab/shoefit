@@ -22,7 +22,7 @@ export class Stage {
     this.lights = studioLights(s);
     const wall = this.wall = new THREE.Mesh(new THREE.PlaneGeometry(16, 6), new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.0235, 0.0262, 0.0275) })); wall.position.set(-1.52, 3, -0.55); wall.rotation.y = Math.PI / 2 - 0.19; wall.layers.set(NO_REFLECT); wall.receiveShadow = true; s.add(wall); this.litWall = new THREE.MeshLambertMaterial();
     const composer = this.composer = new EffectComposer(r), ao = new N8AOPass(s, camera, 4, 4);
-    Object.assign(ao.configuration, { aoRadius: 0.035, distanceFalloff: 0.6, intensity: 2.4, halfRes: true, depthAwareUpsampling: true, gammaCorrection: false, transparencyAware: false }); ao.setQualityMode('Medium');
+    Object.assign(ao.configuration, { aoRadius: 0.035, distanceFalloff: 0.6, intensity: 2.4, halfRes: true, depthAwareUpsampling: true, gammaCorrection: false, transparencyAware: false }); ao.setQualityMode('Medium'); ao.configuration.aoSamples = 12; ao.configuration.denoiseSamples = 6;
     this.lens = new LensPass(() => ao.beautyRenderTarget.depthTexture, camera); this.contact = new ContactPass(() => ao.beautyRenderTarget.depthTexture, camera, this.lights.key); for (const p of [ao, this.contact, this.lens, new OutputPass(), new SMAAPass()]) composer.addPass(p); this.still = new Still(this);
     s.environment = studioEnvironment(r); s.environmentIntensity = 0.62; this.ms = 16; this.last = performance.now(); this.lastAdapt = this.last + 2000; this.lowered = this.raised = -Infinity; this.wait = 8000; this.look = new Lighting(this);
   }

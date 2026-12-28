@@ -4,13 +4,18 @@ export { NO_REFLECT } from './planar.js';
 /** dry finish: one even polish. day: how much of a look's daylight it returns, against the dark floor */
 const polished = (key, color, day) => ({ key, color, shade: /* glsl */`
         { vec2 b = vR.xy/vR.w; vec3 eye = normalize(vW - cameraPosition), rr = vec3(eye.x, -eye.y, eye.z); float D = length(vW - cameraPosition), j = hh(gl_FragCoord.xy)*6.2831 + uTurn, foc = uFoc;
-          float L = 0., n = 0.; for (int i = 0; i < 8; i++) { float r = sqrt((float(i)+.5)/8.)*.030, a = float(i)*2.39996 + j; vec2 q = b + vec2(cos(a)*.6, sin(a)*1.4)*r; float d = texture2D(tReflD, q).r; if (d < 1.) { L += hitAt(q, d); n += 1.; } }
-          L = n > 0. ? L/n : 0.; float rad = clamp(.040*L/(D + L)*foc, .0006, .05); vec3 acc = vec3(0.);
-          for (int i = 0; i < 28; i++){ float r = sqrt((float(i)+.5)/28.), a = float(i)*2.39996 + j; vec2 o = vec2(cos(a)*.75, sin(a)*1.9)*r*rad, q = b + o;
-            acc += texture2D(tReflD, q).r < 1. ? min(texture2D(tRefl, q).rgb, vec3(2.)) : softbox(normalize(rr + vec3(0., -o.y*.35, o.x*.35))); }
+          float L = 0., n = 0.; float d0 = texture2D(tReflD, b).r; if (d0 < 1.) { L += hitAt(b, d0); n += 1.; }
+          for (int i = 0; i < 8; i++) { float r = sqrt((float(i)+.5)/8.)*.030, a = float(i)*2.39996 + j; vec2 q = b + vec2(cos(a)*.6, sin(a)*1.4)*r; float d = texture2D(tReflD, q).r; if (d < 1.) { L += hitAt(q, d); n += 1.; } }
+          vec3 reflCol;
+          if (n > 0.) {
+            L /= n; float rad = clamp(.040*L/(D + L)*foc, .0006, .05); vec3 acc = vec3(0.);
+            for (int i = 0; i < 16; i++){ float r = sqrt((float(i)+.5)/16.), a = float(i)*2.39996 + j; vec2 o = vec2(cos(a)*.75, sin(a)*1.9)*r*rad, q = b + o;
+              acc += texture2D(tReflD, q).r < 1. ? min(texture2D(tRefl, q).rgb, vec3(2.)) : softbox(normalize(rr + vec3(0., -o.y*.35, o.x*.35))); }
+            reflCol = acc * (1. / 16.);
+          } else { reflCol = softbox(rr); }
           float fres = .30 + .62*pow(1. - max(rr.y, 0.), 5.);
           float sh = getShadowMask(), pool = uRoom > 0. ? 1. : 1. + 1.9*smoothstep(-.55, .32, vW.x);      // the lamps sit over the walker
-          outgoingLight = diffuseColor.rgb*pool*(uRoom > 0. ? ${day.toFixed(3)} : 1.)*mix(uShade, uSun, sh) + acc/28.*fres*mix(.72, 1., sh); }` });
+          outgoingLight = diffuseColor.rgb*pool*(uRoom > 0. ? ${day.toFixed(3)} : 1.)*mix(uShade, uSun, sh) + reflCol*fres*mix(.72, 1., sh); }` });
 const DARK = polished('polished', [0.0118, 0.0136, 0.0168], 1);
 /** glazed white, for liquids that would not show on the dark one */
 export const PALE = polished('pale', [0.150, 0.147, 0.140], 0.075);

@@ -13,7 +13,7 @@ export function installPCSS(depthRange, width) {
     vec2 pcssDisk( int i, int n, float phi ) { float r = sqrt( ( float( i ) + 0.5 ) / float( n ) ), t = float( i ) * 2.399963229728653 + phi; return vec2( cos( t ), sin( t ) ) * r; }
     float findBlocker( sampler2D shadowMap, vec2 uv, float zReceiver, float phi, float K ) {
       float sum = 0.0, num = 0.0;
-      for ( int i = 0; i < 12; i ++ ) { float d = textureLod( shadowMap, uv + pcssDisk( i, 12, phi ) * K * 0.10, 0.0 ).r; if ( d < zReceiver ) { sum += d; num += 1.0; } }
+      for ( int i = 0; i < 8; i ++ ) { float d = textureLod( shadowMap, uv + pcssDisk( i, 8, phi ) * K * 0.10, 0.0 ).r; if ( d < zReceiver ) { sum += d; num += 1.0; } }
       return num == 0.0 ? -1.0 : sum / num;
     }
     float PCSS( sampler2D shadowMap, vec3 c, float texel, float light ) {
@@ -21,8 +21,8 @@ export function installPCSS(depthRange, width) {
       float phi = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) * 6.2831853 + turn, z = findBlocker( shadowMap, c.xy, c.z, phi, K );
       if ( z < 0.0 ) return 1.0;
       float radius = max( ( c.z - z ) * K, texel * 2.0 ), sum = 0.0;
-      for ( int i = 0; i < 24; i ++ ) sum += step( c.z, textureLod( shadowMap, c.xy + pcssDisk( i, 24, phi ) * radius, 0.0 ).r );
-      return sum / 24.0;
+      for ( int i = 0; i < 16; i ++ ) sum += step( c.z, textureLod( shadowMap, c.xy + pcssDisk( i, 16, phi ) * radius, 0.0 ).r );
+      return sum / 16.0;
     }
     // the casement, seen from the sun: two lights of glass by three, in a row of windows. p in metres across the light
     float bars( float x, float at, float half_, float soft ) { return smoothstep( half_ - soft, half_ + soft, abs( x - at ) ); }
