@@ -471,7 +471,7 @@ export class GelSystem {
 
   /** Fire ONE crisp ~2 mL arched liquid column from nozzle `origin` to `target` (or `anchor`). */
   squirt(origin, target, styleId = 'cream', {
-    anchor = null, hitUv = null, normal = null, shoeHit = null, speed = 2.35, volumeMl = 2.0, onHit = null,
+    anchor = null, hitUv = null, normal = null, shoeHit = null, mirrorHit = null, speed = 2.35, volumeMl = 2.0, onHit = null,
   } = {}) {
     const st = GEL_STYLES[styleId] || GEL_STYLES.cream;
     if (this.jets.length >= MAX_JETS) this.jets.shift();
@@ -489,6 +489,7 @@ export class GelSystem {
       anchor: anchor || { type: 'world', pos: tgt.clone(), normal: (normal || UP).clone(), scrolls: true },
       hitUv: hitUv || null,
       shoeHit: shoeHit || null,
+      mirrorHit: mirrorHit || null,
       flightT, dur,
       radius, volumeMl,
       age: 0,
@@ -752,8 +753,16 @@ export class GelSystem {
   }
 
   _spawnImpact(jet, hitPos, hitNrm, hitVel, { soak, soaks, strings, takenOff }) {
-    const { st, styleId, anchor, hitUv, shoeHit } = jet;
+    const { st, styleId, anchor, hitUv, shoeHit, mirrorHit } = jet;
     const tanV = surfaceTangent(anchor, hitPos, hitNrm, new Vector3());
+
+    // ---- Case 0: Hit the dressing mirror glass -> refractive sliding mirror droplets + sparks! ----
+    if (mirrorHit?.mirror) {
+      mirrorHit.mirror.splash(mirrorHit.x, mirrorHit.y, st.color, st.opacity, 0.0052 + Math.random() * 0.0028, st.slump);
+      this._spawnSparks(hitPos, hitNrm, tanV, st, 4, true);
+      jet.onHit?.(null, anchor);
+      return;
+    }
 
     // ---- Case A: Hit the floor -> glossy multi-lobed translucent floor puddle (Ref 0, 5, 7, 8!) ----
     if (anchor.type === 'world') {

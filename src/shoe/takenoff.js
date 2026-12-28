@@ -665,37 +665,48 @@ export class TakenOffShoes {
     return this._pickCache;
   }
 
-  /** Place the resting shoes naturally for the active scene. */
-  place(sceneId, visible) {
-    const allowed = visible && ['shoe', 'seat', 'ink', 'tile', 'foam'].includes(sceneId);
-    this.group.visible = allowed;
-    if (!allowed || this.pairs.length < 2) return;
-
+  /** Resting world poses `[{x,y,z,ry}, {x,y,z,ry}]` for kicked-off shoes in a given scene (single source of truth for placement & wear/remove choreography). */
+  restPose(sceneId) {
     if (sceneId === 'shoe') {
       // Center-stage standalone hero pair with generous clean separation (ZERO toe-to-vamp clipping!)
-      this.pairs[0].group.position.set(0.082, 0, -0.095);
-      this.pairs[0].group.rotation.set(0, -0.15, 0);
-      this.pairs[1].group.position.set(-0.090, 0, -0.125);
-      this.pairs[1].group.rotation.set(0, 0.16, 0);
-    } else if (sceneId === 'seat' || sceneId === 'ink') {
+      return [
+        { x: 0.082, y: 0, z: -0.095, ry: -0.15 },
+        { x: -0.090, y: 0, z: -0.125, ry: 0.16 },
+      ];
+    }
+    if (sceneId === 'seat' || sceneId === 'ink') {
       // Right shoe rests cleanly beneath the hanging right foot (catches drips!), left shoe cleanly separated beside it
-      this.pairs[0].group.position.set(0.072, 0, 0.030);
-      this.pairs[0].group.rotation.set(0, -0.16, 0);
-      this.pairs[1].group.position.set(-0.145, 0, 0.050);
-      this.pairs[1].group.rotation.set(0, 0.22, 0);
-    } else if (sceneId === 'tile' || sceneId === 'foam') {
-      // Neatly kicked off to the -X side, strictly outside the full stand/walk left-foot sweep (x >= -0.143 m -> +50 mm clearance!)
-      // and cleanly separated from each other along Z (zero foot-to-shoe or shoe-to-shoe clipping!).
-      const baseY = sceneId === 'foam' ? 0.007 : 0;
-      this.pairs[0].group.position.set(-0.262, baseY, 0.075);
-      this.pairs[0].group.rotation.set(0, 0.18, 0);
-      this.pairs[1].group.position.set(-0.252, baseY, -0.215);
-      this.pairs[1].group.rotation.set(0, -0.05, 0);
-    } else {
-      this.pairs[0].group.position.set(-0.262, 0, 0.075);
-      this.pairs[0].group.rotation.set(0, 0.18, 0);
-      this.pairs[1].group.position.set(-0.252, 0, -0.215);
-      this.pairs[1].group.rotation.set(0, -0.05, 0);
+      return [
+        { x: 0.072, y: 0, z: 0.030, ry: -0.16 },
+        { x: -0.145, y: 0, z: 0.050, ry: 0.22 },
+      ];
+    }
+    if (sceneId === 'mirror') {
+      // Neatly kicked off on the dressing-room floor beside the feet: cleanly clear of all stepping poses,
+      // well in front of the tilted mirror glass/frame, and visible both directly and in the mirror reflection!
+      return [
+        { x: -0.245, y: 0, z: 0.065, ry: 0.14 },
+        { x: -0.368, y: 0, z: 0.015, ry: 0.03 },
+      ];
+    }
+    // `tile` / `foam` / fallback: neatly kicked off to the -X side, strictly outside full stand/walk left-foot sweep
+    const baseY = sceneId === 'foam' ? 0.007 : 0;
+    return [
+      { x: -0.262, y: baseY, z: 0.075, ry: 0.18 },
+      { x: -0.252, y: baseY, z: -0.215, ry: -0.05 },
+    ];
+  }
+
+  /** Place the resting shoes naturally for the active scene. */
+  place(sceneId, visible) {
+    const allowed = visible && ['shoe', 'seat', 'ink', 'tile', 'foam', 'mirror'].includes(sceneId);
+    this.group.visible = allowed;
+    if (!allowed || this.pairs.length < 2) return;
+    const poses = this.restPose(sceneId);
+    for (let i = 0; i < 2; i++) {
+      const p = poses[i];
+      this.pairs[i].group.position.set(p.x, p.y, p.z);
+      this.pairs[i].group.rotation.set(0, p.ry, 0);
     }
     this.group.updateMatrixWorld(true);
   }
