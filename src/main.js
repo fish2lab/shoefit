@@ -100,6 +100,7 @@ function enter(id, o) {
   act?.dispose(); def = next; Object.assign(S, state); steam.enabled = !!S.steam; dirty = true;
   sound.listener.reset();
   act = def.create({ stage, head, S, set, gel, strings, steam, takenOff, audio }); act.build();
+  if (S.tool !== 'orbit') tools.ensureWhole();
   syncTakenOff(); applyLegLook(); light();
   rig.controls.maxPolarAngle = def.under ?? Math.PI / 2 - 0.01;
   rig.controls.minPolarAngle = def.over ?? 0;
@@ -189,4 +190,4 @@ window.shoefit = { THREE, S, stat, stage, rig, sound, SCENES, set, draw, gel, st
   settle() { stage.still.settle(rig.controls.target, soft()); },
   step(dp, dt, show = true) { S.phase += dp; sim(dt); if (show) draw(); },
   read() { const l = act.legs[0]; if (!l) return { sim: +stat.sim.toFixed(2), ...act.read?.() }; const s = l.strap, mm = (v, d = 2) => +(v * 1000).toFixed(d); return { gap: mm(l.heelGap()), tension: s ? +s.tension.toFixed(2) : null, buckle: s ? mm(s.travel()) : null, press: mm(l.outer.maxPen), lobes: l.lobes?.map((k) => mm(k.a)), ...l.toes.read(), ...l.sockRead(), ...l.loadRead(l.lastP), sim: +stat.sim.toFixed(2), ...act.read?.() }; } };
-draw(); stage.still.warm(); document.body.dataset.ready = '1';
+sim(0); draw(); stage.still.warm(); document.body.dataset.ready = '1';

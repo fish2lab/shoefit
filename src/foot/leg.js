@@ -60,6 +60,7 @@ export class Leg {
     if (!on) { this.outer.bindFloor(); this.under?.bindFloor(); }
     else { this.pose(0.15, 0); if (this.skin && !S.skinAbove) { this.skin.mould(this.bones, { last: this.last, load: 0, spread: 0, dent: 0.0002, relax: 0, clear: S.mesh ? 0.0007 : 0.0003 }, !!S.mesh); } }
     this.toes = new Toes(head); this.toeSkins = []; this.toes.rays.forEach((r, d) => { U.uRay.value[d].set(r.at[0][0], r.at[0][2], r.dx, r.dz).multiply(MM); U.uKnuckle.value[d].set(r.s[1], r.s[2] ?? r.s[1], r.at[1][1], 0).multiplyScalar(1000); }); const follow = (l, name, o) => { const t = new ToeSkin(this.toes, l, m[name], o); this.toeSkins.push(t); return t; }, flesh = this.skin && !S.skinAbove ? follow(this.skin, 'skin', { skin: true }) : null; if (this.sock) follow(this.sock, S.mesh, { under: flesh, wall: S.t > 0.001 });
+    if (!on) { this.lastP = 0.15; this.pose(0.15, 0); this.surface(0.15, 0, {}); this.surfaceFinish(); }
     // ---- shoe
     this.strap = null; this.lobes = null; this.topline = null; this.parts = {};
     if (on) {

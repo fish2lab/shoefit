@@ -1,6 +1,6 @@
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, Color, DynamicDrawUsage,
-  Plane, Points, Raycaster, ShaderMaterial, Vector2, Vector3,
+  AdditiveBlending, Box3, BufferAttribute, BufferGeometry, Color, DoubleSide, DynamicDrawUsage,
+  Mesh, MeshBasicMaterial, Plane, Points, Raycaster, ShaderMaterial, Sphere, Vector2, Vector3,
 } from 'three';
 import { FLUIDS } from '../fx/soak.js';
 import { GEL_STYLES } from '../fx/gel.js';
@@ -120,6 +120,8 @@ export class TactileLab {
     this.ray = new Raycaster();
     this.ndc = new Vector2();
     this.dryer = new DryerWind();
+    this._pickProxy = new WeakMap();
+    this._pickMat = new MeshBasicMaterial({ side: DoubleSide });
     stage.scene.add(this.dryer.points);
 
     this.downId = null;
@@ -153,7 +155,94 @@ export class TactileLab {
   /** Ensure all active leg outer meshes have full CPU vertex positions for accurate calf-to-toe raycasting. */
   ensureWhole() {
     const act = this.getAct();
-    for (const l of act?.legs || []) l?.outer?.whole();
+    for (const l of act?.legs || []) {
+      if (!l?.outer) continue;
+      const was = l.outer.all;
+      l.outer.whole();
+      if (!was || l.outer.laid !== l.outer.base.pos) {
+        l.surface(l.lastP ?? 0.15, 0, this.S);
+        l.surfaceFinish();
+      }
+    }
+  }
+
+  /**
+   * Build/update a CPU raycast proxy matching the exact GPU vertex deformation (`toBend`: `uLeg` + `uBeta` around `uHinge`).
+   * Guarantees accurate first-frame and mid-stride collision even when the leg bends up to 34 deg or calf vertices are GPU-skinned.
+   */
+  _pickMeshFor(mesh, leg, isOuter = false) {
+    const srcGeo = mesh.geometry;
+    const posAttr = srcGeo.attributes.position;
+    if (!posAttr) return mesh;
+    const aSAttr = srcGeo.attributes.aS;
+    const beta = leg.beta || 0;
+    const needLegSkin = isOuter && !leg.outer.all;
+    const needBend = !!aSAttr && (Math.abs(beta) > 1e-4 || needLegSkin);
+
+    if (!needBend) {
+      if (isOuter || !srcGeo.boundingSphere || srcGeo.boundingSphere.radius < 0.01) srcGeo.computeBoundingSphere();
+      return mesh;
+    }
+
+    let entry = this._pickProxy.get(mesh);
+    const arrLen = posAttr.array.length;
+    if (!entry || entry.pos.length !== arrLen || entry.idx !== srcGeo.index) {
+      const pBuf = new Float32Array(arrLen);
+      const geo = new BufferGeometry();
+      geo.setAttribute('position', new BufferAttribute(pBuf, 3));
+      if (srcGeo.index) geo.setIndex(srcGeo.index);
+      geo.boundingBox = new Box3();
+      geo.boundingSphere = new Sphere();
+      const proxy = new Mesh(geo, this._pickMat);
+      proxy.matrixAutoUpdate = false;
+      entry = { proxy, geo, pos: pBuf, idx: srcGeo.index };
+      this._pickProxy.set(mesh, entry);
+    }
+
+    const src = posAttr.array, dst = entry.pos, aS = aSAttr.array;
+    const hy = leg.U.uHinge.value.x, hz = leg.U.uHinge.value.y;
+    const m0 = leg.U.uLeg.value[0].elements, m1 = leg.U.uLeg.value[1].elements;
+    const used = isOuter ? leg.outer.used : null;
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    const n = aS.length;
+    for (let i = 0; i < n; i++) {
+      const k = i * 3;
+      let x = src[k], y = src[k + 1], z = src[k + 2];
+      const s = aS[i];
+      if (s > 1.5) {
+        const t = s - 2, it = 1 - t;
+        const x0 = m0[0] * x + m0[4] * y + m0[8] * z + m0[12];
+        const y0 = m0[1] * x + m0[5] * y + m0[9] * z + m0[13];
+        const z0 = m0[2] * x + m0[6] * y + m0[10] * z + m0[14];
+        const x1 = m1[0] * x + m1[4] * y + m1[8] * z + m1[12];
+        const y1 = m1[1] * x + m1[5] * y + m1[9] * z + m1[13];
+        const z1 = m1[2] * x + m1[6] * y + m1[10] * z + m1[14];
+        x = t * x0 + it * x1; y = t * y0 + it * y1; z = t * z0 + it * z1;
+      }
+      const ang = beta * (s > 1 ? 1 : s);
+      if (ang) {
+        const c = Math.cos(ang), sn = Math.sin(ang);
+        const dy = y - hy, dz = z - hz;
+        y = c * dy - sn * dz + hy; z = sn * dy + c * dz + hz;
+      }
+      dst[k] = x; dst[k + 1] = y; dst[k + 2] = z;
+      if (!used || used[i]) {
+        if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (y < minY) minY = y; if (y > maxY) maxY = y;
+        if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+      }
+    }
+    const { geo, proxy } = entry;
+    if (minX <= maxX) {
+      geo.boundingBox.min.set(minX, minY, minZ);
+      geo.boundingBox.max.set(maxX, maxY, maxZ);
+      geo.boundingBox.getBoundingSphere(geo.boundingSphere);
+    } else {
+      geo.boundingSphere.set(_v.set(0, 0, 0), 0);
+    }
+    proxy.matrixWorld.copy(mesh.matrixWorld);
+    return proxy;
   }
 
   /** Raycast against active legs, worn shoes (including interior lining!), standalone solid TakenOffShoes, buckles, and floor plane. */
@@ -166,25 +255,29 @@ export class TactileLab {
 
     for (const leg of legs) {
       if (!leg?.root) continue;
-      leg.root.updateWorldMatrix(true, false);
+      leg.group.updateMatrixWorld(true);
       if (leg.buckle) {
         leg.buckle.updateWorldMatrix(true, false);
-        if (!leg.buckle.geometry.boundingSphere) leg.buckle.geometry.computeBoundingSphere();
+        if (!leg.buckle.geometry.boundingSphere || leg.buckle.geometry.boundingSphere.radius < 1e-4) leg.buckle.geometry.computeBoundingSphere();
         meshes.push(leg.buckle);
-        meta.set(leg.buckle, { kind: 'buckle', leg });
+        meta.set(leg.buckle, { kind: 'buckle', leg, sourceMesh: leg.buckle });
       }
       const outerMesh = leg.root.children.find((o) => o.isMesh && o.geometry === leg.outer?.geometry);
       if (outerMesh) {
-        if (!outerMesh.geometry.boundingSphere) outerMesh.geometry.computeBoundingSphere();
-        meshes.push(outerMesh);
-        meta.set(outerMesh, { kind: 'leg', leg, layer: leg.outer });
+        if (leg.outer.laid !== leg.outer.base.pos) {
+          leg.surface(leg.lastP ?? 0.15, 0, this.S);
+          leg.surfaceFinish();
+        }
+        const pickTarget = this._pickMeshFor(outerMesh, leg, true);
+        meshes.push(pickTarget);
+        meta.set(pickTarget, { kind: 'leg', leg, layer: leg.outer, sourceMesh: outerMesh });
       }
-      for (const k of ['upper', 'lining', 'sole', 'heel', 'strap', 'trim', 'saddle']) {
+      for (const k of ['upper', 'lining', 'sole', 'heel', 'strap', 'trim', 'saddle', 'rainbag']) {
         const m = leg.parts?.[k];
         if (m?.isMesh) {
-          if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
-          meshes.push(m);
-          meta.set(m, { kind: 'part', leg, part: k, mesh: m, isInside: k === 'lining' });
+          const pickTarget = this._pickMeshFor(m, leg, false);
+          meshes.push(pickTarget);
+          meta.set(pickTarget, { kind: 'part', leg, part: k, mesh: m, sourceMesh: m, isInside: k === 'lining' });
         }
       }
     }
@@ -200,6 +293,7 @@ export class TactileLab {
         part: item.part,
         isInside: item.isInside,
         mesh: item.mesh,
+        sourceMesh: item.mesh,
       });
     }
 
@@ -215,7 +309,7 @@ export class TactileLab {
       }
       const res = { ...info, point: h.point.clone(), normal: nrm, face: h.face, bary: h.barycoord };
       if (info.kind === 'leg' && h.face && h.barycoord) {
-        const g = h.object.geometry, f = h.face, bc = h.barycoord;
+        const g = (info.sourceMesh || h.object).geometry, f = h.face, bc = h.barycoord;
         res.anchor = { type: 'leg', leg: info.leg, layer: info.layer, idx: [f.a, f.b, f.c], bary: [bc.x, bc.y, bc.z] };
         if (g.attributes.aKnit) {
           const ka = g.attributes.aKnit.array;
@@ -571,6 +665,7 @@ export class TactileLab {
     removeEventListener('pointerup', this._onUp);
     removeEventListener('pointercancel', this._onUp);
     this.el.removeEventListener('dblclick', this._onDbl);
+    this._pickMat.dispose();
     this.dryer.dispose();
   }
 }

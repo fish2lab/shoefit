@@ -66,7 +66,7 @@ export class Layer {
   /** the far part, once: as worn, before the bones; aS = 2 + the thigh's share tells the shader */
   lay() {
     const { far, p: P, nr: R, s, base: { pos: B, nrm: N }, o0, w } = this; for (const i of far) { const a = i * 3; for (let k = 0; k < 3; k++) { P[a + k] = B[a + k] + N[a + k] * o0[i]; R[a + k] = N[a + k]; } s[i] = 2 + w[i * 4]; if (this.fit) this.fit[i * 2 + 1] = 1; }
-    this.laid = B; this.lays++; let lo = Infinity, hi = 0; for (const i of this.live) { lo = Math.min(lo, i); hi = Math.max(hi, i); } this.range = [lo, hi - lo + 1];      // all of it goes up once after each lay(), then only this stretch
+    this.laid = B; this.lays++; this.geometry.boundingSphere = null; this.geometry.boundingBox = null; let lo = Infinity, hi = 0; for (const i of this.live) { lo = Math.min(lo, i); hi = Math.max(hi, i); } this.range = [lo, hi - lo + 1];      // all of it goes up once after each lay(), then only this stretch
   }
   /** static thickness / squeeze per vertex, plus the shape change of an unloaded sole (heel pad rounds out, arch lifts off the insole) */
   bakeOffsets(off) {
@@ -215,6 +215,7 @@ export class Layer {
       N[a] += x; N[a + 1] += y; N[a + 2] += z; N[b] += x; N[b + 1] += y; N[b + 2] += z; N[c] += x; N[c + 1] += y; N[c + 2] += z;
     }
     for (let j = 0; j < live.length; j++) { const i = live[j] * 3; if (B[i + 1] >= calf) { N[i] = SN[i]; N[i + 1] = SN[i + 1]; N[i + 2] = SN[i + 2]; } const l = 1 / (Math.sqrt(N[i] * N[i] + N[i + 1] * N[i + 1] + N[i + 2] * N[i + 2]) || 1); N[i] *= l; N[i + 1] *= l; N[i + 2] *= l; }
+    if (this.geometry.boundingSphere && this.geometry.boundingSphere.radius < 0.05) this.geometry.boundingSphere = null;
     const A = this.geometry.attributes, [from, count] = this.range; for (const q of [A.position, A.normal, A.aPress, A.aS, A.aFit]) if (q) { q.clearUpdateRanges(); if (this.sent === this.lays) q.addUpdateRange(from * q.itemSize, count * q.itemSize); q.needsUpdate = true; }
   }
 }
