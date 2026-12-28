@@ -85,7 +85,7 @@ export function makeFoamFloor(foam) {
         varying float vEdgeMask;
         float fh2(vec2 p){ vec3 q = fract(p.xyx * vec3(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
         float fv2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3. - 2.*f); return mix(mix(fh2(i), fh2(i + vec2(1., 0.)), f.x), mix(fh2(i + vec2(0., 1.)), fh2(i + 1.), f.x), f.y); }
-        vec4 fData; float fDep, fBulge, fWarm, fGrain; vec2 fSlope;`)
+        vec4 fData; float fDep, fBulge, fWarm, fGrain, fMelt, fRim, fSpark; vec2 fSlope;`)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         {
           vec2 st = vec2(vWPos.x, vWPos.z + uTravel);
@@ -103,66 +103,108 @@ export function makeFoamFloor(foam) {
           fSlope = vec2((hU - hD) / (2.0 * dq.y * uSize.y * 1000.0), (hR - hL) / (2.0 * dq.x * uSize.x * 1000.0)) * vEdgeMask;
           fGrain = fv2(st * 420.0) * 0.55 + fv2(st * 1350.0) * 0.45;
           float micro = fv2(st * 85.0) - 0.5;
-          // Cavity ambient occlusion inside deep toe/heel/tread imprints makes 3D depth unmistakable
-          float cavAO = 1.0 - 0.62 * pow(fDep, 0.72) + 0.14 * fBulge;
+          float slopeMag = clamp(length(fSlope) * 1.4, 0.0, 1.0);
+          // Deep sculpted cavity AO + subtle luminous raised-rim ridge
+          float cavAO = 1.0 - 0.66 * pow(fDep, 0.66) + 0.18 * fBulge;
+          fMelt = 0.0; fRim = 0.0; fSpark = 0.0;
 
           if (uMode < 0.5) {
-            // Mode 0: Plush Memory Foam (warm ivory-oatmeal viscoelastic velour with deep sculpted cavity shading & warm 31C blush)
-            vec3 foamBase = vec3(0.68, 0.64, 0.59) * (0.94 + 0.12 * fGrain + 0.04 * micro);
-            vec3 warmTint = vec3(0.76, 0.49, 0.44);
-            vec3 col = mix(foamBase, warmTint, fWarm * 0.34 * (0.35 + 0.65 * fDep));
-            float border = smoothstep(0.02, 0.22, vEdgeMask) * (1.0 - smoothstep(0.22, 0.55, vEdgeMask));
-            col *= (1.0 - 0.68 * pow(fDep, 0.68) + 0.16 * fBulge) * (1.0 - 0.18 * border);
+            // Mode 0: Plush Memory Foam (warm ivory-oatmeal micro-velour, deep sculpted 5-toe cavities, warm body-heat peach blush & pillowy rim highlight)
+            float velour = fv2(st * vec2(260.0, 920.0)) * 0.5 + fv2(st * vec2(780.0, 290.0)) * 0.5;
+            vec3 foamBase = vec3(0.70, 0.66, 0.61) * (0.93 + 0.10 * fGrain + 0.055 * velour + 0.04 * micro);
+            vec3 warmTint = vec3(0.86, 0.50, 0.43);
+            vec3 col = mix(foamBase, warmTint, fWarm * 0.52 * (0.25 + 0.75 * pow(fDep, 0.55)));
+            // Subtle crisp pillow rim highlight along displaced viscoelastic lips + stitched mat border
+            float border = smoothstep(0.02, 0.20, vEdgeMask) * (1.0 - smoothstep(0.20, 0.52, vEdgeMask));
+            float stitch = smoothstep(0.32, 0.36, vEdgeMask) * (1.0 - smoothstep(0.38, 0.42, vEdgeMask)) * (0.65 + 0.35 * sin((st.x + st.y) * 620.0));
+            col *= (1.0 - 0.75 * pow(fDep, 0.62) + 0.28 * fBulge + 0.10 * slopeMag * (1.0 - fDep)) * (1.0 - 0.16 * border) * (1.0 - 0.14 * stitch);
             diffuseColor.rgb = col;
           } else if (uMode < 1.5) {
-            // Mode 1: Fine Golden-Ivory Sand (granular relief + dark damp compacted wells + dry sunlit ridges)
-            float sparkle = smoothstep(0.86, 0.99, fh2(floor(st * 900.0)));
-            vec3 drySand = vec3(0.66, 0.56, 0.41) * (0.86 + 0.28 * fGrain + 0.08 * micro);
-            vec3 dampSand = vec3(0.32, 0.25, 0.17) * (0.88 + 0.24 * fGrain);
-            vec3 col = mix(drySand, dampSand, clamp(fDep * 0.78 + fWarm * 0.18, 0.0, 0.88));
-            col += vec3(0.34, 0.31, 0.25) * sparkle * (1.0 - 0.6 * fDep);
+            // Mode 1: Fine Golden-Ivory Sand (granular relief + dark damp compacted toe wells + shimmering quartz crystals)
+            fSpark = smoothstep(0.87, 0.995, fh2(floor(st * 1150.0))) * (1.0 - 0.55 * fDep);
+            vec3 drySand = vec3(0.67, 0.56, 0.40) * (0.86 + 0.28 * fGrain + 0.08 * micro);
+            vec3 dampSand = vec3(0.28, 0.21, 0.14) * (0.86 + 0.26 * fGrain);
+            vec3 col = mix(drySand, dampSand, clamp(fDep * 0.82 + fWarm * 0.20, 0.0, 0.90));
+            col += vec3(0.38, 0.34, 0.26) * fSpark * 0.65;
             diffuseColor.rgb = col * cavAO;
           } else {
-            // Mode 2: Frosty Thermal Ice (crystalline frosted pale glacier blue -> melts into dark mirror-glossy teal pool!)
-            float frost = fv2(st * 190.0) * 0.6 + fv2(st * 680.0) * 0.4;
-            vec3 frosted = vec3(0.64, 0.77, 0.88) * (0.90 + 0.20 * frost);
-            vec3 melted = vec3(0.08, 0.22, 0.34) * (0.88 + 0.22 * fGrain);
-            float melt = clamp(fDep * 1.05 + fWarm * 0.72, 0.0, 1.0);
-            diffuseColor.rgb = mix(frosted, melted, smoothstep(0.06, 0.58, melt)) * mix(1.0, cavAO, 0.75);
+            // Mode 2: Frosty Thermal Glacier Ice (crystalline frost -> organically feathered wet thaw rim -> deep dark refractive meltwater pool!)
+            float frost = fv2(st * 170.0) * 0.55 + fv2(st * 580.0) * 0.45;
+            float veins = smoothstep(0.54, 0.88, abs(fv2(st * 24.0 + vec2(fv2(st * 16.0) * 1.6)) - 0.5) * 2.0);
+            fSpark = smoothstep(0.90, 0.996, fh2(floor(st * 980.0)));
+            // Organic crystalline thaw edge: micro-frost roughness modulates melt threshold so edges look melted, NEVER a flat cutout decal!
+            float rawMelt = clamp(fDep * 1.15 + fWarm * 0.88 + (frost - 0.5) * 0.18 * smoothstep(0.01, 0.20, fWarm + fDep), 0.0, 1.0);
+            fMelt = smoothstep(0.08, 0.66, rawMelt);
+            // Bright glossy crystalline thaw-rim & micro-beveled meniscus ringing the warm footprint
+            fRim = smoothstep(0.03, 0.22, rawMelt) * (1.0 - smoothstep(0.28, 0.68, rawMelt));
+            vec3 frosted = mix(vec3(0.73, 0.83, 0.92), vec3(0.48, 0.68, 0.84), veins * 0.42) * (0.92 + 0.16 * frost);
+            // Deep refractive glacier-teal meltwater (darker in deep toe/heel center, translucent ice-cyan at thin edges)
+            vec3 meltedEdge = vec3(0.07, 0.22, 0.34);
+            vec3 meltedCore = vec3(0.010, 0.052, 0.105);
+            vec3 melted = mix(meltedEdge, meltedCore, smoothstep(0.25, 0.95, rawMelt) * (0.55 + 0.45 * clamp(fDep * 2.2, 0.0, 1.0)));
+            vec3 col = mix(frosted, melted, fMelt);
+            // Delicate icy bright frost ridge right outside the wet melt line
+            col = mix(col, vec3(0.86, 0.94, 0.99), fRim * 0.32 * frost);
+            diffuseColor.rgb = col * mix(1.0, 0.72 + 0.28 * cavAO, fMelt);
           }
         }`)
       .replace('#include <roughnessmap_fragment>', /* glsl */`#include <roughnessmap_fragment>
         if (uMode < 0.5) {
-          roughnessFactor = mix(0.88, 0.74, fDep * 0.6) + (fGrain - 0.5) * 0.10;
+          roughnessFactor = mix(0.88, 0.70, fDep * 0.65) + (fGrain - 0.5) * 0.10;
         } else if (uMode < 1.5) {
-          roughnessFactor = mix(0.94, 0.72, fDep * 0.5) + (fGrain - 0.5) * 0.14;
+          roughnessFactor = mix(0.94, 0.68, fDep * 0.55) + (fGrain - 0.5) * 0.14;
         } else {
-          float melt = clamp(fDep * 0.95 + fWarm * 0.65, 0.0, 1.0);
-          roughnessFactor = mix(0.46 + (fGrain - 0.5) * 0.16, 0.05, smoothstep(0.06, 0.55, melt));
+          roughnessFactor = mix(0.44 + (fGrain - 0.5) * 0.16, 0.028, fMelt);
         }`)
       .replace('#include <normal_fragment_maps>', /* glsl */`#include <normal_fragment_maps>
         {
-          // Combine exact GPU heightfield slope + micro-grain texture into view-space normal
-          float gAmp = uMode < 0.5 ? 0.09 : uMode < 1.5 ? 0.28 : 0.16 * (1.0 - clamp(fDep + fWarm, 0.0, 1.0));
+          // Combine exact GPU heightfield slope + micro-grain texture into view-space normal (smooth mirror inside melted ice!)
+          float gAmp = uMode < 0.5 ? 0.11 : uMode < 1.5 ? 0.30 : 0.18 * (1.0 - fMelt * 0.92);
           vec2 st = vec2(vWPos.x, vWPos.z + uTravel);
           vec2 gSlp = vec2(fv2(st * 720.0 + 3.1) - 0.5, fv2(st * 720.0 + 17.7) - 0.5) * gAmp;
-          vec3 wn = normalize(vec3(-(fSlope.x * 2.35 + gSlp.x), 1.0, -(fSlope.y * 2.35 + gSlp.y)));
+          float slpGain = uMode > 1.5 ? mix(2.4, 3.2, fRim) : 2.55;
+          vec3 wn = normalize(vec3(-(fSlope.x * slpGain + gSlp.x), 1.0, -(fSlope.y * slpGain + gSlp.y)));
           normal = normalize(mix(normal, normalize((viewMatrix * vec4(wn, 0.0)).xyz), 0.92));
         }`)
       .replace('#include <lights_physical_fragment>', /* glsl */`#include <lights_physical_fragment>
         if (uMode > 1.5) {
-          float melt = smoothstep(0.08, 0.55, clamp(fDep * 0.95 + fWarm * 0.65, 0.0, 1.0));
-          material.clearcoat = mix(0.25, 1.0, melt);
-          material.clearcoatRoughness = mix(0.32, 0.04, melt);
-          material.sheenColor = vec3(0.42, 0.68, 0.86) * (1.0 - 0.8 * melt);
+          // Keep meltwater glossy yet optically deep (avoid washing out dark melted ice with flat ambient sky coat!)
+          material.clearcoat = mix(0.18, 0.68, fMelt);
+          material.clearcoatRoughness = mix(0.36, 0.04, fMelt);
+          material.sheenColor = vec3(0.52, 0.76, 0.94) * (1.0 - 0.92 * fMelt);
         } else if (uMode > 0.5) {
           material.sheenColor = vec3(0.18, 0.15, 0.10);
         } else {
-          // Soft plush memory-foam velour grazing sheen, flattened slightly inside pressed cavities
-          material.sheenColor = vec3(0.88, 0.84, 0.78) * (1.0 - 0.55 * fDep);
-        }`);
+          // Soft plush memory-foam velour grazing sheen, subtly warmer near raised rims & flattened inside pressed cavities
+          material.sheenColor = mix(vec3(0.90, 0.86, 0.80), vec3(0.95, 0.84, 0.78), fWarm * 0.4) * (1.0 - 0.52 * fDep + 0.15 * fBulge);
+        }`)
+      .replace('#include <opaque_fragment>', /* glsl */`{
+        vec3 Vv = normalize(vViewPosition);
+        vec3 Nv = normalize(normal);
+        vec3 wv = inverseTransformDirection(Vv, viewMatrix);
+        vec3 wn = inverseTransformDirection(Nv, viewMatrix);
+        vec3 wr = reflect(-wv, wn);
+        float ndv = max(dot(Nv, Vv), 0.0);
+        float fres = pow(1.0 - ndv, 3.8);
+        if (uMode > 1.5) {
+          // Attenuate uniform studio sky dome inside deep melted water, then overlay razor-sharp directional key & meniscus highlights!
+          outgoingLight *= mix(1.0, 0.42, fMelt * (1.0 - 0.5 * fres));
+          vec3 keyL = normalize(vec3(0.28, 0.92, 0.26));
+          vec3 winL = normalize(vec3(0.34, 0.28, 0.90));
+          float slopeSpec = smoothstep(0.02, 0.35, length(fSlope));
+          float poolSpec = pow(max(dot(wr, keyL), 0.0), 180.0) * 3.8 + pow(max(dot(wr, winL), 0.0), 90.0) * 1.8;
+          float rimMeniscus = fRim * (0.12 + 1.8 * pow(max(dot(wr, keyL), 0.0), 48.0) + 0.65 * slopeSpec);
+          float frostSparkle = fSpark * (1.0 - fMelt) * (0.24 + 2.2 * pow(max(dot(wr, keyL), 0.0), 22.0));
+          outgoingLight += vec3(0.88, 0.96, 1.0) * (fMelt * (poolSpec + fres * 0.18) + rimMeniscus * 0.48 + frostSparkle * 0.42);
+        } else if (uMode > 0.5) {
+          // View-dependent shimmering quartz micro-glints on dry sunlit sand grains
+          float glint = fSpark * pow(max(dot(wr, normalize(vec3(0.30, 0.91, 0.28))), 0.0), 32.0);
+          outgoingLight += vec3(1.0, 0.95, 0.84) * glint * 1.35;
+        }
+      }
+      #include <opaque_fragment>`);
   };
-  padMat.customProgramCacheKey = () => 'foam-floor-v1';
+  padMat.customProgramCacheKey = () => 'foam-floor-v2';
 
   const pad = new Mesh(padGeo, padMat);
   pad.receiveShadow = true;

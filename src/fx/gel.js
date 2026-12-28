@@ -166,13 +166,20 @@ const RIV_FRAG = /* glsl */`
     vec3 L2 = normalize(vec3(-0.68, 0.52, -0.52));
     vec3 L3 = normalize(vec3(0.36, 0.16, 0.92));
     float spec1 = pow(max(dot(R, L1), 0.0), 340.0) * 5.8;
-    float spec2 = pow(max(dot(R, L2), 0.0), 120.0) * 1.1;
+    float spec2 = pow(max(dot(R, L2), 0.0), 120.0) * 1.15;
     float spec3 = pow(max(dot(R, L3), 0.0), 210.0) * 3.6;
-    float pinGlint = pow(max(dot(R, L1), 0.0), 760.0) * 7.2;
+    float pinGlint = pow(max(dot(R, L1), 0.0), 760.0) * 7.6;
+    // Elongated studio softbox & side-window reflection ribbons for photographic glossy liquid relief
+    vec3 wZ = normalize(vec3(0.34, 0.12, 0.93)), wX = normalize(cross(vec3(0.0, 1.0, 0.0), wZ));
+    vec2 wA = vec2(dot(R, wX), R.y - wZ.y) / vec2(0.065, 0.28); wA *= wA;
+    float winRibbon = dot(R, wZ) > 0.0 ? exp(-wA.x * wA.x - wA.y * wA.y) * 2.4 : 0.0;
+    vec3 bZ = normalize(vec3(0.24, 0.94, 0.24)), bX = normalize(cross(vec3(0.0, 0.0, 1.0), bZ)), bY = cross(bZ, bX);
+    vec2 bA = vec2(dot(R, bX) / 0.20, dot(R, bY) / 0.075); bA *= bA;
+    float boxRibbon = dot(R, bZ) > 0.0 ? exp(-bA.x * bA.x - bA.y * bA.y) * 2.8 : 0.0;
     float broad = pow(max(dot(R, L1), 0.0), 36.0) * 0.26 + pow(max(dot(R, L3), 0.0), 28.0) * 0.22;
 
     float thick = clamp(vThick.x, 0.0, 1.0);
-    // Double-smooth feathering for silky wispy edge fade (crucial on black patent leather & dark stockings, Ref 4 & 9!)
+    // Double-smooth feathering for silky wispy edge fade (crucial on black patent leather & dark stockings!)
     float feather = smoothstep(0.0, 1.0, clamp(vThick.y, 0.0, 1.0));
     float softEdge = feather * (0.45 + 0.55 * feather);
 
@@ -180,33 +187,33 @@ const RIV_FRAG = /* glsl */`
     float milk = smoothstep(0.62, 0.88, dot(tint, vec3(0.3, 0.5, 0.2)));
     float isDark = smoothstep(0.84, 0.92, vCol.a) * (1.0 - milk);
 
-    // Soft dark refractive/contact undercut shadow beneath downward-facing bulging lobes & overhanging teardrop bulbs
-    float under = smoothstep(0.20, -0.56, N.y) * smoothstep(0.24, 0.85, thick);
-    float sideUndercut = smoothstep(0.38, 0.04, feather) * smoothstep(0.30, 0.88, thick) * (0.35 + 0.65 * max(0.0, -N.y + 0.25));
-    float undercutDark = clamp(under * 0.46 + sideUndercut * 0.30, 0.0, 0.56);
+    // Rich dark refractive/contact undercut shadow beneath downward-facing bulging lobes & meniscus edges (makes rivulets pop over white stockings too!)
+    float under = smoothstep(0.22, -0.56, N.y) * smoothstep(0.20, 0.85, thick);
+    float sideUndercut = smoothstep(0.42, 0.05, feather) * smoothstep(0.22, 0.85, thick) * (0.42 + 0.58 * max(0.0, -N.y + 0.30));
+    float undercutDark = clamp(under * 0.52 + sideUndercut * 0.38, 0.0, 0.64);
 
-    float wrap = 0.56 + 0.44 * max(dot(N, L1), 0.0);
-    float caustic = pow(max(dot(-V, normalize(L1 + N * 0.52)), 0.0), 2.5) * 1.15;
+    float wrap = 0.54 + 0.46 * max(dot(N, L1), 0.0);
+    float caustic = pow(max(dot(-V, normalize(L1 + N * 0.52)), 0.0), 2.5) * 1.25;
 
-    // Warm creamy-ivory luminous core vs misty-translucent thin film (Ref 0, 2, 4, 9!)
-    vec3 pearlEdge = vec3(0.86, 0.85, 0.84);
-    vec3 pearlCore = mix(vec3(0.88, 0.84, 0.78), tint * 1.04, wrap);
-    vec3 pearlCol = mix(pearlEdge, pearlCore, smoothstep(0.15, 0.78, thick)) * (1.0 - undercutDark);
+    // Warm creamy-ivory luminous core vs misty-translucent thin film
+    vec3 pearlEdge = vec3(0.84, 0.82, 0.79);
+    vec3 pearlCore = mix(vec3(0.86, 0.80, 0.72), tint * 1.04, wrap);
+    vec3 pearlCol = mix(pearlEdge, pearlCore, smoothstep(0.14, 0.76, thick)) * (1.0 - undercutDark);
 
-    vec3 deepJewel = tint * mix(vec3(0.54), tint * 0.70, 0.5);
-    vec3 jewelCol = (mix(tint * 0.50, deepJewel, pow(1.0 - ndv, 1.4) * 0.75 + thick * 0.30) + tint * caustic * 0.72) * (1.0 - undercutDark);
+    vec3 deepJewel = tint * mix(vec3(0.50), tint * 0.68, 0.5);
+    vec3 jewelCol = (mix(tint * 0.48, deepJewel, pow(1.0 - ndv, 1.4) * 0.75 + thick * 0.34) + tint * caustic * 0.78) * (1.0 - undercutDark);
     vec3 darkCol = tint * (0.48 + 0.52 * wrap);
     vec3 baseCol = mix(mix(jewelCol, darkCol, isDark), pearlCol, milk);
 
-    // Pure-white dielectric wet highlight streaks + curved crescent rim sheen + pinpoint sparkles
-    vec3 specCol = vec3(1.0, 0.995, 0.985) * (spec1 + spec2 + spec3 + pinGlint)
-                 + mix(vec3(0.96, 0.98, 1.0), tint, 0.14 * (1.0 - milk)) * (fres * 0.96 + broad);
+    // Pure-white dielectric wet highlight streaks + studio softbox ribbons + pinpoint sparkles
+    vec3 specCol = vec3(1.0, 0.995, 0.985) * (spec1 + spec2 + spec3 + pinGlint + (winRibbon + boxRibbon) * (0.35 + 0.65 * fres))
+                 + mix(vec3(0.96, 0.98, 1.0), tint, 0.14 * (1.0 - milk)) * (fres * 1.02 + broad);
     vec3 col = baseCol + specCol;
 
     float thickOp = smoothstep(0.06, 0.90, thick);
-    float bodyA = mix(vCol.a * (0.10 + 0.70 * thickOp), vCol.a * (0.11 + 0.72 * thickOp), milk);
-    float shadowA = undercutDark * 0.52;
-    float specA = clamp(spec1 + spec3 + pinGlint, 0.0, 1.0) * 0.95 + fres * 0.42;
+    float bodyA = mix(vCol.a * (0.10 + 0.72 * thickOp), vCol.a * (0.12 + 0.74 * thickOp), milk);
+    float shadowA = undercutDark * 0.58;
+    float specA = clamp(spec1 + spec3 + pinGlint + (winRibbon + boxRibbon) * 0.55, 0.0, 1.0) * 0.96 + fres * 0.44;
     float alpha = clamp((bodyA + shadowA + specA) * softEdge, 0.0, 0.95);
     if (alpha < 0.012) discard;
     gl_FragColor = vec4(col, alpha);
@@ -298,18 +305,21 @@ const SPLAT_FRAG = /* glsl */`
     float spec1 = pow(max(dot(R, L1), 0.0), 340.0) * 5.6;
     float spec2 = pow(max(dot(R, L2), 0.0), 110.0) * 1.1;
     float spec3 = pow(max(dot(R, L3), 0.0), 210.0) * 3.4;
-    float pinGlint = pow(max(dot(R, L1), 0.0), 760.0) * 7.0;
+    float pinGlint = pow(max(dot(R, L1), 0.0), 760.0) * 7.4;
+    vec3 bZ = normalize(vec3(0.24, 0.94, 0.24)), bX = normalize(cross(vec3(0.0, 0.0, 1.0), bZ)), bY = cross(bZ, bX);
+    vec2 bA = vec2(dot(R, bX) / 0.22, dot(R, bY) / 0.08); bA *= bA;
+    float boxStrip = dot(R, bZ) > 0.0 ? exp(-bA.x * bA.x - bA.y * bA.y) * 2.5 : 0.0;
     float card = pow(max(dot(R, L1), 0.0), 34.0) * 0.26 + pow(max(dot(R, L3), 0.0), 28.0) * 0.22;
 
-    float caustic = pow(max(dot(-V, normalize(L1 + N * 0.55)), 0.0), 2.6) * 1.1;
+    float caustic = pow(max(dot(-V, normalize(L1 + N * 0.55)), 0.0), 2.6) * 1.18;
     vec3 tint = vTint.rgb;
     float milk = smoothstep(0.62, 0.88, dot(tint, vec3(0.3, 0.5, 0.2)));
     float isDark = smoothstep(0.84, 0.92, vTint.a) * (1.0 - milk);
     float wrap = 0.54 + 0.46 * max(dot(N, L1), 0.0);
-    float under = smoothstep(0.16, -0.55, N.y) * smoothstep(0.18, 0.82, vThick) * 0.38;
+    float under = smoothstep(0.18, -0.55, N.y) * smoothstep(0.16, 0.82, vThick) * 0.44;
 
-    // Special glassy floor puddle optics (Ref 5, 7, 8!):
-    // Translucent dark-wet glossy basin + cloudy pooled center + razor-thin DIRECTIONAL crescent rim highlight (ZERO 360° opaque white ring!)
+    // Special glassy floor puddle optics:
+    // Translucent dark-wet glossy basin + cloudy pooled center + razor-thin directional crescent rim highlight
     float pudCore = smoothstep(0.68, 0.08, vEdge);
     float pudRimBand = smoothstep(0.76, 0.90, vEdge) * (1.0 - smoothstep(0.92, 0.99, vEdge));
     vec2 rimDir = normalize(vec2(N.x, N.z) + vec2(1e-4, 0.0));
@@ -317,17 +327,17 @@ const SPLAT_FRAG = /* glsl */`
     float arcBack  = pow(max(0.0, dot(rimDir, normalize(vec2(-0.55, -0.83)))), 7.0) * 0.55;
     float crescent = pudRimBand * (arcFront * 1.45 + arcBack);
 
-    vec3 deepTint = tint * mix(vec3(0.56), tint * 0.70, 0.5);
-    vec3 clearCol = (mix(tint * 0.46, deepTint, rim * 0.72 + vEdge * 0.32) + tint * caustic * 0.72) * (1.0 - under);
-    vec3 pearlCol = mix(vec3(0.86, 0.82, 0.77), tint * 1.03, wrap) * (1.0 - under);
+    vec3 deepTint = tint * mix(vec3(0.52), tint * 0.68, 0.5);
+    vec3 clearCol = (mix(tint * 0.44, deepTint, rim * 0.72 + vEdge * 0.34) + tint * caustic * 0.76) * (1.0 - under);
+    vec3 pearlCol = mix(vec3(0.85, 0.80, 0.74), tint * 1.03, wrap) * (1.0 - under);
     vec3 darkCol  = tint * (0.48 + 0.52 * wrap);
-    vec3 baseCol = mix(mix(clearCol, darkCol, isDark), pearlCol, milk) * mix(0.76, 1.0, smoothstep(0.0, 0.22, vThick));
+    vec3 baseCol = mix(mix(clearCol, darkCol, isDark), pearlCol, milk) * mix(0.74, 1.0, smoothstep(0.0, 0.22, vThick));
     if (vPuddle > 0.5) {
       baseCol = mix(baseCol * 0.45, baseCol * 1.04, pudCore);
     }
 
-    vec3 specCol = vec3(1.0, 0.995, 0.985) * (spec1 + spec2 + spec3 + pinGlint + crescent * vPuddle * 2.2)
-                 + mix(vec3(0.95, 0.98, 1.0), tint, 0.18 * (1.0 - milk)) * (fres * (vPuddle > 0.5 ? 0.52 : 1.05) + card);
+    vec3 specCol = vec3(1.0, 0.995, 0.985) * (spec1 + spec2 + spec3 + pinGlint + boxStrip * (0.35 + 0.65 * fres) + crescent * vPuddle * 2.2)
+                 + mix(vec3(0.95, 0.98, 1.0), tint, 0.18 * (1.0 - milk)) * (fres * (vPuddle > 0.5 ? 0.54 : 1.08) + card);
     vec3 col = baseCol + specCol;
 
     float clearA = mix(vTint.a * 0.22, min(0.86, vTint.a * 0.90), rim * 0.68 + vEdge * 0.32);
