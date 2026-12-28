@@ -5,7 +5,8 @@ import {
 import { SHOES, partGeometry } from './index.js';
 import { Last } from './last.js';
 import { buckleGeometry, keeperGeometry } from './hardware.js';
-import { footUniforms, shoeMaterials, makeMetal, depthMaterial } from '../materials/index.js';
+import { footUniforms, shoeMaterials, makeMetal, depthMaterial, clearDepthMaterial } from '../materials/index.js';
+import { NO_REFLECT } from '../env/floor.js';
 
 const POOL_NX = 15, POOL_NZ = 44;
 const _v = new Vector3(), _loc = new Vector3(), _n = new Vector3();
@@ -91,37 +92,40 @@ const POOL_FRAG = /* glsl */`
     vec3 L1 = normalize(vec3(0.28, 0.92, 0.26));
     vec3 L2 = normalize(vec3(-0.62, 0.62, -0.48));
     vec3 L3 = normalize(vec3(0.32, 0.42, 0.85));
-    float spec1 = pow(max(dot(R, L1), 0.0), 220.0) * 5.2;
-    float spec2 = pow(max(dot(R, L2), 0.0), 95.0) * 1.6;
-    float spec3 = pow(max(dot(R, L3), 0.0), 160.0) * 3.4;
-    float glint = pow(max(dot(R, L1), 0.0), 640.0) * 7.5;
+    float spec1 = pow(max(dot(R, L1), 0.0), 240.0) * 5.6;
+    float spec2 = pow(max(dot(R, L2), 0.0), 95.0) * 1.65;
+    float spec3 = pow(max(dot(R, L3), 0.0), 170.0) * 3.6;
+    float glint = pow(max(dot(R, L1), 0.0), 660.0) * 8.0;
+    // Overhead studio softbox bar reflecting smoothly off the rippled viscous pool surface
+    vec3 bZ = normalize(vec3(0.24, 0.94, 0.24)), bX = normalize(cross(vec3(0.0, 0.0, 1.0), bZ)), bY = cross(bZ, bX);
+    vec2 bA = vec2(dot(R, bX) / 0.24, dot(R, bY) / 0.085); bA *= bA;
+    float boxBar = dot(R, bZ) > 0.0 ? exp(-bA.x * bA.x - bA.y * bA.y) * 2.8 : 0.0;
     float broad = pow(max(dot(R, L1), 0.0), 24.0) * 0.28;
 
-    // Rich Reference 4 & 6 multi-density swirling translucency:
-    //  - Thin glazed patches (low ribbons/swirl): glassy semi-clear (alpha 0.16..0.34) letting warm tan leather insole show right through!
-    //  - Thick creamy pooled swirls (high ribbons + deep fill): warm glowing pearl-ivory (alpha 0.68..0.88)!
+    // Rich multi-density swirling translucency inside hollow shoe insole cavity:
+    //  - Thin glazed patches: glassy semi-clear letting warm tan leather insole show right through
+    //  - Thick creamy pooled swirls: warm glowing pearl-ivory / deep amber-honey Beer-Lambert depth
     float milk = smoothstep(0.62, 0.88, dot(uColor, vec3(0.3, 0.5, 0.2)));
     float density = smoothstep(0.18, 0.84, ribbons * 0.72 + swirl * 0.38);
     float fillScale = 0.38 + 0.62 * smoothstep(0.04, 0.72, uFill);
-    float thick = clamp((vDepth * 115.0) * (0.16 + 0.95 * density) * fillScale * cov, 0.0, 1.0);
-    float wallMeniscus = (1.0 - smoothstep(0.0, 0.28, vPool.z)) * smoothstep(0.08, 0.42, uFill);
+    float thick = clamp((vDepth * 120.0) * (0.16 + 0.95 * density) * fillScale * cov, 0.0, 1.0);
+    float wallMeniscus = (1.0 - smoothstep(0.0, 0.30, vPool.z)) * smoothstep(0.06, 0.40, uFill);
     float edgeHighlight = smoothstep(0.08, 0.40, cov) * (1.0 - smoothstep(0.45, 0.86, cov));
 
     float wrap = 0.56 + 0.44 * max(dot(N, L1), 0.0);
-    vec3 warmPearl = mix(vec3(0.84, 0.78, 0.70), uColor * 1.05, 0.28 + 0.72 * thick) * wrap;
-    vec3 jewelDeep = uColor * mix(vec3(0.54), uColor * 0.72, 0.5);
-    vec3 jewelBody = mix(uColor * 0.58, jewelDeep, 0.45 + 0.45 * thick) * wrap + uColor * pow(1.0 - ndv, 2.0) * 0.45;
+    vec3 warmPearl = mix(vec3(0.83, 0.77, 0.68), uColor * 1.05, 0.26 + 0.74 * thick) * wrap;
+    vec3 jewelDeep = uColor * mix(vec3(0.48), uColor * 0.66, 0.5);
+    vec3 jewelBody = mix(uColor * 0.56, jewelDeep, 0.45 + 0.48 * thick) * wrap + uColor * pow(1.0 - ndv, 2.0) * 0.52;
     vec3 body = mix(jewelBody, warmPearl, milk);
 
-    // Soft refractive shadow along lining wall meniscus + blazing wet highlights & curved crescent sheen
-    body *= 1.0 - wallMeniscus * 0.24;
-    vec3 sheen = vec3(1.0, 0.995, 0.985) * (spec1 + spec2 + spec3 + glint + broad + edgeHighlight * 0.45)
-               + mix(vec3(0.95, 0.98, 1.0), uColor, 0.14 * (1.0 - milk)) * fres * 0.95;
+    // Soft refractive shadow along lining wall meniscus + blazing wet studio highlights & softbox ribbon
+    body *= 1.0 - wallMeniscus * 0.30;
+    vec3 sheen = vec3(1.0, 0.995, 0.985) * (spec1 + spec2 + spec3 + glint + boxBar * (0.40 + 0.60 * fres) + broad + edgeHighlight * 0.50)
+               + mix(vec3(0.95, 0.98, 1.0), uColor, 0.14 * (1.0 - milk)) * fres * 1.0;
     vec3 col = body + sheen;
 
-    // Key Reference 4/6 magic: thin film stays translucent so the tan insole shows through; thick creamy pools glow bright!
-    float baseA = mix(0.10, 0.84, smoothstep(0.05, 0.92, thick)) * uOpacity;
-    float alpha = clamp((baseA + wallMeniscus * 0.16 + fres * 0.36 + clamp(spec1 + spec3 + glint, 0.0, 1.0) * 0.92) * smoothstep(0.0, 0.26, cov), 0.0, 0.95);
+    float baseA = mix(0.10, 0.86, smoothstep(0.05, 0.92, thick)) * uOpacity;
+    float alpha = clamp((baseA + wallMeniscus * 0.18 + fres * 0.38 + clamp(spec1 + spec3 + glint + boxBar * 0.55, 0.0, 1.0) * 0.94) * smoothstep(0.0, 0.26, cov), 0.0, 0.96);
     gl_FragColor = vec4(col, alpha);
   }
 `;
@@ -411,8 +415,17 @@ export class TakenOffShoes {
         const o = new Mesh(g, mats[k]);
         o.castShadow = !(K.clear && k !== 'sole' && k !== 'heel');
         o.receiveShadow = true;
-        o.customDepthMaterial = depthMaterial(U, k === 'sole' || k === 'heel' ? 0 : k === 'lining' ? -1 : 1);
-        if (K.clear) o.renderOrder = (k === 'sole' || k === 'heel') ? 3 : 4;
+        const sign = k === 'sole' || k === 'heel' ? 0 : k === 'lining' ? -1 : 1;
+        o.customDepthMaterial = depthMaterial(U, sign);
+        if (K.clear) {
+          o.renderOrder = (k === 'sole' || k === 'heel') ? 3 : 4;
+          if (k !== 'sole' && k !== 'heel') {
+            const st = new Mesh(g, clearDepthMaterial(U, sign));
+            st.frustumCulled = false; st.castShadow = false; st.receiveShadow = false;
+            st.renderOrder = 10; st.userData.noAO = true; st.layers.set(NO_REFLECT);
+            shoeGroup.add(st);
+          }
+        }
         shoeGroup.add(o);
         parts[k] = o;
       }

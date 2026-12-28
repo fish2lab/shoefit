@@ -13,7 +13,8 @@ import { Last, Topline } from '../shoe/last.js';
 import { Sole } from './sole.js';
 import { Strap } from '../shoe/strap.js';
 import { buckleGeometry, keeperGeometry } from '../shoe/hardware.js';
-import { footUniforms, makeSkin, shoeMaterials, makeMetal, depthMaterial } from '../materials/index.js';
+import { footUniforms, makeSkin, shoeMaterials, makeMetal, depthMaterial, clearDepthMaterial } from '../materials/index.js';
+import { NO_REFLECT } from '../env/floor.js';
 
 const give = (l) => (l.cnt ? Math.min(0.006, 0.83 * l.sum / l.cnt) : 0);      // the upper takes most of the overlap, the foot the rest
 const BURIED = 0.015, SPARE = 0.03;      // m below the topline, rad of heel lift (4 mm at the heel)
@@ -65,15 +66,23 @@ export class Leg {
     this.strap = null; this.lobes = null; this.topline = null; this.rainbag = null; this.parts = {};
     if (on) {
       const mats = look.shoe(shoe, U);
+      const stampClear = (geom, shoeSign = 0) => {
+        const st = new Mesh(geom, clearDepthMaterial(U, shoeSign));
+        st.frustumCulled = false; st.castShadow = false; st.receiveShadow = false;
+        st.renderOrder = 10; st.userData.noAO = true; st.layers.set(NO_REFLECT);
+        this.root.add(st);
+      };
       for (const k of info.parts) if (mats[k]) {
         const isClearPart = K.clear && k !== 'sole' && k !== 'heel';
-        const o = add(partGeometry(m[`${meshKey}.${k}`], this.M.z), mats[k], k === 'sole' || k === 'heel' ? 0 : k === 'lining' ? -1 : 1, !isClearPart);
-        if (K.clear) o.renderOrder = (k === 'sole' || k === 'heel') ? 3 : 4;
+        const sign = k === 'sole' || k === 'heel' ? 0 : k === 'lining' ? -1 : 1;
+        const gPart = partGeometry(m[`${meshKey}.${k}`], this.M.z);
+        const o = add(gPart, mats[k], sign, !isClearPart);
+        if (K.clear) { o.renderOrder = (k === 'sole' || k === 'heel') ? 3 : 4; if (isClearPart) stampClear(gPart, sign); }
         this.parts[k] = o;
       }
       this.topline = new Topline(); this.lobes = lobesOf(info, this.last); this.lobes.forEach((l, i) => U.uLobe.value[i].set(l.x, l.y, l.z, l.r2));
       const model = new HeelSlip(head, `${meshKey}-${foot}`, this.geo, K, (p, s) => this.probe(p, s)); this.slip = 0; this.surface(0.15, 0, {}); this.surfaceFinish(); if (K.strap) this.buildStrap(add, mats); this.slipModel = model; this.lastP = 0.15; this.learn();      // the pose everything was fitted in: the first update walks the strap from here to wherever the gait is
-      if (K.rainbag) { this.rainbag = buildRainBag(this); this.root.add(this.rainbag.mesh, this.rainbag.band); this.parts.rainbag = this.rainbag.mesh; }
+      if (K.rainbag) { this.rainbag = buildRainBag(this); this.root.add(this.rainbag.mesh, this.rainbag.band); this.parts.rainbag = this.rainbag.mesh; stampClear(this.rainbag.geometry, 0); }
     }
     // the visible leg ends above the knee; an invisible caster keeps its shadow from ending there too
     this.capPivot.clear(); if (look.calf) { const cap = new Mesh(new CylinderGeometry(0.075, 0.066, 0.9, 24).translate(0, 1.03, 0.004), new MeshBasicMaterial({ colorWrite: false, depthWrite: false })); cap.position.x = this.K.x; cap.castShadow = true; cap.frustumCulled = false; cap.userData.noAO = true; this.capPivot.add(cap); }

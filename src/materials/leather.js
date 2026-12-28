@@ -122,9 +122,9 @@ const CRYSTAL_SHELL = {
         contact = max(contact, exp(-(dToe * dToe) / 0.00024) * yNear * (0.55 + 0.40 * blotch));
       }
       // Inside a contact smear: frost clears organically into a damp glossy patch; soft irregular breath mist clusters around its outer edge
-      float smear = smoothstep(0.42, 0.88, contact) * cavity * clamp(lvl, 0., 1.);
-      float halo = smoothstep(0.10, 0.48, contact) * (1.0 - smoothstep(0.46, 0.88, contact)) * blotch * cavity * clamp(lvl, 0., 1.);
-      float frost = clamp(cavity * cloud * blotch * grain * streaks * lvl * (1.0 - 0.56 * smear) + halo * 0.22, 0.0, 1.0);
+      float smear = smoothstep(0.36, 0.84, contact) * cavity * clamp(lvl, 0., 1.);
+      float halo = smoothstep(0.08, 0.44, contact) * (1.0 - smoothstep(0.42, 0.86, contact)) * blotch * cavity * clamp(lvl, 0., 1.);
+      float frost = clamp(cavity * cloud * blotch * grain * streaks * lvl * 1.18 * (1.0 - 0.68 * smear) + halo * 0.30, 0.0, 1.0);
       return vec3(frost, smear, halo);
     }
     vec3 gFog;`,
@@ -153,37 +153,42 @@ const CRYSTAL_SHELL = {
       vec3 wv = inverseTransformDirection(Vv, viewMatrix);
       vec3 wn = inverseTransformDirection(Nv, viewMatrix);
       vec3 wr = reflect(-wv, wn);
-      // Razor-sharp glass specular (softens over frosted condensation, stays crisp over wiped wet toe smears!)
-      float sharp = mix(1.0, 0.35, frost * (1.0 - 0.7 * smear));
-      float lTop   = pow(max(dot(wr, normalize(vec3(.30, .92, .24))), 0.), mix(180., 340., uAmber) * sharp);
-      float lWin   = pow(max(dot(wr, normalize(vec3(.55, .64, .54))), 0.), mix(55., 110., uAmber) * sharp);
-      float lSide  = pow(max(dot(wr, normalize(vec3(.34, .14, .93))), 0.), mix(70., 140., uAmber) * sharp);
-      float lRim   = pow(max(dot(wr, normalize(vec3(-.68, .50, -.54))), 0.), 65.);
+      // Razor-sharp glass specular + curved studio softbox window ribbons (softens over frosted condensation, razor-crisp over wiped wet toe smears!)
+      float sharp = mix(1.0, 0.32, frost * (1.0 - 0.78 * smear));
+      float lTop   = pow(max(dot(wr, normalize(vec3(.30, .92, .24))), 0.), mix(220., 380., uAmber) * sharp);
+      float lWin   = pow(max(dot(wr, normalize(vec3(.55, .64, .54))), 0.), mix(60., 120., uAmber) * sharp);
+      float lSide  = pow(max(dot(wr, normalize(vec3(.34, .14, .93))), 0.), mix(75., 150., uAmber) * sharp);
+      float lRim   = pow(max(dot(wr, normalize(vec3(-.68, .50, -.54))), 0.), 72.);
       float broad  = pow(max(dot(wr, normalize(vec3(.38, .82, .42))), 0.), 14.);
+      // Elongated overhead studio softbox bar reflection across curved vamp & counter
+      vec3 sbZ = normalize(vec3(.24, .93, .26)), sbX = normalize(cross(vec3(0., 0., 1.), sbZ)), sbY = cross(sbZ, sbX);
+      vec2 sbA = vec2(dot(wr, sbX) / .20, dot(wr, sbY) / .068); sbA *= sbA;
+      float softStrip = dot(wr, sbZ) > 0. ? exp(-sbA.x * sbA.x - sbA.y * sbA.y) * mix(1.0, 0.35, frost * (1.0 - 0.78 * smear)) : 0.;
 
       // Subtle amber tortoise-resin organic optical depth & Beer-Lambert path darkening on curved walls
       float swirl = uAmber * (0.78 + 0.44 * vn(vRest * vec3(24., 20., 30.) + vec3(1.4)));
-      float path = clamp(1.0 / max(ndv, 0.24) - 1.0, 0.0, 3.0);
-      vec3 beerCol = mix(uCrystalTint, uCrystalDeep, clamp(path * 0.56 * swirl, 0.0, 1.0));
-      float caustic = uAmber * pow(max(dot(-wv, normalize(vec3(.34, .78, .52) + wn * .42)), 0.), 2.6) * (0.30 + 0.70 * fres);
+      float path = clamp(1.0 / max(ndv, 0.22) - 1.0, 0.0, 3.2);
+      vec3 beerCol = mix(uCrystalTint, uCrystalDeep, clamp(path * 0.58 * swirl, 0.0, 1.0));
+      float caustic = uAmber * pow(max(dot(-wv, normalize(vec3(.34, .78, .52) + wn * .42)), 0.), 2.4) * (0.36 + 0.72 * fres);
 
-      vec3 prism = vec3(.95, .98, 1.04) + vec3(.06, -.02, -.05)*sin(vRest.z*60. + ndv*8.)*edge*(1. - uAmber);
+      // Subtle optical crystal dispersion on clear jelly rims + warm honey-gold internal scatter on amber
+      vec3 prism = vec3(.96, .99, 1.04) + vec3(.09, -.01, -.08) * sin(vRest.z * 72. + ndv * 10.) * edge * (1. - uAmber);
       vec3 glassCol = mix(
-        uCrystalTint*(.18 + .55*fres) + uCrystalRim*(.38*fres + .72*edge)*prism,
-        beerCol*(.56 + .52*fres) + uCrystalRim*(.16*fres + .54*edge + caustic*.92),
+        uCrystalTint * (.14 + .52 * fres) + uCrystalRim * (.44 * fres + .92 * edge) * prism,
+        beerCol * (.52 + .54 * fres) + uCrystalRim * (.22 * fres + .68 * edge + caustic * 1.18),
         uAmber
       );
       // Windshield-style backlit milky condensation scatter + soft irregular frosted halo + ultra-fine sparkling micro-dew!
       float beads = (frost + halo) * max(cCondBeads(vRest.xz, 340.), cCondBeads(vRest.zy + .3, 460.) * .75);
-      vec3 mistBase = mix(vec3(.88, .92, .97), vec3(.98, .82, .62), uAmber * 0.68);
-      vec3 mistCol = mistBase * (frost * (.46 + .48 * fres + .40 * broad) + halo * .18) + vec3(1.0, .98, .96) * beads * (.12 + .58 * broad);
-      vec3 specTint = mix(vec3(1.0, .99, .97), vec3(1.0, .93, .80), uAmber * 0.42);
-      vec3 glints = specTint*(lTop*mix(3.2, 5.4, uAmber) + lWin*mix(.35, 1.45, uAmber) + lSide*mix(1.55, 2.4, uAmber) + lRim*.95 + broad*mix(.06, .16, uAmber))*(.38 + .62*fres)*mix(1., .42, frost*(1. - .75*smear));
-      outgoingLight = outgoingLight*mix(.14 + .32*fres, .22 + .36*fres, uAmber) + glassCol + mistCol + glints;
-      // Frosted inner condensation turns glass milky-translucent (like a steamed car window), while wiped toe smears stay clearer!
-      float mistAlpha = (frost * mix(.52, .30, uAmber) + halo * mix(.14, .09, uAmber) + beads * .09) * (1.0 - 0.35 * smear);
+      vec3 mistBase = mix(vec3(.90, .94, .99), vec3(.99, .84, .64), uAmber * 0.68);
+      vec3 mistCol = mistBase * (frost * (.52 + .52 * fres + .44 * broad) + halo * .24) + vec3(1.0, .99, .97) * beads * (.16 + .72 * broad);
+      vec3 specTint = mix(vec3(1.0, .995, .98), vec3(1.0, .93, .78), uAmber * 0.44);
+      vec3 glints = specTint * (lTop * mix(3.4, 5.6, uAmber) + softStrip * mix(1.45, 2.2, uAmber) + lWin * mix(.40, 1.50, uAmber) + lSide * mix(1.65, 2.5, uAmber) + lRim * 1.05 + broad * mix(.06, .16, uAmber)) * (.40 + .60 * fres) * mix(1., .42, frost * (1. - .78 * smear));
+      outgoingLight = outgoingLight * mix(.12 + .28 * fres, .20 + .34 * fres, uAmber) + glassCol + mistCol + glints;
+      // Frosted inner condensation turns glass milky-translucent while wiped warm toe smears reveal damp clarity!
+      float mistAlpha = (frost * mix(.58, .34, uAmber) + halo * mix(.18, .11, uAmber) + beads * .11) * (1.0 - 0.42 * smear);
       float baseA = mix(uCrystalOp, mix(.88, .95, uAmber), fres) + mistAlpha;
-      diffuseColor.a = clamp(baseA + clamp(lTop + lWin*.55 + lSide*.65, 0., 1.)*.55, .12, .97);
+      diffuseColor.a = clamp(baseA + clamp(lTop + softStrip * .5 + lWin * .55 + lSide * .65, 0., 1.) * .56, .12, .97);
     }`,
 };
 
@@ -205,10 +210,15 @@ const CRYSTAL_SOLE = {
       vec3 wr = reflect(-inverseTransformDirection(Vv, viewMatrix), inverseTransformDirection(Nv, viewMatrix));
       float glint = pow(max(dot(wr, normalize(vec3(.28, .93, .22))), 0.), mix(140., 280., uAmber))*3.4
                   + pow(max(dot(wr, normalize(vec3(.34, .12, .93))), 0.), 85.)*1.5;
-      // Rich translucent espresso-amber jelly sole with glowing caramel bevel edges
-      vec3 body = outgoingLight*mix(.72, .48, uAmber) + uSoleTint*(.22 + .48*fres) + uSoleRim*(.42*fres*fres);
-      outgoingLight = body + mix(vec3(.96, .98, 1.), vec3(1.0, .92, .76), uAmber*.55)*glint*(.45 + .55*fres);
-      diffuseColor.a = clamp(mix(.56, .76, uAmber) + .24*fres + clamp(glint, 0., 1.)*.32, .54, .97);
+      // Crystal-clear moulded PVC sole (jelly) vs glowing espresso-amber resin sole (amber)
+      float edge = pow(1. - ndv, 3.8);
+      vec3 body = mix(
+        outgoingLight * .24 + uSoleTint * (.16 + .52 * fres) + uSoleRim * (.58 * fres * fres + .82 * edge),
+        outgoingLight * .46 + uSoleTint * (.22 + .48 * fres) + uSoleRim * (.46 * fres * fres + .50 * edge),
+        uAmber
+      );
+      outgoingLight = body + mix(vec3(.96, .99, 1.0), vec3(1.0, .92, .76), uAmber * .55) * glint * (.58 + .42 * fres);
+      diffuseColor.a = clamp(mix(.28, .76, uAmber) + .46 * fres + clamp(glint, 0., 1.) * .38, .26, .97);
     }`,
 };
 
@@ -217,8 +227,8 @@ function crystalMaterials(name, U, wet) {
   const tint = isAmber ? rgb(0.42, 0.115, 0.006) : rgb(0.84, 0.92, 0.99);
   const deep = isAmber ? rgb(0.12, 0.020, 0.001) : rgb(0.72, 0.84, 0.96);
   const rim  = isAmber ? rgb(0.95, 0.38, 0.025) : rgb(0.92, 0.97, 1.0);
-  const soleTint = isAmber ? rgb(0.16, 0.036, 0.003) : rgb(0.62, 0.72, 0.82);
-  const soleRim  = isAmber ? rgb(0.88, 0.32, 0.018) : rgb(0.88, 0.94, 1.0);
+  const soleTint = isAmber ? rgb(0.16, 0.036, 0.003) : rgb(0.76, 0.87, 0.96);
+  const soleRim  = isAmber ? rgb(0.88, 0.32, 0.018) : rgb(0.92, 0.97, 1.0);
   const baseOp = isAmber ? 0.42 : 0.14;
   const hole = { value: 0 };
   const mk = (key, extra = {}) => patch(

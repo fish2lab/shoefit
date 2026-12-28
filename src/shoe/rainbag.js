@@ -95,15 +95,21 @@ const RAINBAG_FRAG = {
       float dropMask = dr.z * smoothstep(.255, .022, vBagRest.y);
       vec3 dn = normalize(wn + vec3(dr.x, dr.y, 0.) * dropMask * 0.68);
       vec3 wr = reflect(-wv, dn);
-      float sharp = mix(1.0, 0.45, gMist);
-      float sp1 = pow(max(dot(wr, normalize(vec3(.28, .92, .22))), 0.), mix(120., 280., dropMask) * sharp) * mix(2.4, 3.8, dropMask);
-      float sp2 = pow(max(dot(wr, normalize(vec3(.34, .12, .93))), 0.), mix(70., 160., dropMask) * sharp) * mix(1.35, 2.2, dropMask);
-      float sp3 = pow(max(dot(wr, normalize(vec3(-.65, .55, -.52))), 0.), 50.) * 0.85;
-      // Subtle thin-film polyethylene sheen + crisp fold speculars + trapped inner condensation mist strictly below band
-      vec3 sheen = vec3(.95, .98, 1.0) * (fres * .72 + sp1 + sp2 + sp3);
-      vec3 mistCol = vec3(.91, .94, .97) * gMist * (0.45 + 0.55 * fres);
-      outgoingLight = outgoingLight * .18 + vec3(.86, .91, .96) * (.05 + .26 * fres + .15 * gCr * fres) + mistCol + sheen;
-      diffuseColor.a = clamp(.075 + .54 * fres + .12 * gCr * fres + gMist * .50 + clamp(sp1 + sp2, 0., 1.) * .52, .065, .90);
+      float sharp = mix(1.0, 0.42, gMist);
+      // Tall studio window + overhead softbox strip reflecting cleanly off crinkled polyethylene facets
+      vec3 winZ = normalize(vec3(.34, .10, .94)), winX = normalize(cross(vec3(0., 1., 0.), winZ));
+      vec2 winA = vec2(dot(wr, winX), wr.y - winZ.y) / vec2(.065, .28); winA *= winA;
+      float winStrip = dot(wr, winZ) > 0. ? exp(-winA.x * winA.x - winA.y * winA.y) * mix(1.0, 0.45, gMist) : 0.;
+      float sp1 = pow(max(dot(wr, normalize(vec3(.28, .92, .22))), 0.), mix(140., 300., dropMask) * sharp) * mix(2.6, 4.2, dropMask);
+      float sp2 = pow(max(dot(wr, normalize(vec3(.34, .12, .93))), 0.), mix(75., 170., dropMask) * sharp) * mix(1.45, 2.3, dropMask);
+      float sp3 = pow(max(dot(wr, normalize(vec3(-.65, .55, -.52))), 0.), 55.) * 0.90;
+      // Subtle thin-film polyethylene iridescence along sharp folds & grazing silhouette + trapped condensation mist strictly below band
+      float edge = pow(1. - ndv, 4.2);
+      vec3 irid = vec3(.95, .98, 1.0) + vec3(.07, .01, -.06) * sin(vBagRest.y * 90. + gCr * 5.2 + ndv * 9.) * (edge + gCr * fres * 0.5);
+      vec3 sheen = irid * (fres * .76 + sp1 + sp2 + sp3 + winStrip * (0.95 + 0.85 * fres));
+      vec3 mistCol = vec3(.92, .95, .98) * gMist * (0.50 + 0.55 * fres);
+      outgoingLight = outgoingLight * .16 + vec3(.86, .91, .97) * (.04 + .26 * fres + .18 * gCr * fres) + mistCol + sheen;
+      diffuseColor.a = clamp(.07 + .56 * fres + .14 * gCr * fres + gMist * .52 + clamp(sp1 + sp2 + winStrip * 0.6, 0., 1.) * .54, .06, .92);
     }`,
 };
 

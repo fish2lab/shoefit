@@ -126,6 +126,19 @@ export function depthMaterial(U, shoe = 0) {
   m.customProgramCacheKey = () => 'depth' + shoe;
   return m;
 }
+/** Depth-only stamp for transparent shells (`jelly`, `amber`, `rainbag`): rendered at `renderOrder = 10`
+ *  after all transparent blending so N8AO skips it (`transparent: true`) while LensPass reads crisp shell depth! */
+export function clearDepthMaterial(U, shoe = 0) {
+  return new ShaderMaterial({
+    uniforms: { ...U, uShoe: { value: shoe } },
+    vertexShader: `${VERT_PARS}
+      varying vec3 vRest; varying float vSeat;
+      void main() { vRest = position; vSeat = normal.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(toBend(position, normal), 1.); }`,
+    fragmentShader: `uniform float uCut; varying vec3 vRest; varying float vSeat;
+      void main() { ${cutaway(shoe)} gl_FragColor = vec4(0.); }`,
+    transparent: true, colorWrite: false, depthWrite: true, side: DoubleSide,
+  });
+}
 
 // Same millimetre layout on the moulded rubber and on the wet print.
 export const treadGLSL = /* glsl */`
