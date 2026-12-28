@@ -58,7 +58,48 @@ Three user-reported bugs from `shoefit.fcsu.dev` reproduced, root-caused, fixed 
 
 ---
 
-## 4. Regression Suite Verification
+## 4. In-shoe liquid spreading into an unphysical flat sheet (volume & rheology mismatch)
+
+- **Symptom**: Even a single `0.3 mL` drip or `2.0 mL` squirt inside a resting shoe immediately flooded wall-to-wall across the entire insole (including uphill over the sloped heel), violating liquid volume (~30–100× overstated) and liquid viscosity/texture.
+- **Root causes**:
+  1. `ShoePool` in `src/shoe/takenoff.js` floored `uSpread` at `0.16` (`reach = 0.016 + uSpread * 0.165` stretched by `1/0.82` along `Z` → `11–15 cm` diameter from one drop) and saturated `uFill = 1.0` at only `14 mL`, whereas true baked cavity integration measures `141.6 cm²` (`maryjane`) and `147.7 cm²` (`loafer`) insole area (`~58 mL` for `10 mm` forefoot depth, `~238 mL` before reaching the heel seat).
+  2. `POOL_VERT` lifted the entire mesh via `max(seatY + 0.0006 + fillH*0.45, ...)` across the whole sloped heel/arch instead of separating localized capillary deposits from a true horizontal hydrostatic plane `y = V^{-1}(basinMl)`.
+  3. Only a single `vec2 uOrigin` was stored (multiple squirts slid one giant sheet around), and `addLiquid` ignored `GEL_STYLES` rheology (`slump` / `stringy`) while inside-shoe splash sparks double-counted `+0.48 mL` back into `hitTestDrop`.
+- **Fix** (`src/shoe/takenoff.js`, `src/fx/gel.js`):
+  - Replaced `ShoePool` with a two-regime, strictly volume- and rheology-conserving solver on a `24 × 64` wall-tapered conformal mesh:
+    - Up to `16` localized 3D meniscus-domed deposits (`V = h_0 (0.65\pi r^2 + 1.35 r \cdot \text{span})`), with smooth analytic insole + dome normals (zero `dFdx/dFdy` triangle faceting).
+    - Per-deposit rheology (`slump`, `stringy`) drives thickness, capillary retention, and downhill creep speed (`jelly` stays compact & tall, `cream`/`honey` creep slowly, `clear`/`ink` run thinly downhill).
+    - Precomputed 56-level exact cavity hydrostatic lookup table `V(y)` from `Last` SDF; a flat horizontal liquid plane appears **only** where `yWater = V^{-1}(basinMl) > insole(z)`.
+  - Guarded inside-shoe ballistic sparks (`fromInside = true`) so 1 squirt deposits **exactly `2.00 mL`**.
+- **Before → After** (`scene: 'shoe'`, `maryjane` / `jelly` / `loafer`):
+  - `0.3 mL` single drip: wall-to-wall flooded sheet → **`r = 8.7 mm`, `h = 1.94 mm` localized drop, `basinMl = 0`**.
+  - `2.0 mL` single squirt (`_fireGel`): `15 cm` flat sheet, `2.48 mL` double-counted → **exact `2.00 mL`** (`jelly`: `h = 2.44 mm, span = 3.6 mm`; `cream`: `h = 2.28 mm, span = 3.8 mm`; `clear`: `h = 1.24 mm, span = 12.1 mm`).
+  - Heavy hydrostatic fills: `60 mL` in `jelly` → `yWater = 22.6 mm` (voxel ground truth `58.3 mL → 22.5 mm`), `75 mL` in `maryjane` → `25.0 mm`, `35 mL` in `loafer` → `17.8 mm`.
+
+---
+
+## 5. Resting Mary Jane shoes overlapping stepping feet
+
+- **Symptom**: In `foam` and `tile` (`shoe: 'none'`), the kicked-off shoes placed at `(-0.24, 0, 0.04)` and `(-0.14, 0, -0.09)` clipped both the backward-stepping left foot and each other.
+- **Root cause**: Left foot (`leg 1`) outer edge sweeps down to `x = -0.143 m` (`z ∈ [-0.112, 0.362]` in `stand`, `[-0.347, 0.438]` in `walk`), while `pairs[1]` reached `x = -0.078 m` (`-58.6 mm` overlap) and `pairs[0]`/`pairs[1]` overlapped each other by `-37.1 mm`.
+- **Fix** (`src/shoe/takenoff.js`, `src/scenes/foam.js`, `src/scenes/tile.js`):
+  - Repositioned resting pair in `foam` / `tile` to `(-0.262, baseY, 0.075)` and `(-0.252, baseY, -0.215)` (`baseY = 0.007` on memory foam pad, `0` on tiles), with `shoes` (`鞋旁`) close-up camera framing both insoles.
+- **Before → After** (36-phase full gait/step 3D AABB sweep audit):
+  - `foam-stand` / `foam-walk` / `tile-stand` / `tile-walk` foot-to-shoe clearance: `-58.6 / -49.3 / -54.2 / -49.3 mm` → **`+42.9 / +57.7 / +52.9 / +57.7 mm`**.
+  - Shoe-to-shoe clearance: `-37.1 mm` → **`+63.3 mm`**.
+
+---
+
+## 6. Dirty-shoe `命令穿上` / `命令脱下` feature (Mary Jane & Crystal Mary Jane)
+
+- **Scope** (`src/fx/wearmess.js`, `src/fx/foam.js`, `src/env/foamfloor.js`, `src/materials/{patch,skin,knit,leather}.js`, `src/main.js`, `src/ui/{panel,icons}.js`, `index.html`):
+  - Active for `maryjane` and `jelly` (hidden for `loafer`/`amber`/`rainbag`); works directly inside `foam`/`tile`/`seat`/`ink` and carries soiled shoes seamlessly from standalone `shoe` (`实体鞋`) into the active foot scene.
+  - **`命令穿上`**: Preserves exact per-shoe liquid state, coats foot/stocking (`uMess`) and Crystal Mary Jane inner wall (`uMess2.w`), spawns volume- & `stringy`-scaled dynamic collar/heel/strap filaments (`strings`), and squeezes excess volume (`>= 3.5 mL`) over the vamp/quarter/heel rim as 3D rivulets + floor/foam overflow puddles.
+  - **`命令脱下`**: Restores leftover cavity liquid into the kicked-off shoes, pulls foot-to-shoe & hanging toe/sole viscous filaments, preserves wet/tinted foot coating, and transfers progressively depleting glossy colored 5-toe footprints + lift-off filaments onto Memory Foam / Fine Sand / Thermal Ice (`Foam.stain` `1024×320` GPU pass, `0 ms` overhead when clean) and checkerboard tiles (`Damp` + `GelSystem` floor smears).
+
+---
+
+## 7. Regression Suite Verification
 
 - `node tools/readings.mjs`: **100% bit-identical** on every physical reading against pre-fix baseline (`docs/metrics.json` / `docs/fit.json` unaffected).
 - `ego-browser nodejs < tools/check.js`: **`ok`** — 12/12 shoe/sock/fit combos green, 11/11 scenes `finite: true, glError: 0, leaked: [0, 0]`.
