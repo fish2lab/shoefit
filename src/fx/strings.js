@@ -101,11 +101,27 @@ export function evalAnchor(anc, outPos, outNrm) {
     const nrm = mesh.geometry.attributes.normal.array;
     const s = mesh.geometry.attributes.aS?.array;
     const hy = leg.U.uHinge.value.x, hz = leg.U.uHinge.value.y, beta = leg.beta || 0;
+    const lobes = leg.lobes, lobeU = leg.U?.uLobe?.value, lobeA = leg.U?.uLobeA?.value;
+    const useLobes = !!(lobes && lobeU && lobeA && mesh !== leg.parts?.sole && mesh !== leg.parts?.heel && mesh !== leg.parts?.rainbag);
     let px = 0, py = 0, pz = 0, nx = 0, ny = 0, nz = 0;
     const addV = (vi, w) => {
       const k = vi * 3;
       let x = pos[k], y = pos[k + 1], z = pos[k + 2];
       let ux = nrm[k], uy = nrm[k + 1], uz = nrm[k + 2];
+      if (useLobes) {
+        const dx0 = x, dy0 = y - hy - 0.012;
+        const dl = Math.hypot(dx0, dy0) || 1;
+        const drx = dx0 / dl, dry = dy0 / dl;
+        let shift = 0;
+        for (let li = 0; li < 4; li++) {
+          const a = lobeA[li];
+          if (!a) continue;
+          const L = lobeU[li];
+          const qx = x - L.x, qy = y - L.y, qz = z - L.z;
+          shift += a * Math.exp(-(qx * qx + qy * qy + qz * qz) / L.w);
+        }
+        x += drx * shift; y += dry * shift;
+      }
       const aS = s ? s[vi] : 0;
       const ang = beta * (aS > 1 ? 1 : aS);
       if (ang) {
@@ -273,7 +289,7 @@ export class Strings {
       kind: 'bridge',
       a, b, color: new Color().setRGB(color[0], color[1], color[2]), colorArr: color.slice(), opacity,
       radius, restLen: Math.max(0.006, _a.distanceTo(_b)), maxLen, sag, life, age: 0,
-      mid, midVel: new Vector3(),
+      mid, midOff: new Vector3(), midVel: new Vector3(), lastCenter: _a.clone().add(_b).multiplyScalar(0.5),
       snapped: false, snapT: 0, breakS: 0.42 + Math.random() * 0.16,
       phase: Math.random() * 6.28,
     };
@@ -303,7 +319,7 @@ export class Strings {
       kind: 'pendant',
       a, b: null, color: new Color().setRGB(color[0], color[1], color[2]), colorArr: color.slice(), opacity,
       radius, len: 0.008, targetLen, life, age: 0,
-      tip, tipVel: new Vector3(), lastAnc: _a.clone(),
+      tip, sway: new Vector3(), tipVel: new Vector3(), lastAnc: _a.clone(),
       bulb: 0.90 + Math.random() * 0.38,
       snapped: false, snapT: 0, pinched: false,
       phase: Math.random() * 6.28,
@@ -333,18 +349,18 @@ export class Strings {
       sag: 0.018,
     };
 
-    // 1. Bridge gel blobs attached to legs with the floor when lifting off
+    // 1. Bridge gel blobs attached to legs with the floor ONLY during low sole liftoff (snaps cleanly, never drags off a swinging shin!)
     if (gel?.blobs?.length) {
       for (const bl of gel.blobs) {
         if (!bl.attached || bl.anchor?.type !== 'leg' || bl.stringCool > 0) continue;
         if (!evalAnchor(bl.anchor, _a, _n)) continue;
-        if (_a.y > 0.006 && _a.y < 0.068 && Math.random() < 0.28) {
-          bl.stringCool = 1.4;
+        if (_a.y > 0.005 && _a.y < 0.040 && _n.y < -0.15 && Math.random() < 0.25) {
+          bl.stringCool = 1.6;
           this.spawn(bl.anchor, { type: 'world', pos: new Vector3(_a.x, 0.001, _a.z), normal: new Vector3(0, 1, 0), scrolls: true }, {
             ...style, color: bl.colorArr, opacity: Math.min(0.84, bl.opacity + 0.08),
-            radius: Math.min(0.0028, bl.radius * 0.28), maxLen: 0.145,
+            radius: Math.min(0.0024, bl.radius * 0.28), maxLen: 0.085, sag: 0.008, life: 4.0,
           });
-          this.autoCool = 0.18;
+          this.autoCool = 0.22;
           return;
         }
       }
@@ -414,30 +430,54 @@ export class Strings {
         const maxClear = Math.max(0.012, _a.y - 0.005);
         const wantLen = Math.min(s.targetLen, maxClear);
         if (!s.snapped) {
+          // Track anchor displacement in local coordinates so walking NEVER flings droplets off and snaps them back!
+          _v1.subVectors(_a, s.lastAnc);
+          const ancSpeed = _v1.length() / h;
           s.len += (wantLen - s.len) * Math.min(1, h * 0.95);
-          const targetTip = _v0.copy(_a).setY(_a.y - s.len);
-          targetTip.x += Math.sin(s.age * 2.0 + s.phase) * 0.0012;
-          targetTip.z += Math.cos(s.age * 1.6 + s.phase) * 0.0012;
-          s.tipVel.addScaledVector(_v1.subVectors(targetTip, s.tip), 52 * h);
-          s.tipVel.multiplyScalar(Math.exp(-7.5 * h));
-          s.tip.addScaledVector(s.tipVel, h);
-          if (s.tip.y < 0.003) s.tip.y = 0.003;
-
-          // Pinch off a falling droplet once mature (lands into takenOff shoe pool OR spawns a glossy floor puddle!)
-          if (!s.pinched && s.age > s.life * 0.48 && s.len > 0.020) {
-            s.pinched = true;
-            this.spawnDrop(s.tip, new Vector3(s.tipVel.x * 0.3, -0.04, s.tipVel.z * 0.3), s.color, s.opacity, s.radius * 1.25, s.colorArr);
-            s.len *= 0.48;
-            s.targetLen *= 0.68;
-            s.bulb *= 0.78;
-          }
-          if (s.age > s.life || _a.y < 0.012) {
+          // Fast limb swing cleanly shears off the hanging droplet into a free falling drop instead of stretching a floating tentacle
+          if (ancSpeed > 0.85 && s.len > 0.010) {
+            const dropVel = _v1.clone().divideScalar(h).multiplyScalar(0.35);
+            dropVel.y = Math.min(dropVel.y, -0.05);
+            this.spawnDrop(s.tip, dropVel, s.color, s.opacity, s.radius * 1.15, s.colorArr);
             s.snapped = true;
             s.snapT = 0;
+          } else {
+            // Bounded anchor-relative pendulum sway (max 7 mm horizontal lag, critically damped)
+            s.sway.addScaledVector(_v1, -0.22);
+            const targetSwayX = Math.sin(s.age * 2.0 + s.phase) * 0.0010;
+            const targetSwayZ = Math.cos(s.age * 1.6 + s.phase) * 0.0010;
+            s.tipVel.x += (targetSwayX - s.sway.x) * 140 * h;
+            s.tipVel.y += (0 - s.sway.y) * 140 * h;
+            s.tipVel.z += (targetSwayZ - s.sway.z) * 140 * h;
+            s.tipVel.multiplyScalar(Math.exp(-18 * h));
+            s.sway.addScaledVector(s.tipVel, h);
+            const maxSway = Math.min(0.007, s.len * 0.24);
+            const horiz = Math.hypot(s.sway.x, s.sway.z);
+            if (horiz > maxSway) {
+              const sc = maxSway / horiz;
+              s.sway.x *= sc; s.sway.z *= sc;
+              s.tipVel.x *= 0.4; s.tipVel.z *= 0.4;
+            }
+            s.sway.y = Math.max(-0.004, Math.min(0.004, s.sway.y));
+            s.tip.set(_a.x + s.sway.x, Math.max(0.003, _a.y - s.len + s.sway.y), _a.z + s.sway.z);
+
+            // Pinch off a falling droplet once mature (lands into takenOff shoe pool OR spawns a glossy floor puddle!)
+            if (!s.pinched && s.age > s.life * 0.48 && s.len > 0.020) {
+              s.pinched = true;
+              this.spawnDrop(s.tip, new Vector3(s.tipVel.x * 0.25, -0.04, s.tipVel.z * 0.25), s.color, s.opacity, s.radius * 1.25, s.colorArr);
+              s.len *= 0.48;
+              s.targetLen *= 0.68;
+              s.bulb *= 0.78;
+            }
+            if (s.age > s.life || _a.y < 0.012 || _n.y > 0.15) {
+              s.snapped = true;
+              s.snapT = 0;
+            }
           }
         } else {
-          s.snapT += h / 0.28;
+          s.snapT += h / 0.22;
           if (s.snapT >= 1) continue;
+          s.tip.set(_a.x + s.sway.x, Math.max(0.003, _a.y - s.len + s.sway.y), _a.z + s.sway.z);
         }
         s.lastAnc.copy(_a);
         this.strands[keep++] = s;
@@ -447,25 +487,37 @@ export class Strings {
       if (!evalAnchor(s.a, _a) || !evalAnchor(s.b, _b)) continue;
       s.age += h;
       const dist = _a.distanceTo(_b);
+      _v0.lerpVectors(_a, _b, 0.5);
+      const sagAmt = Math.min(0.055, s.sag * Math.max(0.65, dist / 0.065) + 0.0020 * Math.sin(s.age * 3.2 + s.phase));
+      const baseMidY = Math.max(0.003, _v0.y - sagAmt);
       if (!s.snapped) {
         if (dist > s.maxLen || s.age > s.life) {
           s.snapped = true;
           s.snapT = 0;
           _pt.lerpVectors(_a, _b, s.breakS);
           _pt.y -= s.sag * 4 * s.breakS * (1 - s.breakS);
-          this.spawnDrop(_pt, new Vector3((Math.random() - 0.5) * 0.12, 0.06 + Math.random() * 0.08, (Math.random() - 0.5) * 0.12), s.color, s.opacity, s.radius * 0.85, s.colorArr);
+          this.spawnDrop(_pt, new Vector3((Math.random() - 0.5) * 0.10, 0.05 + Math.random() * 0.06, (Math.random() - 0.5) * 0.10), s.color, s.opacity, s.radius * 0.85, s.colorArr);
         } else {
-          const target = _v0.lerpVectors(_a, _b, 0.5);
-          const sagAmt = Math.min(0.065, s.sag * Math.max(0.65, dist / 0.065) + 0.0025 * Math.sin(s.age * 3.2 + s.phase));
-          target.y = Math.max(0.003, target.y - sagAmt);
-          s.midVel.addScaledVector(_v1.subVectors(target, s.mid), 72 * h);
-          s.midVel.multiplyScalar(Math.exp(-8.5 * h));
-          s.mid.addScaledVector(s.midVel, h);
+          // Anchor-relative bounded sag offset: rides rigidly with moving endpoints with only subtle (<= 8 mm) physical sway!
+          _v1.subVectors(_v0, s.lastCenter);
+          s.midOff.addScaledVector(_v1, -0.20);
+          s.midVel.addScaledVector(s.midOff, -160 * h);
+          s.midVel.multiplyScalar(Math.exp(-20 * h));
+          s.midOff.addScaledVector(s.midVel, h);
+          const offLen = s.midOff.length();
+          const maxOff = Math.min(0.008, dist * 0.18 + 0.002);
+          if (offLen > maxOff) {
+            s.midOff.multiplyScalar(maxOff / offLen);
+            s.midVel.multiplyScalar(0.4);
+          }
+          s.mid.set(_v0.x + s.midOff.x, Math.max(0.003, baseMidY + s.midOff.y), _v0.z + s.midOff.z);
         }
       } else {
-        s.snapT += h / 0.24;
+        s.snapT += h / 0.22;
         if (s.snapT >= 1) continue;
+        s.mid.set(_v0.x + s.midOff.x * (1 - s.snapT), Math.max(0.003, baseMidY), _v0.z + s.midOff.z * (1 - s.snapT));
       }
+      s.lastCenter.copy(_v0);
       this.strands[keep++] = s;
     }
     this.strands.length = keep;

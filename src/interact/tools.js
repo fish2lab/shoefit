@@ -503,9 +503,12 @@ export class TactileLab {
     const medId = this.S.medium || 'cream';
     const med = FLUIDS[medId] || FLUIDS.cream;
     const act = this.getAct();
-    if (act?.soak && hit.kind === 'leg' && hit.tube && act.soak.leg === hit.leg) {
-      act.soak.setMedium(medId);
-      act.soak.splat(hit.tube.u, hit.tube.v, med.radius * 1.4, 0.045);
+    const legSoak = hit.kind === 'leg'
+      ? (act?.soak?.leg === hit.leg ? act.soak : act?.soaks?.find((s) => s?.leg === hit.leg) || null)
+      : null;
+    if (legSoak && hit.tube) {
+      if (act?.soak === legSoak) legSoak.setMedium(medId);
+      legSoak.splat(hit.tube.u, hit.tube.v, med.radius * 1.4, 0.045);
     }
     if (hit.anchor) {
       const styleId = medId in GEL_STYLES ? medId : (medId === 'water' || medId === 'oil' ? 'clear' : 'cream');
@@ -513,6 +516,7 @@ export class TactileLab {
         radius: 0.008 + Math.random() * 0.005,
         impact: 0.65,
         soak: act?.soak,
+        soaks: act?.soaks,
         strings: this.strings,
         takenOff: this.takenOff,
         shoeHit: hit.shoeHit || null,
@@ -520,7 +524,8 @@ export class TactileLab {
       });
       if (bl && med.stringy > 0.3 && this.gel.blobs.length >= 2) {
         const prev = this.gel.blobs[this.gel.blobs.length - 2];
-        if (prev?.anchor && prev.attached && !prev.isPuddle && prev.pos.distanceTo(hit.point) < 0.085) {
+        const sameLeg = prev?.anchor?.type === 'leg' && hit.anchor.type === 'leg' && prev.anchor.leg === hit.anchor.leg;
+        if (prev?.anchor && prev.attached && !prev.isPuddle && !sameLeg && prev.pos.distanceTo(hit.point) < 0.085) {
           this.strings.spawn(prev.anchor, hit.anchor, {
             color: med.gelColor, opacity: Math.max(0.7, med.gelOpacity),
             radius: 0.0014, maxLen: 0.12, sag: 0.014,
@@ -644,7 +649,7 @@ export class TactileLab {
 
     // Update 3D gel splatter, organic surface rivulets, solid shoe pools & 3D viscous filaments/pendants
     const med = FLUIDS[this.S.medium] || FLUIDS.cream;
-    this.gel.update(dt, { legs, soak: act?.soak || null, strings: this.strings, takenOff: this.takenOff, belt });
+    this.gel.update(dt, { legs, soak: act?.soak || null, soaks: act?.soaks || null, strings: this.strings, takenOff: this.takenOff, belt });
     this.strings.autoSpawn(legs, this.gel, med, dt, belt);
     this.strings.update(dt, belt, {
       takenOff: this.takenOff,

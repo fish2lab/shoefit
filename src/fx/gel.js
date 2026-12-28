@@ -28,6 +28,40 @@ const _pt = new Vector3(), _sc = new Vector3(), _q = new Quaternion(), _m = new 
 const _pA = new Vector3(), _pB = new Vector3(), _nA = new Vector3(), _nB = new Vector3();
 const _p0 = new Vector3(), _p3 = new Vector3();
 
+/** True when two anchors belong to the same moving leg surface (should stay surface-hugging, never bridged by mid-air ropes). */
+const sameLegSurface = (a, b) => !!(a && b && a.type === 'leg' && b.type === 'leg' && a.leg === b.leg);
+
+/** Resolve the matching Soak instance for a leg (supports both single `act.soak` in `ink` and array `act.soaks` in `wet`). */
+const soakForLeg = (soak, soaks, leg) => {
+  if (!leg) return null;
+  if (soak && soak.leg === leg) return soak;
+  if (soaks) for (const s of soaks) if (s?.leg === leg) return s;
+  return null;
+};
+
+/** Compute a surface-locked local tangent direction for an anchor so splat ovals never shear/twist when a leg walks or turns. */
+function surfaceTangent(anchor, pos, nrm, out) {
+  if (anchor?.type === 'leg' && anchor.leg?.root) {
+    // Project the leg's own anatomical down axis (-Y in shoe-rest/root space) onto the local tangent plane
+    const e = anchor.leg.root.matrixWorld.elements;
+    out.set(-e[4], -e[5], -e[6]);
+  } else if (anchor?.type === 'part' && anchor.mesh) {
+    const e = anchor.mesh.matrixWorld.elements;
+    out.set(-e[4], -e[5], -e[6]);
+  } else if (anchor?.type === 'mesh' && anchor.mesh) {
+    const e = anchor.mesh.matrixWorld.elements;
+    out.set(-e[4], -e[5], -e[6]);
+  } else {
+    out.set(0, -1, 0);
+  }
+  out.addScaledVector(nrm, -out.dot(nrm));
+  if (out.lengthSq() < 1e-5) {
+    out.set(0, -1, 0).addScaledVector(nrm, nrm.y);
+  }
+  if (out.lengthSq() < 1e-5) out.set(1, 0, 0).addScaledVector(nrm, -nrm.x);
+  return out.normalize();
+}
+
 /** Preset liquid styles for the single-shot ~2 mL squirt jet tool. */
 export const GEL_STYLES = {
   cream: { name: '半透粘液', color: [0.985, 0.968, 0.925], opacity: 0.76, slump: 0.54, stringy: 1.00, soakId: 'cream' },
@@ -484,7 +518,7 @@ export class GelSystem {
   }
 
   /** Directly attach wet liquid onto any anchor (legs, worn shoes, solid TakenOffShoes, or floor). */
-  attach(anchor, styleId = 'cream', { radius = 0.007, soak = null, strings = null, takenOff = null, shoeHit = null, hitUv = null, splashDir = null, runlet = false } = {}) {
+  attach(anchor, styleId = 'cream', { radius = 0.007, soak = null, soaks = null, strings = null, takenOff = null, shoeHit = null, hitUv = null, splashDir = null, runlet = false } = {}) {
     const st = GEL_STYLES[styleId] || GEL_STYLES.cream;
     if (!evalAnchor(anchor, _p, _n)) return null;
 
@@ -497,11 +531,7 @@ export class GelSystem {
       return this.spawnFloorPuddle(_p, st.color, st.opacity, Math.max(0.013, radius * 2.0));
     }
 
-    const dir = (splashDir ? splashDir.clone() : new Vector3((Math.random() - 0.5) * 0.4, -1, (Math.random() - 0.5) * 0.4));
-    dir.addScaledVector(_n, -dir.dot(_n));
-    if (dir.lengthSq() < 1e-6) dir.set(0, -1, 0).addScaledVector(_n, _n.y);
-    if (dir.lengthSq() < 1e-6) dir.set(1, 0, 0);
-    dir.normalize();
+    const dir = surfaceTangent(anchor, _p, _n, new Vector3());
 
     const sp = this._pushSplat({
       styleId, st,
@@ -515,19 +545,24 @@ export class GelSystem {
       seed: Math.random() * 6.28, irreg: 0.38 + Math.random() * 0.3,
     });
 
-    const hasSoak = !!(soak && anchor.type === 'leg' && soak.leg === anchor.leg && hitUv);
+    const legSoak = anchor.type === 'leg' ? soakForLeg(soak, soaks, anchor.leg) : null;
+    const hasSoak = !!(legSoak && hitUv);
     if (hasSoak) {
-      soak.splat(hitUv.u, hitUv.v, Math.max(0.0045, radius * 0.8), 0.08);
-    } else if (!shoeHit?.isInside && (anchor.type === 'leg' || anchor.type === 'part' || anchor.type === 'mesh') && Math.random() < 0.70) {
-      this._spawnRivulet(anchor, styleId, st, { length: 0.032 + Math.random() * 0.026, width: 0.0026 + Math.random() * 0.0010, sway: (Math.random() - 0.5) * 0.45 });
+      legSoak.splat(hitUv.u, hitUv.v, Math.max(0.0045, radius * 0.8), 0.08);
+    }
+    const needRiv = !shoeHit?.isInside && (anchor.type === 'leg' || anchor.type === 'part' || anchor.type === 'mesh')
+      && (!hasSoak || (legSoak.mediumId === 'water' && styleId !== 'clear'));
+    if (needRiv && Math.random() < 0.72) {
+      this._spawnRivulet(anchor, styleId, st, { length: 0.034 + Math.random() * 0.026, width: 0.0026 + Math.random() * 0.0010, sway: (Math.random() - 0.5) * 0.45 });
     }
 
     if (strings && st.stringy > 0.50 && this.splats.length >= 2) {
       const prev = this.splats[this.splats.length - 2];
-      if (prev && prev !== sp && prev.anchor && !prev.isPuddle && prev.pos.distanceTo(_p) < 0.090 && prev.pos.distanceTo(_p) > 0.015) {
+      if (prev && prev !== sp && prev.anchor && !prev.isPuddle && !sameLegSurface(prev.anchor, anchor)
+        && prev.pos.distanceTo(_p) < 0.090 && prev.pos.distanceTo(_p) > 0.015) {
         strings.spawn(prev.anchor, anchor, {
           color: st.color, opacity: Math.min(0.84, st.opacity + 0.08),
-          radius: 0.0013, maxLen: 0.12, sag: _p.y > 0.045 ? 0.020 : 0.010,
+          radius: 0.0013, maxLen: 0.12, sag: _p.y > 0.045 ? 0.018 : 0.010,
         });
       }
     }
@@ -540,8 +575,9 @@ export class GelSystem {
     return sp;
   }
 
-  /** Snap a nearby world point onto the closest surface vertex of a leg, worn shoe part, or standalone solid shoe mesh (called ONCE at impact!). */
-  _snapAnchor(anchor, worldTarget) {
+  /** Snap a nearby world point onto the closest surface vertex with compatible normal (called ONCE at impact!). */
+  _snapAnchor(anchor, worldTarget, refNrm = null, maxRadius = 0.016) {
+    const maxD2 = maxRadius * maxRadius;
     if (anchor?.type === 'mesh' && anchor.mesh?.geometry?.attributes?.position) {
       const { mesh } = anchor;
       mesh.updateWorldMatrix(true, false);
@@ -550,7 +586,7 @@ export class GelSystem {
       const p = mesh.geometry.attributes.position.array;
       const n = p.length / 3;
       const step = n > 2400 ? 2 : 1;
-      let best = -1, bestD = 0.00050;
+      let best = -1, bestD = maxD2;
       for (let i = 0; i < n; i += step) {
         const k = i * 3;
         const dx = p[k] - want.x, dy = p[k + 1] - want.y, dz = p[k + 2] - want.z;
@@ -564,14 +600,16 @@ export class GelSystem {
       leg.root.updateWorldMatrix(true, false);
       const inv = leg.root.matrixWorld.clone().invert();
       const want = worldTarget.clone().applyMatrix4(inv);
-      const p = layer.p, s = layer.s, used = layer.used, n = layer.n;
+      const refLoc = refNrm ? refNrm.clone().transformDirection(inv).normalize() : null;
+      const p = layer.p, nr = layer.nr, s = layer.s, used = layer.used, n = layer.n;
       const hy = leg.U.uHinge.value.x, hz = leg.U.uHinge.value.y, beta = leg.beta || 0;
       const m0 = leg.U.uLeg.value[0].elements, m1 = leg.U.uLeg.value[1].elements;
-      let best = -1, bestD = 0.00045;
-      for (let i = 0; i < n; i += 2) {
+      let best = -1, bestD = maxD2;
+      for (let i = 0; i < n; i++) {
         if (used && !used[i]) continue;
         const k = i * 3;
         let x = p[k], y = p[k + 1], z = p[k + 2];
+        let ux = nr[k], uy = nr[k + 1], uz = nr[k + 2];
         const aS = s[i];
         if (aS > 1.5) {
           const t = aS - 2, it = 1 - t;
@@ -582,16 +620,31 @@ export class GelSystem {
           const y1 = m1[1] * x + m1[5] * y + m1[9] * z + m1[13];
           const z1 = m1[2] * x + m1[6] * y + m1[10] * z + m1[14];
           x = t * x0 + it * x1; y = t * y0 + it * y1; z = t * z0 + it * z1;
+          if (refLoc) {
+            const nx0 = m0[0] * ux + m0[4] * uy + m0[8] * uz;
+            const ny0 = m0[1] * ux + m0[5] * uy + m0[9] * uz;
+            const nz0 = m0[2] * ux + m0[6] * uy + m0[10] * uz;
+            const nx1 = m1[0] * ux + m1[4] * uy + m1[8] * uz;
+            const ny1 = m1[1] * ux + m1[5] * uy + m1[9] * uz;
+            const nz1 = m1[2] * ux + m1[6] * uy + m1[10] * uz;
+            ux = t * nx0 + it * nx1; uy = t * ny0 + it * ny1; uz = t * nz0 + it * nz1;
+          }
         }
         const ang = beta * (aS > 1 ? 1 : aS);
         if (ang) {
           const c = Math.cos(ang), sn = Math.sin(ang);
           const dy = y - hy, dz = z - hz;
           y = c * dy - sn * dz + hy; z = sn * dy + c * dz + hz;
+          if (refLoc) {
+            const rny = c * uy - sn * uz, rnz = sn * uy + c * uz;
+            uy = rny; uz = rnz;
+          }
         }
         const dx = x - want.x, dy = y - want.y, dz = z - want.z;
         const d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 < bestD) { bestD = d2; best = i; }
+        if (d2 >= bestD) continue;
+        if (refLoc && (ux * refLoc.x + uy * refLoc.y + uz * refLoc.z) < 0.35) continue;
+        bestD = d2; best = i;
       }
       return best >= 0 ? { type: 'leg', leg, layer, idx: best } : null;
     }
@@ -604,7 +657,7 @@ export class GelSystem {
       const s = mesh.geometry.attributes.aS?.array;
       const hy = leg.U.uHinge.value.x, hz = leg.U.uHinge.value.y, beta = leg.beta || 0;
       const n = p.length / 3;
-      let best = -1, bestD = 0.00045;
+      let best = -1, bestD = maxD2;
       for (let i = 0; i < n; i += 2) {
         const k = i * 3;
         let x = p[k], y = p[k + 1], z = p[k + 2];
@@ -650,9 +703,10 @@ export class GelSystem {
         .addScaledVector(down, stepLen)
         .addScaledVector(side, stepLen * bend);
 
-      const snapped = this._snapAnchor(curAnc, nextPt);
+      const snapped = this._snapAnchor(curAnc, nextPt, curNrm, Math.max(0.010, stepLen * 1.6));
       if (!snapped || !evalAnchor(snapped, _pA, _nA)) break;
-      if (_pA.distanceTo(curPos) < 0.0020) break;
+      const dStep = _pA.distanceTo(curPos);
+      if (dStep < 0.0020 || dStep > stepLen * 2.2) break;
       nodes.push(snapped);
       curAnc = snapped;
       curPos.copy(_pA);
@@ -686,16 +740,9 @@ export class GelSystem {
     return riv;
   }
 
-  _spawnImpact(jet, hitPos, hitNrm, hitVel, { soak, strings, takenOff }) {
+  _spawnImpact(jet, hitPos, hitNrm, hitVel, { soak, soaks, strings, takenOff }) {
     const { st, styleId, anchor, hitUv, shoeHit } = jet;
-    const tanV = hitVel.clone().addScaledVector(hitNrm, -hitVel.dot(hitNrm));
-    const tanLen = tanV.length();
-    if (tanLen > 0.15) tanV.divideScalar(tanLen);
-    else {
-      tanV.set(0, -1, 0).addScaledVector(hitNrm, hitNrm.y);
-      if (tanV.lengthSq() < 1e-5) tanV.set(1, 0, 0);
-      else tanV.normalize();
-    }
+    const tanV = surfaceTangent(anchor, hitPos, hitNrm, new Vector3());
 
     // ---- Case A: Hit the floor -> glossy multi-lobed translucent floor puddle (Ref 0, 5, 7, 8!) ----
     if (anchor.type === 'world') {
@@ -728,8 +775,10 @@ export class GelSystem {
       return;
     }
 
-    const hasSoak = !!(soak && anchor.type === 'leg' && soak.leg === anchor.leg && hitUv);
-    const spawnsRiv = !hasSoak && (anchor.type === 'leg' || anchor.type === 'part' || anchor.type === 'mesh');
+    const legSoak = anchor.type === 'leg' ? soakForLeg(soak, soaks, anchor.leg) : null;
+    const hasSoak = !!(legSoak && hitUv);
+    const spawnsRiv = (anchor.type === 'leg' || anchor.type === 'part' || anchor.type === 'mesh')
+      && (!hasSoak || (legSoak.mediumId === 'water' && styleId !== 'clear'));
 
     // 1. Subtle ultra-thin splash hub (never forms a chalk mushroom cap over feathered rivulets!)
     const main = this._pushSplat({
@@ -779,17 +828,18 @@ export class GelSystem {
       }
     }
 
-    // 3. Connect nearby viscous impacts with a delicate 3D U-shaped catenary loop (skip low floor-hugging sole points so loops never clip under the arch!)
+    // 3. Connect nearby viscous impacts across distinct/stationary surfaces (NEVER bridge two points on the same moving leg shin!)
     if (strings && st.stringy > 0.50 && hitPos.y > 0.028 && shoeHit?.part !== 'sole' && this.splats.length >= 2) {
       for (let k = this.splats.length - 2; k >= Math.max(0, this.splats.length - 8); k--) {
         const prev = this.splats[k];
         if (!prev || prev === main || prev.isPuddle || prev.anchor === anchor || prev.pos.y < 0.028) continue;
+        if (sameLegSurface(prev.anchor, anchor)) continue;
         const d = prev.pos.distanceTo(hitPos);
         if (d > 0.016 && d < 0.095) {
           const hanging = hitPos.y > 0.042 && prev.pos.y > 0.042;
           strings.spawn(prev.anchor, anchor, {
             color: st.color, opacity: Math.min(0.86, st.opacity + 0.08),
-            radius: 0.0013, maxLen: 0.13, sag: hanging ? (0.018 + Math.random() * 0.014) : 0.009, life: 14,
+            radius: 0.0013, maxLen: 0.13, sag: hanging ? (0.016 + Math.random() * 0.012) : 0.008, life: 14,
           });
           break;
         }
@@ -799,9 +849,10 @@ export class GelSystem {
     // 4. Sparkling ballistic micro-droplets
     this._spawnSparks(hitPos, hitNrm, tanV, st);
 
-    // 5. Soak lubrication deposit when hitting active Soak leg
+    // 5. Soak lubrication deposit when hitting active Soak leg (both ink and wet scenes!)
     if (hasSoak) {
-      soak.splat(hitUv.u, hitUv.v, 0.0068, Math.min(0.95, jet.volumeMl * 0.45));
+      const wetScale = (legSoak.mediumId === 'water' && styleId !== 'clear') ? 0.10 : 0.45;
+      legSoak.splat(hitUv.u, hitUv.v, 0.0068, Math.min(0.95, jet.volumeMl * wetScale));
     }
 
     jet.onHit?.(main, anchor);
@@ -860,7 +911,7 @@ export class GelSystem {
     return out;
   }
 
-  update(dt, { soak = null, strings = null, takenOff = null, belt = 0 } = {}) {
+  update(dt, { soak = null, soaks = null, strings = null, takenOff = null, belt = 0 } = {}) {
     const dBelt = belt - this.prevBelt;
     this.prevBelt = belt;
     const h = Math.min(Math.max(dt, 1e-4), 0.035);
@@ -878,11 +929,13 @@ export class GelSystem {
         jet.landed = true;
         _v.subVectors(jet.target, jet.origin).divideScalar(jet.flightT);
         _v.y -= 0.5 * G_JET * jet.flightT;
-        this._spawnImpact(jet, jet.target, _n, _v, { soak, strings, takenOff });
+        this._spawnImpact(jet, jet.target, _n, _v, { soak, soaks, strings, takenOff });
       }
-      if (jet.landed && jet.age < jet.flightT + jet.dur && soak && jet.anchor.type === 'leg' && soak.leg === jet.anchor.leg && jet.hitUv) {
+      const legSoak = jet.anchor.type === 'leg' ? soakForLeg(soak, soaks, jet.anchor.leg) : null;
+      if (jet.landed && jet.age < jet.flightT + jet.dur && legSoak && jet.hitUv) {
         const share = Math.min(1, h / jet.dur);
-        soak.splat(jet.hitUv.u, jet.hitUv.v, 0.0060, jet.volumeMl * 0.35 * share);
+        const wetScale = (legSoak.mediumId === 'water' && jet.styleId !== 'clear') ? 0.08 : 0.35;
+        legSoak.splat(jet.hitUv.u, jet.hitUv.v, 0.0060, jet.volumeMl * wetScale * share);
       }
       if (jet.age < jet.flightT + jet.dur) this.jets[jKeep++] = jet;
     }
@@ -976,29 +1029,32 @@ export class GelSystem {
         _spNrm[r].lerpVectors(_rawNrm[i1], _rawNrm[i2], frac).normalize();
       }
 
+      const prevTipSpeed = riv.tipPos.distanceTo(_spPos[R_SEGS]) / h;
       riv.tipPos.copy(_spPos[R_SEGS]);
       riv.tipNrm.copy(_spNrm[R_SEGS]);
 
-      // Spawn hanging vertical pendant drip ONLY from genuine downward-facing underside surfaces (heel, arch, sole, toes, strap)
-      if (strings && riv.st.stringy > 0.45 && riv.progress >= 0.78 && riv.tipPos.y > 0.032) {
-        if (!riv.pendantDone && riv.tipNrm.y < -0.06) {
+      // Spawn hanging vertical pendant ONLY from genuine downward-facing underside features (sole/heel/arch/toes/strap, N.y < -0.45)
+      // when NOT whipping fast during walking; NEVER spawn mid-air loops between two points on the same moving leg!
+      if (strings && riv.st.stringy > 0.45 && riv.progress >= 0.80 && riv.tipPos.y > 0.032) {
+        if (!riv.pendantDone && riv.tipNrm.y < -0.45 && prevTipSpeed < 0.35) {
           riv.pendantDone = true;
           strings.spawnPendant(riv.tipAnchor, {
             color: riv.colorArr, opacity: Math.min(0.86, riv.opacity + 0.08),
             radius: Math.min(0.0020, riv.width * 0.46),
-            length: Math.min(riv.tipPos.y - 0.01, 0.032 + Math.random() * 0.038),
-            life: 14,
+            length: Math.min(riv.tipPos.y - 0.01, 0.028 + Math.random() * 0.026),
+            life: 12,
           });
         }
-        if (!riv.loopDone && riv.tipNrm.y < 0.08 && this.rivulets.length >= 2) {
+        if (!riv.loopDone && riv.tipNrm.y < -0.25 && this.rivulets.length >= 2) {
           for (let j = 0; j < rKeep; j++) {
             const other = this.rivulets[j];
+            if (sameLegSurface(other.tipAnchor, riv.tipAnchor)) continue;
             const d = other.tipPos.distanceTo(riv.tipPos);
-            if (d > 0.018 && d < 0.085 && other.tipPos.y > 0.035 && other.tipNrm.y < 0.10) {
+            if (d > 0.018 && d < 0.085 && other.tipPos.y > 0.035 && other.tipNrm.y < -0.15) {
               riv.loopDone = true;
               strings.spawn(other.tipAnchor, riv.tipAnchor, {
                 color: riv.colorArr, opacity: Math.min(0.86, riv.opacity + 0.08),
-                radius: 0.0014, maxLen: 0.13, sag: 0.022 + Math.random() * 0.016, life: 14,
+                radius: 0.0014, maxLen: 0.12, sag: 0.018 + Math.random() * 0.014, life: 12,
               });
               break;
             }
@@ -1097,13 +1153,9 @@ export class GelSystem {
         }
       }
 
-      const down = _t1.set(0, -1, 0).addScaledVector(_n, _n.y);
-      if (!sp.isPuddle && down.lengthSq() > 0.04) {
-        down.normalize();
-        down.lerp(sp.tanDir, Math.exp(-Math.max(0, sp.slump) * 1.1));
-        down.addScaledVector(_n, -down.dot(_n));
-        if (down.lengthSq() > 1e-6) down.normalize();
-      } else {
+      // Surface-locked tangent basis: follows the deformed mesh frame rigidly during walking/turning (zero twist/drift!)
+      const down = surfaceTangent(sp.anchor, _p, _n, _t1);
+      if (sp.isPuddle) {
         down.copy(sp.tanDir).addScaledVector(_n, -sp.tanDir.dot(_n));
         if (down.lengthSq() < 1e-6) down.set(1, 0, 0);
         else down.normalize();
