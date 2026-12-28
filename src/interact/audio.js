@@ -108,6 +108,58 @@ export class FoleyAudio {
     osc.start(t); osc.stop(t + 0.13);
   }
 
+  /** Rich viscous shoe-insole squelch & wet suction-pop when stepping into, pumping, or peeling out of a dirty shoe */
+  squelch(intensity = 0.8) {
+    const ctx = this._ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const amp = Math.min(0.24, 0.13 * intensity);
+    // Double-sweep wet suction filter
+    const src = ctx.createBufferSource(); src.buffer = this.noiseBuf;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 5.2;
+    bp.frequency.setValueAtTime(420, t);
+    bp.frequency.exponentialRampToValueAtTime(1320, t + 0.055);
+    bp.frequency.exponentialRampToValueAtTime(280, t + 0.17);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.linearRampToValueAtTime(amp, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(amp * 0.35, t + 0.09);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.19);
+    src.connect(bp).connect(g).connect(ctx.destination);
+    src.start(t); src.stop(t + 0.21);
+    // Warm squishy low-bubble resonance
+    const osc = ctx.createOscillator(); osc.type = 'sine';
+    osc.frequency.setValueAtTime(135, t);
+    osc.frequency.exponentialRampToValueAtTime(295, t + 0.06);
+    osc.frequency.exponentialRampToValueAtTime(110, t + 0.16);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.001, t); og.gain.linearRampToValueAtTime(amp * 0.55, t + 0.015); og.gain.exponentialRampToValueAtTime(0.001, t + 0.17);
+    osc.connect(og).connect(ctx.destination);
+    osc.start(t); osc.stop(t + 0.19);
+  }
+
+  /** Subtle expressive chime for the top emoji reaction bubble (mood: 'angry' | 'shy' | 'tease') */
+  bubblePop(mood = 'shy') {
+    const ctx = this._ensure();
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const seq = mood === 'angry'
+      ? [[460, 0, 0.055, 'triangle', 0.045], [340, 0.065, 0.075, 'triangle', 0.05]]
+      : mood === 'tease'
+        ? [[620, 0, 0.065, 'sine', 0.036], [830, 0.07, 0.095, 'sine', 0.042]]
+        : [[540, 0, 0.075, 'sine', 0.034], [660, 0.075, 0.10, 'sine', 0.036]];
+    for (const [freq, dt, dur, type, amp] of seq) {
+      const osc = ctx.createOscillator(); osc.type = type;
+      osc.frequency.setValueAtTime(freq, t + dt);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t + dt);
+      g.gain.linearRampToValueAtTime(amp, t + dt + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dt + dur);
+      osc.connect(g).connect(ctx.destination);
+      osc.start(t + dt); osc.stop(t + dt + dur + 0.01);
+    }
+  }
+
   /** Metallic Mary Jane strap buckle click/clasp */
   buckle(closed = true) {
     const ctx = this._ensure();

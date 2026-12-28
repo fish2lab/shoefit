@@ -6,7 +6,7 @@ import { wetted } from './wet.js';
 // (MIT). Charts fitted to this mesh, independent of the editor's native UVs.
 const SKIN = {
   pars: /* glsl */`
-  varying float vThick; uniform vec4 uToe[5], uRay[5], uKnuckle[5], uMess, uMess2;
+  varying float vThick; uniform vec4 uToe[5], uRay[5], uKnuckle[5], uMess, uMess2; uniform float uFlush;
   float gMessMask = 0.;
   float bell(float t){ return exp(-t*t); }
   int toeAt(float x){ return x < -11. ? 0 : x < 5. ? 1 : x < 18. ? 2 : x < 31. ? 3 : 4; }
@@ -41,6 +41,10 @@ const SKIN = {
     pulse = smoothstep(0.,.003,vPress);
     diffuseColor.rgb *= exp((.78-.44*pulse)*perfusion*blood + warm*vec3(.04,-.14,-.105)
                           + cloud*vec3(.025,-.021,-.016));
+    if (uFlush > .001) {
+      float fArea = clamp(.24 + .76 * warm + .36 * cap, 0., 1.25);
+      diffuseColor.rgb *= exp(uFlush * fArea * vec3(.095, -.165, -.185));
+    }
     diffuseColor.rgb *= mix(vec3(1.),vec3(1.06,1.03,.98),pulse);
     // Low contrast subcutaneous colour follows the extensor fan.
     float vein = mm.x+6.+.26*(mm.z-105.)+3.*sin(.093*mm.z)+2.*bloom;

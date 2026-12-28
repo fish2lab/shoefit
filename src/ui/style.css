@@ -33,6 +33,31 @@ button:disabled{opacity:.32;cursor:default;background:none}
 #scenes button{padding:0 10px}
 #toggle{position:fixed;z-index:3;top:var(--top);right:var(--right);min-height:36px;padding:0 11px}
 
+/* top-of-screen expressive emoji reaction bubble (生气 / 害羞 / 挑逗) */
+#rx-bubble{position:fixed;z-index:4;top:calc(var(--top) + 46px);left:50%;transform:translateX(-50%);max-width:min(90vw,460px);pointer-events:none;opacity:0}
+#rx-bubble.in{opacity:1;animation:rx-in .24s cubic-bezier(.22,1.18,.32,1) forwards}
+#rx-bubble.out{animation:rx-out .24s ease-in forwards}
+.rx-card{position:relative;display:inline-flex;align-items:center;gap:10px;padding:8px 16px 8px 13px;border-radius:18px;background:#151820eb;border:1px solid #ffffff28;box-shadow:inset 0 1px 0 #ffffff1c,0 12px 36px #00000070;-webkit-backdrop-filter:blur(22px) saturate(1.35);backdrop-filter:blur(22px) saturate(1.35)}
+.rx-card::after{content:"";position:absolute;left:50%;bottom:-6px;width:11px;height:11px;margin-left:-5.5px;transform:rotate(45deg);background:#181b23f0;border-right:1px solid var(--rx-bd,#ffffff28);border-bottom:1px solid var(--rx-bd,#ffffff28)}
+.rx-card[data-mood="angry"]{--rx-bd:#ff647788;border-color:var(--rx-bd);background:linear-gradient(135deg,#2e161ee8,#1a1922eb);box-shadow:inset 0 1px 0 #ff8fa034,0 10px 32px #00000070,0 0 24px #ff4f6630;animation:rx-shake .42s cubic-bezier(.36,.07,.19,.97) .04s}
+.rx-card[data-mood="shy"]{--rx-bd:#ff9bc088;border-color:var(--rx-bd);background:linear-gradient(135deg,#2c1826e8,#1b1924eb);box-shadow:inset 0 1px 0 #ffc2d934,0 10px 32px #00000070,0 0 26px #ff85b332;animation:rx-blush 2.4s ease-in-out infinite}
+.rx-card[data-mood="tease"]{--rx-bd:#d89cff84;border-color:var(--rx-bd);background:linear-gradient(135deg,#281a32e8,#1b1b26eb);box-shadow:inset 0 1px 0 #eac9ff34,0 10px 32px #00000070,0 0 26px #cc7aff30;animation:rx-tease 2.2s ease-in-out infinite}
+.rx-emoji{font-size:24px;line-height:1;letter-spacing:-1px;filter:drop-shadow(0 2px 6px #00000066);flex:none}
+.rx-body{display:flex;align-items:baseline;gap:7px;min-width:0}
+.rx-tag{flex:none;font-size:10px;font-weight:600;letter-spacing:.08em;padding:1px 6px;border-radius:99px;line-height:1.5}
+.rx-card[data-mood="angry"] .rx-tag{background:#ff5a702e;color:#ff9aa6;border:1px solid #ff647744}
+.rx-card[data-mood="shy"] .rx-tag{background:#ff8cb82c;color:#ffc0d8;border:1px solid #ff9bc044}
+.rx-card[data-mood="tease"] .rx-tag{background:#cf8bff2c;color:#e8c7ff;border:1px solid #d89cff44}
+.rx-line{font-size:12.5px;line-height:1.35;color:#f3f6f8;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rx-spark{position:absolute;font-size:12px;line-height:1;pointer-events:none;opacity:0;animation:rx-float 1.6s ease-out forwards}
+.rx-s1{top:-9px;right:14px;animation-delay:.05s}.rx-s2{top:-7px;left:12px;animation-delay:.22s}
+@keyframes rx-in{0%{opacity:0;transform:translate(-50%,-12px) scale(.86)}65%{opacity:1;transform:translate(-50%,2px) scale(1.03)}100%{opacity:1;transform:translate(-50%,0) scale(1)}}
+@keyframes rx-out{from{opacity:1;transform:translate(-50%,0) scale(1)}to{opacity:0;transform:translate(-50%,-8px) scale(.94)}}
+@keyframes rx-shake{0%,100%{transform:translateX(0)}18%{transform:translateX(-6px) rotate(-1.2deg)}36%{transform:translateX(5px) rotate(1.1deg)}54%{transform:translateX(-4px) rotate(-.8deg)}72%{transform:translateX(3px) rotate(.6deg)}}
+@keyframes rx-blush{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-2px) scale(1.015)}}
+@keyframes rx-tease{0%,100%{transform:rotate(0deg)}35%{transform:rotate(-1.3deg) translateY(-1.5px)}70%{transform:rotate(1.1deg) translateY(-1px)}}
+@keyframes rx-float{0%{opacity:0;transform:translateY(4px) scale(.6)}25%{opacity:.95}100%{opacity:0;transform:translateY(-14px) scale(1.12)}}
+
 /* tools */
 #deck{position:fixed;z-index:2;left:var(--left);bottom:var(--bottom);max-width:calc(100vw - 284px - 3*var(--gut));display:grid;justify-items:start;gap:8px;pointer-events:none}
 #deck>*{pointer-events:auto}
@@ -90,6 +115,7 @@ body[data-scene="fit"] #dock{display:none}
 
 /* hidden: at once for captures, with a fade by hand */
 .shot :is(#topbar,#deck,#panel,#toggle,#scrim),.immersive .tag{display:none}
+.shot #rx-bubble:not(.force-show){display:none}
 :is(#topbar,#deck,#panel){transition:opacity .2s,visibility .2s}
 .immersive :is(#topbar,#deck,#panel,#fit,#scrim){opacity:0;visibility:hidden;pointer-events:none}
 
@@ -102,6 +128,8 @@ body[data-scene="fit"] #dock{display:none}
 @media(max-width:900px),(max-height:500px){
   :root{--gut:8px;--ctl:40px}
   #topbar{left:var(--left);right:calc(var(--right) + 52px);transform:none;max-width:none;padding:2px;border-radius:14px}
+  #rx-bubble{top:calc(var(--top) + 52px);max-width:calc(100vw - 24px)}
+  .rx-card{padding:7px 12px 7px 10px;gap:8px}.rx-emoji{font-size:19px}.rx-line{font-size:11.5px;white-space:normal}
   #scenes button{padding:0 13px;border-radius:11px}
   #toggle{width:46px;height:46px;padding:0;border-radius:14px}#toggle span{display:none}#toggle svg{width:18px;height:18px}
   .immersive #toggle{opacity:.7}

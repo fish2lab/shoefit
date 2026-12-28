@@ -189,7 +189,7 @@ const CRYSTAL_SHELL = {
       float mistAlpha = (frost * mix(.58, .34, uAmber) + halo * mix(.18, .11, uAmber) + beads * .11) * (1.0 - 0.42 * smear);
       float baseA = mix(uCrystalOp, mix(.88, .95, uAmber), fres) + mistAlpha;
       diffuseColor.a = clamp(baseA + clamp(lTop + softStrip * .5 + lWin * .55 + lSide * .65, 0., 1.) * .56, .12, .97);
-      // Squished interior liquid film pressed between foot/toes and clear Crystal Mary Jane wall (uMess2.w > 0)!
+      // Squished interior liquid film + trapped glistening micro-bubbles pressed between foot/toes and clear Crystal Mary Jane wall (uMess2.w > 0)!
       if (uBand < .5 && uMess2.w > .001) {
         float wN1 = vn(vRest * vec3(48., 44., 48.) + vec3(2.1, -uFogTime * 0.04, 3.7));
         float wN2 = vn(vRest * vec3(98., 85., 98.) + vec3(wN1 * 2.2));
@@ -197,8 +197,9 @@ const CRYSTAL_SHELL = {
         float wallBand = smoothstep(.002, .010, vRest.y) * (1. - smoothstep(fillLim * .52, fillLim + .016 * (wN1 - .32), vRest.y));
         float pockets = smoothstep(.14, .78, wN1 * .52 + wN2 * .48 + (1. - smoothstep(.006, .030, vRest.y)) * .52);
         float sq = clamp(wallBand * pockets * (0.45 + 0.75 * uMess2.w), 0., 1.);
-        float sqSpec = pow(max(dot(wr, normalize(vec3(.28, .92, .26))), 0.), 160.) * 2.6;
-        vec3 sqCol = uMess.rgb * (.66 + .38 * wN2) + vec3(1., .995, .985) * (sqSpec + fres * .58);
+        float microBub = max(cCondBeads(vRest.xz + vec2(0., -uFogTime * .004), 175.), cCondBeads(vRest.zy + vec2(.23, -uFogTime * .003), 240.) * .8) * smoothstep(.18, .65, sq);
+        float sqSpec = pow(max(dot(wr, normalize(vec3(.28, .92, .26))), 0.), 160.) * 2.6 + microBub * 1.45;
+        vec3 sqCol = uMess.rgb * (.66 + .38 * wN2 - .14 * microBub) + vec3(1., .995, .985) * (sqSpec + fres * .58 + microBub * .42);
         float sqMix = clamp(sq * (.42 + .54 * uMess2.y), 0., .90);
         outgoingLight = mix(outgoingLight, sqCol, sqMix);
         diffuseColor.a = clamp(max(diffuseColor.a, sqMix * .92), .12, .98);

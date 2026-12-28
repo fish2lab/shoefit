@@ -22,7 +22,7 @@ const buttons = (g, list) => { g.style.setProperty('--em', Math.max(...list.map(
 const press = (b, on) => { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); };
 
 /** Controls. Rows are filled from the scene, sock, shoe and tactile registries. */
-export function makePanel({ S, set, scene, act, stat, stage, tools, takenOff, shoeMess, commandToggleWear, clearAllMess }) {
+export function makePanel({ S, set, scene, act, stat, stage, tools, takenOff, shoeMess, commandToggleWear, commandAction, clearAllMess }) {
   buttons($('#scenes'), SCENES.filter((s) => !s.offline || s.id === S.scene).map((s) => [s.id, s.name]));
   buttons($('[data-group=look]'), Object.entries(LOOKS).map(([k, v]) => [k, v.name]));
   const toeOpts = Object.entries(POSES).map(([k, v]) => [k, v.name]);
@@ -55,6 +55,8 @@ export function makePanel({ S, set, scene, act, stat, stage, tools, takenOff, sh
   $('#clearfx').onclick = () => { tools?.clearFx(); clearAllMess?.(); act().again?.(); syncWearCmd(); };
   $('#wear-cmd').onclick = () => commandToggleWear?.();
   $('#wear-cmd-panel').onclick = () => commandToggleWear?.();
+  $('#action-cmd').onclick = () => commandAction?.();
+  $('#action-cmd-panel').onclick = () => commandAction?.();
   $('#steam').onclick = () => set({ steam: !S.steam });
   $('#sound').onclick = () => set({ sound: !S.sound });
   const cycle = (d) => { const solo = scene().panel.includes('shoe-solo'), list = solo ? SOLO : COMBOS; set(list[(list.findIndex((c) => c.shoe === S.shoe && (solo || c.foot === S.foot)) + d + list.length) % list.length]); };
@@ -74,10 +76,11 @@ export function makePanel({ S, set, scene, act, stat, stage, tools, takenOff, sh
     else if (e.key >= '1' && e.key <= '6') { const id = Object.keys(TOOLS)[+e.key - 1]; if (id) set({ tool: id }); }
   });
 
-  let tool = null, scened = null, rest = 0, lastCmdText = '';
+  let tool = null, scened = null, rest = 0, lastCmdText = '', lastActText = '';
   function syncWearCmd() {
     const d = scene(), has = (k) => d.panel.includes(k);
     const dockBtn = $('#wear-cmd'), panelBtn = $('#wear-cmd-panel');
+    const actDock = $('#action-cmd'), actPanel = $('#action-cmd-panel');
     const isSolo = has('shoe-solo');
     const canOff = has('shoe-off');
     const activeShoe = isSolo ? S.shoe : (S.shoe === 'none' ? (takenOff?.shoeId || shoeMess?.preferredShoe || 'maryjane') : S.shoe);
@@ -85,22 +88,42 @@ export function makePanel({ S, set, scene, act, stat, stage, tools, takenOff, sh
     if (!supported) {
       dockBtn.hidden = true;
       panelBtn.hidden = true;
-      return;
+    } else {
+      const wantWear = isSolo || S.shoe === 'none';
+      const ml = shoeMess ? shoeMess.totalShoeMl(takenOff) : 0;
+      const mlTag = ml >= 0.2 ? ` (${ml.toFixed(ml >= 10 ? 0 : 1)}ml)` : '';
+      const label = (wantWear ? '命令穿上' : '命令脱下') + mlTag;
+      const dirtyHighlight = ml >= 0.2;
+      dockBtn.hidden = false;
+      panelBtn.hidden = false;
+      if (label !== lastCmdText) {
+        dress(dockBtn, 'shoe', label);
+        panelBtn.textContent = label;
+        lastCmdText = label;
+      }
+      press(dockBtn, dirtyHighlight);
+      press(panelBtn, dirtyHighlight);
     }
-    const wantWear = isSolo || S.shoe === 'none';
-    const ml = shoeMess ? shoeMess.totalShoeMl(takenOff) : 0;
-    const mlTag = ml >= 0.2 ? ` (${ml.toFixed(ml >= 10 ? 0 : 1)}ml)` : '';
-    const label = (wantWear ? '命令穿上' : '命令脱下') + mlTag;
-    const dirtyHighlight = ml >= 0.2;
-    dockBtn.hidden = false;
-    panelBtn.hidden = false;
-    if (label !== lastCmdText) {
-      dress(dockBtn, 'shoe', label);
-      panelBtn.textContent = label;
-      lastCmdText = label;
+
+    // Secondary expressive command button: `命令踩挤` when wearing Mary Jane / Crystal Mary Jane, `命令抬脚` when unshod!
+    const canAction = !isSolo && !has('grid') && d.id !== 'glass' && d.id !== 'windshield'
+      && (S.shoe === 'none' || COMMAND_SHOES.has(S.shoe));
+    if (!canAction) {
+      actDock.hidden = true;
+      actPanel.hidden = true;
+    } else {
+      const aLabel = S.shoe === 'none' ? '命令抬脚' : '命令踩挤';
+      const ml = shoeMess ? Math.max(shoeMess.totalShoeMl(takenOff), shoeMess.totalFootMl()) : 0;
+      actDock.hidden = false;
+      actPanel.hidden = false;
+      if (aLabel !== lastActText) {
+        dress(actDock, 'spark', aLabel);
+        actPanel.textContent = aLabel;
+        lastActText = aLabel;
+      }
+      press(actDock, ml >= 0.3);
+      press(actPanel, ml >= 0.3);
     }
-    press(dockBtn, dirtyHighlight);
-    press(panelBtn, dirtyHighlight);
   }
   function sync() {
     const d = scene(), has = (k) => d.panel.includes(k);

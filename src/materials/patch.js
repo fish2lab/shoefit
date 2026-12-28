@@ -9,7 +9,7 @@ export const footUniforms = () => ({ uCut: { value: 0 }, uBeta: { value: 0 }, uH
   uRun: { value: [new Vector4(), new Vector4(), new Vector4()] },      // ladders in a sheer knit, sock/tension.js
   uTearCount: { value: 0 }, uTearData: { value: eight() }, uTearLad: { value: eight() },
   uStockCol: { value: new Color().setRGB(0.745, 0.711, 0.674) }, uStockNap: { value: new Color().setRGB(0.103, 0.114, 0.139) }, uStockDenier: { value: 0.50 },
-  uShoeFog: { value: 0.42 }, uFogBuild: { value: 0.55 }, uFogTime: { value: 0 },
+  uShoeFog: { value: 0.42 }, uFogBuild: { value: 0.55 }, uFogTime: { value: 0 }, uFlush: { value: 0 },
   uMess: { value: new Vector4(0.985, 0.968, 0.925, 0) }, uMess2: { value: new Vector4(0.032, 0.78, 0.54, 0) } });
 
 // ---------------------------------------------------------------- deformation shared by all layers of one shoe

@@ -106,7 +106,7 @@ class DryerWind {
  * memory-foam finger pokes, procedural footstep audio triggers, and automatic viscous stringing.
  */
 export class TactileLab {
-  constructor({ stage, rig, S, set, getAct, gel, strings, takenOff = null, audio }) {
+  constructor({ stage, rig, S, set, getAct, gel, strings, takenOff = null, audio, onReact = null }) {
     this.stage = stage;
     this.rig = rig;
     this.S = S;
@@ -116,6 +116,7 @@ export class TactileLab {
     this.strings = strings;
     this.takenOff = takenOff;
     this.audio = audio;
+    this.onReact = onReact;
 
     this.ray = new Raycaster();
     this.ndc = new Vector2();
@@ -297,6 +298,14 @@ export class TactileLab {
       });
     }
 
+    // Dressing mirror glass in `mirror` scene (allows refractive droplet splashes & hairdryer defogging!)
+    if (act?.mirror?.plane?.mesh) {
+      const mm = act.mirror.plane.mesh;
+      mm.updateMatrixWorld(true);
+      meshes.push(mm);
+      meta.set(mm, { kind: 'mirror', mirror: act.mirror, mesh: mm, sourceMesh: mm });
+    }
+
     const hits = meshes.length ? this.ray.intersectObjects(meshes, false) : [];
     if (hits.length) {
       const h = hits[0], info = meta.get(h.object);
@@ -332,6 +341,11 @@ export class TactileLab {
         const f = h.face, bc = h.barycoord;
         res.anchor = { type: 'mesh', mesh: info.mesh, idx: [f.a, f.b, f.c], bary: [bc.x, bc.y, bc.z], flipNormal };
         res.shoeHit = { shoeIdx: info.shoeIdx, pair: info.pair, part: info.part, isInside: info.isInside };
+      } else if (info.kind === 'mirror') {
+        const loc = info.mesh.worldToLocal(h.point.clone());
+        res.localXY = { x: loc.x, y: loc.y };
+        res.mirrorHit = { mirror: info.mirror, x: loc.x, y: loc.y };
+        res.anchor = { type: 'world', pos: h.point.clone(), normal: nrm.clone(), scrolls: false };
       }
       return res;
     }
@@ -466,6 +480,18 @@ export class TactileLab {
     if (act?.soak) act.soak.setBlow(0, 0, 0.05, 0);
     if (act?.foam) act.foam.poke.w = 0;
     if (act?.mistUniforms) act.mistUniforms.uBlow.value.w = 0;
+    if (act?.mirror) act.mirror.setBlow(0, 0, false);
+  }
+
+  /** Brief involuntary toe-curl flinch when cold liquid splatters directly onto a bare/socked foot. */
+  _flinchToes() {
+    if (!this.tickleSaved && this.S.toes !== 'hand') this.tickleSaved = this.S.toes;
+    for (let d = 0; d < 5; d++) this.tickleReflex[d] = 0.62 + (d % 2) * 0.14;
+    this.tickleFan = 0.25;
+    this.tickleDecay = Math.max(this.tickleDecay, 0.72);
+    if (this.S.toes !== 'hand') this.S.toes = 'hand';
+    for (let d = 0; d < 5; d++) this.S.toe[d] = this.tickleReflex[d];
+    this.S.fan = this.tickleFan;
   }
 
   _fireGel(hit) {
@@ -493,9 +519,21 @@ export class TactileLab {
       hitUv: hit.tube,
       normal: hit.normal,
       shoeHit: hit.shoeHit || null,
+      mirrorHit: hit.mirrorHit || null,
       speed: 2.25,
       volumeMl: 2.0,
-      onHit: () => this.audio.splat(0.70),
+      onHit: () => {
+        this.audio.splat(0.70);
+        if (hit.kind === 'mirror') {
+          this.onReact?.('mirror_splash');
+        } else if (hit.shoeHit?.isInside) {
+          this.onReact?.('squirt_shoe');
+        } else if (hit.kind === 'leg') {
+          this._flinchToes();
+          if (hit.leg?.motion && 'v' in hit.leg.motion) hit.leg.motion.v += (Math.random() - 0.5) * 0.22;
+          this.onReact?.('squirt_foot');
+        }
+      },
     });
   }
 
@@ -544,6 +582,7 @@ export class TactileLab {
     }
     leg.tears.rip(hit.knit.a, hit.knit.v, 0.009, 0.016);
     this.audio.rip();
+    this.onReact?.('tear');
   }
 
   _tickleAt(hit, isDown) {
@@ -566,7 +605,7 @@ export class TactileLab {
         if (this.S.toes !== 'hand') this.S.toes = 'hand';
         for (let d = 0; d < 5; d++) this.S.toe[d] = this.tickleReflex[d];
         this.S.fan = this.tickleFan;
-        if (isDown) this.audio.tickle();
+        if (isDown) { this.audio.tickle(); this.onReact?.('tickle'); }
 
         // Gentle swing impulse if seated leg
         if (hit.leg?.motion && 'v' in hit.leg.motion) {
@@ -608,10 +647,15 @@ export class TactileLab {
     if (act?.foam && act.foam.modeId === 'ice') {
       act.foam.poke.set(hit.point.x, hit.point.z, 0.045, 5.5);
     }
-    // 4. Defrost windshield condensation mist!
+    // 4. Defrost windshield condensation mist OR dressing mirror droplets & breath haze!
     if (act?.mistUniforms && act.glassMesh) {
       const gh = this.ray.intersectObject(act.glassMesh, false)[0];
       if (gh?.uv) act.mistUniforms.uBlow.value.set(1 - gh.uv.x, gh.uv.y, 0.14, 1.0);
+    }
+    if (act?.mirror && hit.kind === 'mirror' && hit.localXY) {
+      act.mirror.setBlow(hit.localXY.x, hit.localXY.y, true);
+    } else if (act?.mirror) {
+      act.mirror.setBlow(0, 0, false);
     }
     // 5. Aerodynamic push on swinging seated leg!
     for (const l of act?.legs || []) {
@@ -626,6 +670,7 @@ export class TactileLab {
     const act = this.getAct();
     for (const l of act?.legs || []) l?.tears?.clear();
     if (act?.foam) act.foam.clear();
+    if (act?.mirror) act.mirror.clearDrops();
     this.stage.still.wake();
   }
 

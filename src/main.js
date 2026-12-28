@@ -12,8 +12,10 @@ import { Strings } from './fx/strings.js';
 import { Steam } from './fx/steam.js';
 import { TakenOffShoes } from './shoe/takenoff.js';
 import { ShoeMess, COMMAND_SHOES } from './fx/wearmess.js';
+import { WearAnimator } from './fx/wearanim.js';
 import { FoleyAudio } from './interact/audio.js';
 import { TactileLab } from './interact/tools.js';
+import { ReactionBubble } from './ui/bubble.js';
 import { makePanel } from './ui/panel.js';
 
 const q = new URLSearchParams(location.search), get = (k, d) => q.get(k) || d;
@@ -41,10 +43,39 @@ const [head] = await Promise.all([loadAssets(), stage.load(), loadTextures()]);
 const takenOff = new TakenOffShoes(head);
 stage.scene.add(takenOff.group);
 const shoeMess = new ShoeMess();
+const wearAnim = new WearAnimator();
+const bubble = new ReactionBubble(document.querySelector('#rx-bubble'));
+const flushState = { value: 0, target: 0 };
 let lastWornShoe = S.shoe !== 'none' ? S.shoe : 'maryjane';
 let lastFootScene = 'foam';
 let def, act;                                        // scene definition and its running instance
-const tools = new TactileLab({ stage, rig, S, set: (o) => set(o), getAct: () => act, gel, strings, takenOff, audio });
+
+function triggerFlush(amount = 0.72) {
+  flushState.target = Math.max(flushState.target, Math.min(1, amount));
+  flushState.value = Math.max(flushState.value, Math.min(1, amount * 0.65));
+  for (const l of act?.legs || []) if (l?.U?.uFlush) l.U.uFlush.value = flushState.value;
+}
+
+function triggerReaction(event, ctx = {}) {
+  const res = bubble.react(event, {
+    scene: S.scene,
+    shoe: S.shoe,
+    ml: shoeMess.totalShoeMl(takenOff),
+    footMl: shoeMess.totalFootMl(),
+    ...ctx,
+  });
+  if (res) {
+    triggerFlush(res.flush);
+    audio.bubblePop?.(res.mood);
+  }
+  return res;
+}
+
+const tools = new TactileLab({
+  stage, rig, S, set: (o) => set(o), getAct: () => act,
+  gel, strings, takenOff, audio,
+  onReact: (ev, ctx) => triggerReaction(ev, ctx),
+});
 
 function syncTakenOff() {
   if (S.scene === 'shoe') {
@@ -66,8 +97,8 @@ function syncTakenOff() {
   takenOff.place(S.scene, S.shoe === 'none', act?.belt || 0);
 }
 
-/** Command `命令穿上`: put on the soiled (or clean) Mary Jane / Crystal Mary Jane without losing its liquid, triggering coating, strings & rim overflow! */
-function commandWear(shoeOverride = null) {
+/** Command `命令穿上`: put on the soiled (or clean) Mary Jane / Crystal Mary Jane with choreographed step-in animation, top emoji reaction bubble, coating, strings & rim overflow! */
+function commandWear(shoeOverride = null, { instant = false } = {}) {
   const targetShoe = COMMAND_SHOES.has(shoeOverride)
     ? shoeOverride
     : (S.scene === 'shoe' && COMMAND_SHOES.has(S.shoe))
@@ -79,61 +110,202 @@ function commandWear(shoeOverride = null) {
 
   // Capture exact per-shoe liquid state from the resting TakenOffShoes BEFORE rebuilding!
   if (takenOff.group.visible) shoeMess.captureFromTakenOff(takenOff);
+  const savedLoad = shoeMess.shoeLoad.map((s) => ({ ...s, color: s.color.slice(), deposits: s.deposits.map((d) => ({ ...d })) }));
+  const dirtyMl = savedLoad.reduce((sum, x) => sum + x.ml, 0);
+  const doInstant = instant || !!S.manual;
 
-  // If invoked from standalone `实体鞋` (`shoe`), transition directly into the last foot-bearing scene (`foam` / `tile` / `seat` / `ink`) wearing the dirty shoes!
+  // If invoked from standalone `实体鞋` (`shoe`), transition directly into the last foot-bearing scene (`foam` / `tile` / `mirror` / `seat` / `ink`)!
   if (S.scene === 'shoe') {
-    const dest = ['foam', 'tile', 'seat', 'ink'].includes(lastFootScene) ? lastFootScene : 'foam';
-    const savedLoad = shoeMess.shoeLoad.map((s) => ({ ...s, color: s.color.slice(), deposits: s.deposits.map((d) => ({ ...d })) }));
-    enter(dest, { shoe: targetShoe });
+    const dest = ['foam', 'tile', 'mirror', 'seat', 'ink'].includes(lastFootScene) ? lastFootScene : 'foam';
+    if (doInstant) {
+      enter(dest, { shoe: targetShoe });
+      shoeMess.shoeLoad = savedLoad;
+      sim(1 / 60);
+      shoeMess.onWear(act.legs, { shoeId: targetShoe, gel, strings, act, audio });
+      if (S.cam === 'shoes') setCam(def.cam, !S.manual);
+      dirty = true; stage.still.wake(); panel.sync();
+      return true;
+    }
+    // Enter foot scene unshod first with the exact dirty shoes restored so the user watches the full animated step-in!
+    enter(dest, { shoe: 'none' });
+    takenOff.setShoe(targetShoe);
+    takenOff.importState(savedLoad);
     shoeMess.shoeLoad = savedLoad;
+    sim(1 / 60);
+  }
+
+  if (S.shoe === targetShoe) return false;
+  if (doInstant) {
+    wearAnim.cancel(act?.legs);
+    S.shoe = targetShoe;
+    dirty = true;
+    fogState.build = 0.35;
+    gel.clear(); strings.clear(); takenOff.clearLiquid();
+    act.build();
+    syncTakenOff();
+    applyLegLook();
     sim(1 / 60);
     shoeMess.onWear(act.legs, { shoeId: targetShoe, gel, strings, act, audio });
     if (S.cam === 'shoes') setCam(def.cam, !S.manual);
-    dirty = true;
+    act.changed?.();
     stage.still.wake();
     panel.sync();
     return true;
   }
 
-  if (S.shoe === targetShoe) return false;
-  S.shoe = targetShoe;
-  dirty = true;
-  fogState.build = 0.35;
-  gel.clear(); strings.clear(); takenOff.clearLiquid();
-  act.build();
-  syncTakenOff();
-  applyLegLook();
-  sim(1 / 60); // settle exact world poses before spawning rim overflow & shoe-to-foot strings!
-  shoeMess.onWear(act.legs, { shoeId: targetShoe, gel, strings, act, audio });
-  if (S.cam === 'shoes') setCam(def.cam, !S.manual);
-  act.changed?.();
+  // Interactive choreographed put-on animation + expressive emoji bubble!
+  triggerReaction('wear', { ml: dirtyMl, shoe: targetShoe });
+  if (S.cam === 'shoes') setCam(def.cam, true);
+  let woreTriggered = false;
+  const keepOpen = !!S.open;
+  wearAnim.startWear({
+    legs: act.legs, takenOff, sceneId: S.scene, targetShoe, dirtyMl, keepOpen,
+    onBuckle: (closed) => audio.buckle(closed),
+    onSwapToWorn: () => {
+      S.shoe = targetShoe;
+      dirty = true;
+      fogState.build = 0.42;
+      gel.clear(); strings.clear(); takenOff.clearLiquid();
+      act.build();
+      syncTakenOff();
+      applyLegLook();
+      shoeMess.applyUniforms(act.legs, targetShoe);
+      act.changed?.();
+      panel.sync();
+    },
+    onSquish: (legIdx) => {
+      if (!woreTriggered) {
+        woreTriggered = true;
+        act.legs.forEach((l) => l.group.updateMatrixWorld(true));
+        shoeMess.onWear(act.legs, { shoeId: targetShoe, gel, strings, act, audio });
+      } else if (dirtyMl >= 0.4) {
+        shoeMess.spawnPeelStrings(act.legs[legIdx], legIdx, { strings, gel, audio, squeezeRim: dirtyMl >= 3.5 });
+      }
+      if (dirtyMl >= 0.4) triggerFlush(0.88);
+    },
+    onDone: () => {
+      takenOff.setOpen(!!S.open);
+      panel.sync();
+    },
+  });
   stage.still.wake();
-  panel.sync();
   return true;
 }
 
-/** Command `命令脱下`: take off Mary Jane / Crystal Mary Jane, keeping leftover shoe liquid, pulling off viscous strings & keeping soiled feet to stain ground/foam! */
-function commandRemove() {
+/** Command `命令脱下`: take off Mary Jane / Crystal Mary Jane with choreographed pull-off strings, top emoji bubble & dirty foot-to-floor staining! */
+function commandRemove({ instant = false } = {}) {
   if (!def?.panel?.includes('shoe-off') || !COMMAND_SHOES.has(S.shoe)) return false;
   const wornId = S.shoe;
   shoeMess.preferredShoe = wornId;
   lastWornShoe = wornId;
+  const dirtyMl = Math.max(shoeMess.totalShoeMl(), shoeMess.totalFootMl());
+  const doInstant = instant || !!S.manual;
 
-  S.shoe = 'none';
-  dirty = true;
-  fogState.build = 0.35;
-  // Clear worn-shoe-bound strings/rivulets (their meshes are disposed by act.build()), while preserving floor puddles & foam stains!
-  gel.clearAttached();
-  strings.clear();
-  act.build();
-  syncTakenOff();
-  applyLegLook();
-  sim(1 / 60);
-  shoeMess.onRemove(act.legs, { gel, strings, takenOff, act, audio });
-  act.changed?.();
+  if (doInstant) {
+    wearAnim.cancel(act?.legs);
+    S.shoe = 'none';
+    dirty = true;
+    fogState.build = 0.35;
+    gel.clearAttached();
+    strings.clear();
+    act.build();
+    syncTakenOff();
+    applyLegLook();
+    sim(1 / 60);
+    shoeMess.onRemove(act.legs, { gel, strings, takenOff, act, audio });
+    act.changed?.();
+    stage.still.wake();
+    panel.sync();
+    return true;
+  }
+
+  triggerReaction('remove', { ml: dirtyMl, shoe: wornId });
+  wearAnim.startRemove({
+    legs: act.legs, takenOff, sceneId: S.scene, dirtyMl,
+    onUnbuckle: () => audio.buckle(false),
+    onPeel: (i) => shoeMess.spawnPeelStrings(act.legs[i], i, { strings, gel, audio }),
+    onSwapToBare: () => {
+      S.shoe = 'none';
+      dirty = true;
+      fogState.build = 0.35;
+      gel.clearAttached();
+      strings.clear();
+      act.build();
+      syncTakenOff();
+      applyLegLook();
+      act.changed?.();
+      panel.sync();
+    },
+    onAfterSwapToBare: () => {
+      act.legs.forEach((l) => l.group.updateMatrixWorld(true));
+      shoeMess.onRemove(act.legs, { gel, strings, takenOff, act, audio });
+      // Subtle burst of warm foot/insole steam rising off freshly removed shoes!
+      for (const op of takenOff.openings()) {
+        steam.emit(op, { opacity: 0.17, width: 0.028, height: 0.048, speed: 0.030, life: 1.9 });
+      }
+    },
+    onPlant: () => {
+      const surf = S.scene === 'foam' ? (S.substrate || 'foam') : (S.scene === 'wet' ? 'wet' : 'tile');
+      audio.step(surf, false);
+    },
+    onDone: () => {
+      takenOff.setOpen(!!S.open);
+      panel.sync();
+    },
+  });
   stage.still.wake();
-  panel.sync();
   return true;
+}
+
+/** Expressive secondary command `命令踩挤`: double heel-pump + toe-squirm inside Mary Jane / Crystal Mary Jane! */
+function commandSquish() {
+  if (!COMMAND_SHOES.has(S.shoe) || !act?.legs?.length) return false;
+  const dirtyMl = Math.max(shoeMess.totalShoeMl(), shoeMess.totalFootMl());
+  triggerReaction('squish', { ml: dirtyMl, shoe: S.shoe });
+  wearAnim.startSquish({
+    legs: act.legs, dirtyMl,
+    onPulse: (legIdx) => {
+      if (dirtyMl >= 0.4) {
+        shoeMess.spawnPeelStrings(act.legs[legIdx], legIdx, { strings, gel, audio, squeezeRim: true });
+      } else {
+        audio.step('studio', true);
+      }
+      // Subtle warm vapor pulse out of the flexing shoe collar!
+      const leg = act.legs[legIdx];
+      if (leg?.root) {
+        const p = new THREE.Vector3(0, 0.068, 0.032);
+        leg.toWorld(p, 0.2);
+        steam.emit(p, { opacity: 0.15, width: 0.026, height: 0.045, speed: 0.032, life: 1.7 });
+      }
+      triggerFlush(0.85);
+    },
+  });
+  stage.still.wake();
+  return true;
+}
+
+/** Expressive secondary command `命令抬脚`: lift & angle bare/socked foot toward camera/mirror showing sole & fanning toes! */
+function commandPose() {
+  if (S.shoe !== 'none' || !act?.legs?.length) return false;
+  triggerReaction('pose', { footMl: shoeMess.totalFootMl() });
+  wearAnim.startPose({
+    legs: act.legs, sceneId: S.scene,
+    onLift: () => {
+      if (shoeMess.totalFootMl() >= 0.4) audio.squelch(0.55);
+      else audio.tickle();
+    },
+    onPlant: () => {
+      const surf = S.scene === 'foam' ? (S.substrate || 'foam') : (S.scene === 'wet' ? 'wet' : 'tile');
+      audio.step(surf, false);
+    },
+  });
+  stage.still.wake();
+  return true;
+}
+
+function commandAction() {
+  if (S.shoe === 'none') return commandPose();
+  return commandSquish();
 }
 
 function commandToggleWear() {
@@ -157,6 +329,7 @@ function applyLegLook() {
     l.U.uShoeFog.value = S.fog;
     l.U.uFogBuild.value = fogState.build;
     l.U.uFogTime.value = fogState.time;
+    if (l.U.uFlush) l.U.uFlush.value = flushState.value;
   }
 }
 
@@ -182,9 +355,9 @@ function enter(id, o) {
   const state = { ...S, speed: 1, observe: false, ...next.state, ...o, scene: id };
   if (!Object.hasOwn(SOCKS, state.foot) || !Object.hasOwn(SHOES, state.shoe)) throw Error('unknown shoe or sock');
   if (next.shod && state.shoe === 'none') throw Error(id + ' requires shoes');
-  gel.clear(); strings.clear(); steam.clear(); takenOff.clearLiquid(); shoeMess.clear();
+  gel.clear(); strings.clear(); steam.clear(); takenOff.clearLiquid(); shoeMess.clear(); wearAnim.cancel(act?.legs); bubble.hide();
   act?.dispose(); def = next; Object.assign(S, state); steam.enabled = !!S.steam; dirty = true;
-  if (['foam', 'tile', 'seat', 'ink'].includes(id)) lastFootScene = id;
+  if (['foam', 'tile', 'mirror', 'seat', 'ink'].includes(id)) lastFootScene = id;
   sound.listener.reset();
   act = def.create({ stage, head, S, set, gel, strings, steam, takenOff, audio }); act.build();
   if (S.tool !== 'orbit') tools.ensureWhole();
@@ -205,7 +378,7 @@ function set(o) {
   if ('tint' in o && !('denier' in o) && STOCKING_TINTS[o.tint]) o = { ...o, denier: STOCKING_TINTS[o.tint].denier };
   Object.assign(S, o); stage.still.wake();
   dirty ||= Object.keys(o).some((k) => !['playing', 'observe', 'blur', 'cam', 'focus', 'look', 'tool', 'gel', 'sound'].includes(k) && was[k] !== S[k]);
-  if (['foot', 'shoe', 'pair'].some((k) => S[k] !== was[k])) { gel.clear(); strings.clear(); if (S.shoe !== was.shoe) { takenOff.clearLiquid(); shoeMess.clear(); } fogState.build = 0.35; act.build(); syncTakenOff(); }
+  if (['foot', 'shoe', 'pair'].some((k) => S[k] !== was[k])) { wearAnim.cancel(act?.legs); gel.clear(); strings.clear(); if (S.shoe !== was.shoe) { takenOff.clearLiquid(); shoeMess.clear(); } fogState.build = 0.35; act.build(); syncTakenOff(); }
   else if (S.open !== was.open) { act.clasp?.(); takenOff.setOpen(!!S.open); }
   if (S.medium !== was.medium) act.setMedium?.(S.medium);
   if (S.substrate !== was.substrate) act.setSubstrate?.(S.substrate);
@@ -218,15 +391,25 @@ function set(o) {
   if (S.cam !== was.cam || S.focus !== was.focus) setCam(S.cam, !S.manual);
   act.changed?.(); panel.sync();
 }
-const panel = makePanel({ S, set, scene: () => def, act: () => act, stat, stage, tools, takenOff, shoeMess, commandToggleWear, clearAllMess });
+const panel = makePanel({ S, set, scene: () => def, act: () => act, stat, stage, tools, takenOff, shoeMess, commandToggleWear, commandAction, clearAllMess });
 enter(S.scene, Object.fromEntries(Object.entries(S).filter(([k]) => q.has(k)))); let tall = innerHeight > innerWidth;
 addEventListener('resize', () => { stage.resize(); const now = innerHeight > innerWidth; if (now !== tall && !S.manual) setCam(S.cam, false); tall = now; });      // a phone was turned
 // a phone settles its toolbars after the resize event
 new ResizeObserver(([{ target: v }]) => { if (stage.size !== `${v.clientWidth}x${v.clientHeight}`) stage.resize(); }).observe(stage.renderer.domElement);
 
 function sim(dt) {
-  dirty = false; const t0 = performance.now(); act.update(dt); tools.update(dt);
+  dirty = false; const t0 = performance.now();
+  wearAnim.update(dt, { legs: act?.legs, takenOff, S });
+  act.update(dt); tools.update(dt);
   shoeMess.update(dt, { legs: act?.legs, S, act, gel, strings, takenOff });
+  // Smoothly decay emotional/thermal rosy flush across bare skin & sheer thin stockings
+  if (flushState.target > 0.002 || flushState.value > 0.002) {
+    flushState.target *= Math.exp(-dt / 9.5);
+    if (flushState.target < 0.002) flushState.target = 0;
+    flushState.value += (flushState.target - flushState.value) * Math.min(1, dt * 4.2);
+    if (flushState.value < 0.002) flushState.value = 0;
+    for (const l of act?.legs || []) if (l?.U?.uFlush) l.U.uFlush.value = flushState.value;
+  }
   // Accumulate warm inner condensation fog inside enclosed transparent shoes & rainbag (defrosted by hairdryer!)
   const hasEnclosedClear = (act?.legs || []).some((l) => l?.Shoe?.clear || l?.Shoe?.rainbag);
   if (hasEnclosedClear) {
@@ -254,11 +437,12 @@ function draw() { rig.update(); act.draw?.(); stage.draw(rig.controls.target, so
 let last = performance.now(), hud = 0;
 function frame(t) {
   requestAnimationFrame(frame); if (S.manual) return; const dt = Math.min(0.05, Math.max(0.001, (t - last) / 1000)); last = t;
-  if (S.playing) act.advance(dt);
+  if (S.playing && !wearAnim.active) act.advance(dt);
   const c0 = performance.now();
   const hasPassiveSteam = (S.playing || S.observe) && (takenOff.group.visible || S.shoe === 'rainbag');
-  const busy = S.playing || S.observe || dirty || tools.busy || shoeMess.active || steam.enabled || steam.active || hasPassiveSteam || !!rig.trip || !!rig.anim;
-  if (S.playing || S.observe || tools.busy || shoeMess.active || steam.enabled || steam.active || hasPassiveSteam) sim(dt); else if (dirty) sim(1 / 60);
+  const mirrorBusy = !!(act?.mirror?.dropCount);
+  const busy = S.playing || S.observe || dirty || tools.busy || shoeMess.active || wearAnim.active || flushState.value > 0.005 || mirrorBusy || steam.enabled || steam.active || hasPassiveSteam || !!rig.trip || !!rig.anim;
+  if (S.playing || S.observe || tools.busy || shoeMess.active || wearAnim.active || flushState.value > 0.005 || mirrorBusy || steam.enabled || steam.active || hasPassiveSteam) sim(dt); else if (dirty) sim(1 / 60);
   rig.go(dt);
   if (busy) stage.still.wake(); else rig.update();
   if (busy || !stage.still.next(rig.controls.target, soft())) { stage.adapt(t); draw(); } else stage.last = t;
@@ -268,7 +452,7 @@ function frame(t) {
 requestAnimationFrame(frame);
 
 /** scripted capture: deterministic stepping, used by tools/ */
-window.shoefit = { THREE, S, stat, stage, rig, sound, SCENES, set, draw, gel, strings, steam, takenOff, shoeMess, tools, audio, commandWear, commandRemove, commandToggleWear, get act() { return act; }, get legs() { return act.legs; }, renderer: stage.renderer,
+window.shoefit = { THREE, S, stat, stage, rig, sound, SCENES, set, draw, gel, strings, steam, takenOff, shoeMess, wearAnim, bubble, tools, audio, commandWear, commandRemove, commandToggleWear, commandSquish, commandPose, commandAction, triggerReaction, triggerFlush, get act() { return act; }, get legs() { return act.legs; }, renderer: stage.renderer,
   /** jump to a state and settle it: {scene, foot, shoe, pair, open, cam, phase, warm: frames, view} */
   goto({ warm = 50, view, phase = S.phase, ...o }) {
     S.manual = true; S.playing = S.observe = false; set(o); act.seek?.(); for (let i = warm; i >= 0; i--) { S.phase = phase - i / 84; sim(1 / 60); }
