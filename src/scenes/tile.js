@@ -10,6 +10,7 @@ const cams = {
   graze: { name: '掠射', from: [0.62, 0.115, -0.46], at: [0.04, 0.012, 0.03], path: true },
   sole: { name: '足底', from: [0.30, 0.050, -0.42], at: [0.03, 0.060, 0.06], path: true },
   top: { name: '俯视', from: [0.20, 0.98, -0.02], at: [0.02, 0, 0.06], path: true },
+  shoes: { name: '鞋旁', from: [0.22, 0.56, 0.40], at: [-0.25, 0.040, 0.02], path: false },
 };
 // Each foot steps ahead and comes back later, so its print lies in the open for some seconds before it is covered again.
 export const STEPS = [{ leg: 0, at: 1.2, take: 1.5, dz: 0.27, dx: 0.012 }, { leg: 1, at: 5.4, take: 1.5, dz: 0.24 }, { leg: 0, at: 9.6, take: 1.6, dz: -0.27, dx: -0.012 }, { leg: 1, at: 13.2, take: 1.6, dz: -0.24 }], LOOP = 16.8;

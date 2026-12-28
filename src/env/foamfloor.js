@@ -77,15 +77,15 @@ export function makeFoamFloor(foam) {
 
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', /* glsl */`#include <common>
-        uniform sampler2D tFoam;
-        uniform float uBelt, uTravel, uPadMm, uMode, uGlow;
+        uniform sampler2D tFoam, tStain;
+        uniform float uBelt, uTravel, uPadMm, uMode, uGlow, uHasStain;
         uniform vec3 uSize;
         varying vec3 vWPos;
         varying vec2 vPadUv;
         varying float vEdgeMask;
         float fh2(vec2 p){ vec3 q = fract(p.xyx * vec3(.1031, .1030, .0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
         float fv2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3. - 2.*f); return mix(mix(fh2(i), fh2(i + vec2(1., 0.)), f.x), mix(fh2(i + vec2(0., 1.)), fh2(i + 1.), f.x), f.y); }
-        vec4 fData; float fDep, fBulge, fWarm, fGrain, fMelt, fRim, fSpark; vec2 fSlope;`)
+        vec4 fData, fStain; float fDep, fBulge, fWarm, fGrain, fMelt, fRim, fSpark, fStainA; vec2 fSlope;`)
       .replace('#include <color_fragment>', /* glsl */`#include <color_fragment>
         {
           vec2 st = vec2(vWPos.x, vWPos.z + uTravel);
@@ -147,6 +147,18 @@ export function makeFoamFloor(foam) {
             col = mix(col, vec3(0.86, 0.94, 0.99), fRim * 0.32 * frost);
             diffuseColor.rgb = col * mix(1.0, 0.72 + 0.28 * cavAO, fMelt);
           }
+          // Glossy wet liquid footprint & overflow stain transferred from soiled unshod feet
+          fStain = vec4(0.0); fStainA = 0.0;
+          if (uHasStain > 0.5 && q.y > 0.002 && q.y < 0.998) {
+            fStain = texture2D(tStain, q);
+            fStainA = clamp(fStain.a * vEdgeMask, 0.0, 1.0);
+            if (fStainA > 0.01) {
+              float dampBase = uMode < 1.5 ? (1.0 - 0.38 * smoothstep(0.02, 0.60, fStainA)) : 1.0;
+              float tintMix = smoothstep(0.04, 0.85, fStainA) * (0.45 + 0.48 * smoothstep(0.08, 0.70, fStainA));
+              vec3 wetCol = mix(diffuseColor.rgb * dampBase, fStain.rgb * (0.86 + 0.14 * fGrain), tintMix);
+              diffuseColor.rgb = mix(diffuseColor.rgb, wetCol, smoothstep(0.01, 0.22, fStainA));
+            }
+          }
         }`)
       .replace('#include <roughnessmap_fragment>', /* glsl */`#include <roughnessmap_fragment>
         if (uMode < 0.5) {
@@ -155,7 +167,8 @@ export function makeFoamFloor(foam) {
           roughnessFactor = mix(0.94, 0.68, fDep * 0.55) + (fGrain - 0.5) * 0.14;
         } else {
           roughnessFactor = mix(0.44 + (fGrain - 0.5) * 0.16, 0.028, fMelt);
-        }`)
+        }
+        if (fStainA > 0.01) roughnessFactor = mix(roughnessFactor, 0.055, smoothstep(0.04, 0.55, fStainA));`)
       .replace('#include <normal_fragment_maps>', /* glsl */`#include <normal_fragment_maps>
         {
           // Combine exact GPU heightfield slope + micro-grain texture into view-space normal (smooth mirror inside melted ice!)
@@ -200,6 +213,11 @@ export function makeFoamFloor(foam) {
           // View-dependent shimmering quartz micro-glints on dry sunlit sand grains
           float glint = fSpark * pow(max(dot(wr, normalize(vec3(0.30, 0.91, 0.28))), 0.0), 32.0);
           outgoingLight += vec3(1.0, 0.95, 0.84) * glint * 1.35;
+        }
+        if (fStainA > 0.02) {
+          vec3 keyL = normalize(vec3(0.28, 0.92, 0.26));
+          float wetGlint = pow(max(dot(wr, keyL), 0.0), 150.0) * 2.8 + pow(max(dot(wr, normalize(vec3(0.34, 0.32, 0.88))), 0.0), 75.0) * 1.1;
+          outgoingLight += vec3(1.0, 0.995, 0.985) * wetGlint * smoothstep(0.05, 0.55, fStainA) * (0.45 + 0.55 * fres);
         }
       }
       #include <opaque_fragment>`);

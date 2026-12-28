@@ -5,6 +5,8 @@ import { wetted } from './wet.js';
 // ---------------------------------------------------------------- knits: yarn coordinates come from the baked sock tube
 const KNIT_PARS = /* glsl */`
 uniform float uCuff; uniform float uDenier; uniform sampler2D tNor; uniform sampler2D tDet; uniform sampler2D tRgh;
+uniform vec4 uMess, uMess2;
+float gMessMask = 0.;
 float ang(){ return atan(vKnit.y, vKnit.x) / 6.2831853; }
 vec2 dA(float a){ float b = fract(a + .5); vec2 g = vec2(dFdx(a), dFdy(a)), h = vec2(dFdx(b), dFdy(b)); return dot(g,g) < dot(h,h) ? g : h; }   // no derivative spike at the seam
 float course(float footprint){ return exp2(-4.1*footprint*footprint); }
@@ -21,8 +23,17 @@ const THICK = {
   float yarn = dot(textureGrad(tDet, kuv, kx, ky).rgb, vec3(.333))/.24;       // melange: slub contrast only, colour stays white
   float rib = (.72+.28*inCuff)*cos(6.2831853*ku/3.)*course(kfw*50.);
   float ao = (.96+.058*rib)*mix(.96, mix(.72, 1., kgap), kfade)*mix(1., clamp(yarn, .55, 1.35), .16); ao *= 1. - .22*welt; ao *= 1. - .14*smoothstep(0., .003, vPress);
-  diffuseColor.rgb *= vec3(ao, ao*.993, ao*.98);`,
-  rough: 'roughnessFactor = clamp(roughnessFactor*mix(.8, 1.15, textureGrad(tRgh, kuv, kx, ky).r), .5, 1.);',
+  diffuseColor.rgb *= vec3(ao, ao*.993, ao*.98);
+  if (uMess.w > .001) {
+    float nM = vn(vRest * vec3(46., 42., 46.) + vec3(1.4, 0.5, 2.7));
+    float reach = uMess2.x;
+    float lowFoot = 1. - smoothstep(reach * .50, reach + .020 * (nM - .3), vRest.y);
+    float patchM = smoothstep(.16, .76, nM * .75 + (1. - smoothstep(0., .022, vRest.y)) * .55);
+    gMessMask = clamp(lowFoot * patchM * uMess.w, 0., 1.);
+    vec3 mCol = mix(diffuseColor.rgb * .56, uMess.rgb * 1.02, clamp(uMess2.y * (.48 + .52 * gMessMask), 0., .92));
+    diffuseColor.rgb = mix(diffuseColor.rgb, mCol, gMessMask * (.45 + .50 * uMess2.y));
+  }`,
+  rough: 'roughnessFactor = clamp(roughnessFactor*mix(.8, 1.15, textureGrad(tRgh, kuv, kx, ky).r), .5, 1.); if (gMessMask > .01) roughnessFactor = mix(roughnessFactor, .09, gMessMask);',
   normal: /* glsl */`{ vec2 m = textureGrad(tNor, kuv, kx, ky).xy*2.-1.; normal = mapN(-vViewPosition, normal, kx, ky, m*.75);
   normal = bumpN(-vViewPosition, normal, kh*.00018*kfade + .00016*rib - welt*.0006); }`,
 };
@@ -94,9 +105,19 @@ const THIN = {
   vec3 tear = evalTears(ang(), vKnit.z, kfw*232.);
   run.x = max(run.x, tear.z); run.y = max(run.y, tear.y);
   float rung = mix(.30, smoothstep(.55, .95, abs(cos(3.14159265*kr))), course(fwidth(kr)));
-  diffuseColor.rgb *= (1. + .45*(kgap - .62)*kfade + .055*cos(6.2831853*kr)*kfade)*(1. - .14*tear.y);`,
-  rough: 'roughnessFactor = clamp(roughnessFactor*mix(.75, 1.2, textureGrad(tRgh, kuv, kx, ky).r) - .30*open, .25, 1.);',
-  phys: 'material.sheenColor *= mix(vec3(.08, .08, .10), vec3(1.), smoothstep(.04, .55, dot(uStockCol, vec3(.3333))));',
+  diffuseColor.rgb *= (1. + .45*(kgap - .62)*kfade + .055*cos(6.2831853*kr)*kfade)*(1. - .14*tear.y);
+  if (uMess.w > .001) {
+    float nM = vn(vRest * vec3(50., 46., 50.) + vec3(1.8, 0.4, 2.3));
+    float reach = uMess2.x;
+    float lowFoot = 1. - smoothstep(reach * .50, reach + .018 * (nM - .3), vRest.y);
+    float patchM = smoothstep(.15, .74, nM * .72 + (1. - smoothstep(0., .022, vRest.y)) * .58);
+    gMessMask = clamp(lowFoot * patchM * uMess.w, 0., 1.);
+    // Wet cling translucency + creamy/cherry/honey/ink tint on thin stocking
+    vec3 mCol = mix(diffuseColor.rgb * .76, uMess.rgb * 1.04, clamp(uMess2.y * (.52 + .48 * gMessMask), 0., .94));
+    diffuseColor.rgb = mix(diffuseColor.rgb, mCol, gMessMask * (.45 + .52 * uMess2.y));
+  }`,
+  rough: 'roughnessFactor = clamp(roughnessFactor*mix(.75, 1.2, textureGrad(tRgh, kuv, kx, ky).r) - .30*open, .25, 1.); if (gMessMask > .01) roughnessFactor = mix(roughnessFactor, .07, gMessMask);',
+  phys: 'material.sheenColor *= mix(vec3(.08, .08, .10), vec3(1.), smoothstep(.04, .55, dot(uStockCol, vec3(.3333)))); if (gMessMask > .01) material.specularColorBlended *= 1. + .95*gMessMask;',
   normal: /* glsl */`{ vec2 m = textureGrad(tNor, kuv, kx, ky).xy*2.-1.; normal = mapN(-vViewPosition, normal, kx, ky, m*.52);
   normal = bumpN(-vViewPosition, normal, kh*.000039*kfade*(1.-run.x) + seam*.00016 + run.y*.00014 + tear.y*.00024); }`,
   end: /* glsl */`

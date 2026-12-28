@@ -23,7 +23,7 @@
     <div id="sub-gel" class="strip sub" data-group="gel" aria-label="液柱" hidden></div>
     <div class="strip main">
       <div class="tools" data-group="tool"></div>
-      <div class="acts"><button id="steam" data-icon="steam">热气</button><button id="sound" data-icon="mute">音效</button><button id="clearfx" data-icon="clear">清理痕迹</button></div>
+      <div class="acts"><button id="wear-cmd" data-icon="shoe" hidden>命令穿上</button><button id="steam" data-icon="steam">热气</button><button id="sound" data-icon="mute">音效</button><button id="clearfx" data-icon="clear">清理痕迹</button></div>
     </div>
   </section>
   <button id="open-panel" class="glass" data-icon="tune" aria-controls="panel" aria-expanded="false">参数</button>
@@ -38,7 +38,7 @@
       <div class="row" data-label="鞋" data-group="shoe" data-out="grid"></div>
       <div class="row" data-label="数量" data-group="pair" data-in="pair"><button value="one">单只</button><button value="both">双只</button></div>
       <div class="row" data-label="脚趾" data-group="toes" data-out="grid shoe-solo"></div>
-      <div class="acts"><button id="unbuckle" data-out="grid">解开搭扣</button><button id="snag" data-out="grid shoe-solo">勾丝</button></div>
+      <div class="acts"><button id="wear-cmd-panel" data-out="grid" hidden>命令穿上</button><button id="unbuckle" data-out="grid">解开搭扣</button><button id="snag" data-out="grid shoe-solo">勾丝</button></div>
     </section>
     <section class="grp"><h2>场景</h2>
       <div class="row" data-label="热图" data-group="heat" data-in="heat"><button value="gap">间隙</button><button value="press">压入</button><button value="load">足底压强</button></div>

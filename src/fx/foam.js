@@ -13,7 +13,7 @@ import { Underside, underGLSL } from './underside.js';
  *   state.b  volume-conserving displaced bulge rim pushed up around depressed zones (mm)
  *   state.a  thermal warmth / meltwater trace (0..1)
  */
-const LENGTH = 2.2, WIDTH = 0.72, N = [1024, 320];
+const LENGTH = 2.2, WIDTH = 0.72, N = [1024, 320], SN = [1024, 320];
 const VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
 
 export const FOAM_MODES = {
@@ -34,12 +34,24 @@ export class Foam {
       t.texture.wrapS = RepeatWrapping;
       return t;
     };
+    const makeStain = () => {
+      const t = new WebGLRenderTarget(SN[0], SN[1], {
+        type: FloatType, format: RGBAFormat,
+        minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false,
+      });
+      t.texture.wrapS = RepeatWrapping;
+      return t;
+    };
     this.under = new Underside(renderer, { length: LENGTH, width: WIDTH, center, size: N });
     this.state = [make(), make()];
+    this.stain = [makeStain(), makeStain()];
+    this.hasStain = false;
     this.wets = [{ value: 1 }, { value: 1 }];
     const cfg = FOAM_MODES[this.modeId];
     this.uniforms = {
       tFoam: { value: this.state[0].texture },
+      tStain: { value: this.stain[0].texture },
+      uHasStain: { value: 0 },
       uBelt: { value: 0 },
       uTravel: { value: 0 },
       uSize: { value: new Vector3(LENGTH, WIDTH, center) },
@@ -56,6 +68,76 @@ export class Foam {
       uPoke: { value: new Vector4(0, 0, 0.032, 0) }, // worldX, worldZ, radius m, depth mm
     };
     this.poke = this.own.uPoke.value;
+    this.stainOwn = {
+      tStainPrev: { value: null },
+      tSole: { value: this.under.target.texture },
+      uBelt: this.uniforms.uBelt,
+      uSize: this.uniforms.uSize,
+      uPadMm: this.uniforms.uPadMm,
+      uDt: { value: 0 },
+      uFootStain0: { value: new Vector4(0.985, 0.968, 0.925, 0) }, // leg 0 (right, side +1): rgb, transferRate
+      uFootStain1: { value: new Vector4(0.985, 0.968, 0.925, 0) }, // leg 1 (left,  side -1): rgb, transferRate
+      uFootX: { value: new Vector2(0.066, -0.066) },
+      uSplatPos: { value: new Vector4(0, 0, 0.025, 0) }, // worldX, worldZ, radius m, alpha
+      uSplatCol: { value: new Vector4(0.985, 0.968, 0.925, 0.8) }, // rgb, opacity
+    };
+    this.stainPass = new FullScreenQuad(new ShaderMaterial({
+      depthTest: false, depthWrite: false,
+      vertexShader: VERT,
+      uniforms: this.stainOwn,
+      fragmentShader: /* glsl */`
+        varying vec2 vUv;
+        ${underGLSL}
+        uniform sampler2D tStainPrev;
+        uniform float uPadMm, uDt;
+        uniform vec4 uFootStain0, uFootStain1, uSplatPos, uSplatCol;
+        uniform vec2 uFootX;
+        void main() {
+          vec4 st = texture2D(tStainPrev, vUv);
+          vec2 px = vec2(1.0 / ${SN[0].toFixed(1)}, 1.0 / ${SN[1].toFixed(1)});
+          // Subtle 4-neighbor capillary bleed so stained footprint contours stay velvety-smooth (zero texel stair-steps)
+          vec4 nb = 0.25 * (
+            texture2D(tStainPrev, vUv + vec2(px.x, 0.0)) + texture2D(tStainPrev, vUv - vec2(px.x, 0.0)) +
+            texture2D(tStainPrev, vUv + vec2(0.0, px.y)) + texture2D(tStainPrev, vUv - vec2(0.0, px.y))
+          );
+          if (nb.a > 0.005 || st.a > 0.005) {
+            float k = clamp(uDt * 2.2, 0.0, 0.14);
+            st.a = mix(st.a, nb.a, k);
+            if (nb.a > 0.01) st.rgb = st.a > 0.01 ? mix(st.rgb, nb.rgb, k * clamp(nb.a / (st.a + nb.a), 0.0, 1.0)) : nb.rgb;
+          }
+          vec2 wp = vec2((vUv.y - 0.5) * uSize.y + uSize.z, along(vUv));
+          // 1. Transfer sticky/wet liquid directly from dirty bare/socked foot contact (exact 5-toe & heel shape!)
+          vec4 f = soleAt(vUv);
+          float pen = clamp(uPadMm - f.r, 0.0, uPadMm);
+          float touch = smoothstep(0.6, 3.0, pen);
+          if (touch > 0.01) {
+            float d0 = abs(wp.x - uFootX.x), d1 = abs(wp.x - uFootX.y);
+            vec4 src = d0 <= d1 ? uFootStain0 : uFootStain1;
+            if (src.w > 0.001) {
+              float addA = touch * src.w * (1.0 - exp(-uDt * 9.5));
+              float nextA = clamp(st.a + addA * (1.0 - st.a * 0.65), 0.0, 1.0);
+              float mixW = nextA > 1e-4 ? clamp(addA / (nextA + 0.08), 0.0, 1.0) : 0.0;
+              st.rgb = st.a < 0.01 ? src.rgb : mix(st.rgb, src.rgb, mixW);
+              st.a = nextA;
+            }
+          }
+          // 2. Punctual overflow drip / puddle stain dropped onto foam/sand/ice
+          if (uSplatPos.w > 0.001) {
+            vec2 dp = wp - uSplatPos.xy;
+            float r2 = max(uSplatPos.z * uSplatPos.z, 1e-5);
+            float g = uSplatPos.w * exp(-dot(dp, dp) / r2);
+            if (g > 0.01) {
+              float nextA = clamp(st.a + g * (1.0 - st.a * 0.5), 0.0, 1.0);
+              st.rgb = st.a < 0.01 ? uSplatCol.rgb : mix(st.rgb, uSplatCol.rgb, clamp(g / (nextA + 0.05), 0.0, 1.0));
+              st.a = nextA;
+            }
+          }
+          // Clear wrapping belt seam far behind the walker
+          if (abs(along(vUv)) > 0.5 * uSize.x - 0.12) st = vec4(0.0);
+          gl_FragColor = max(st, 0.0);
+        }
+      `,
+    }));
 
     this.pass = new FullScreenQuad(new ShaderMaterial({
       depthTest: false, depthWrite: false,
@@ -160,11 +242,45 @@ export class Foam {
     return cfg;
   }
 
+  clearStain() {
+    const { renderer: r } = this, was = r.getRenderTarget(), c = r.getClearColor(new Color()), a = r.getClearAlpha();
+    r.setClearColor(0, 0);
+    for (const t of this.stain) { r.setRenderTarget(t); r.clear(); }
+    r.setRenderTarget(was); r.setClearColor(c, a);
+    this.hasStain = false;
+    this.uniforms.uHasStain.value = 0;
+    this.stainOwn.uFootStain0.value.w = 0;
+    this.stainOwn.uFootStain1.value.w = 0;
+    this.stainOwn.uSplatPos.value.w = 0;
+  }
+
+  /** Set active per-foot liquid transfer onto the foam/sand/ice (0 = right leg, 1 = left leg). */
+  setFootStain(legIdx, colorArr, strength, worldX) {
+    const u = legIdx === 0 ? this.stainOwn.uFootStain0.value : this.stainOwn.uFootStain1.value;
+    u.set(colorArr[0], colorArr[1], colorArr[2], strength);
+    if (legIdx === 0) this.stainOwn.uFootX.value.x = worldX;
+    else this.stainOwn.uFootX.value.y = worldX;
+    if (strength > 0.001) { this.hasStain = true; this.uniforms.uHasStain.value = 1; }
+  }
+
+  /** Stamp an overflow liquid puddle/drip stain onto the foam/sand/ice at world (wx, wz). */
+  splatStain(wx, wz, radius, colorArr, alpha = 0.72) {
+    this.stainOwn.uSplatPos.value.set(wx, wz, radius, alpha);
+    this.stainOwn.uSplatCol.value.set(colorArr[0], colorArr[1], colorArr[2], 1);
+    this.hasStain = true;
+    this.uniforms.uHasStain.value = 1;
+  }
+
   clear() {
     const { renderer: r } = this, was = r.getRenderTarget(), c = r.getClearColor(new Color()), a = r.getClearAlpha();
     r.setClearColor(0, 0);
-    for (const t of this.state) { r.setRenderTarget(t); r.clear(); }
+    for (const t of [...this.state, ...this.stain]) { r.setRenderTarget(t); r.clear(); }
     r.setRenderTarget(was); r.setClearColor(c, a);
+    this.hasStain = false;
+    this.uniforms.uHasStain.value = 0;
+    this.stainOwn.uFootStain0.value.w = 0;
+    this.stainOwn.uFootStain1.value.w = 0;
+    this.stainOwn.uSplatPos.value.w = 0;
   }
 
   wade(legs) {
@@ -184,14 +300,27 @@ export class Foam {
     this.pass.render(r);
     state.reverse();
     u.tFoam.value = state[0].texture;
+    // Run GPU footprint-stain pass ONLY when dirty feet or overflow stains are active (0 ms overhead when clean!)
+    if (this.hasStain || this.stainOwn.uFootStain0.value.w > 0.001 || this.stainOwn.uFootStain1.value.w > 0.001 || this.stainOwn.uSplatPos.value.w > 0.001) {
+      this.stainOwn.uDt.value = own.uDt.value;
+      this.stainOwn.tStainPrev.value = this.stain[0].texture;
+      r.setRenderTarget(this.stain[1]);
+      this.stainPass.render(r);
+      this.stain.reverse();
+      u.tStain.value = this.stain[0].texture;
+      u.uHasStain.value = 1;
+      this.stainOwn.uSplatPos.value.w = 0;
+    }
     r.setRenderTarget(was);
     r.autoClear = ac;
   }
 
   dispose() {
     this.under.dispose();
-    for (const t of this.state) t.dispose();
+    for (const t of [...this.state, ...this.stain]) t.dispose();
     this.pass.material.dispose();
     this.pass.dispose();
+    this.stainPass.material.dispose();
+    this.stainPass.dispose();
   }
 }

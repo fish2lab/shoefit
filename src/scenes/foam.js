@@ -9,6 +9,7 @@ const cams = {
   print: { name: '压痕', from: [0.46, 0.44, -0.34], at: [0.066, 0.005, -0.02], path: true },
   graze: { name: '低掠', from: [0.58, 0.11, -0.42], at: [0.04, 0.015, 0.02], path: true },
   top:   { name: '俯视', from: [0.16, 0.94, 0.02], at: [0.02, 0.0, 0.04], path: true },
+  shoes: { name: '鞋旁', from: [0.22, 0.56, 0.40], at: [-0.25, 0.040, 0.02], path: false },
 };
 
 // Both feet press deeply into the foam first (0..0.9s), then foot 0 lifts and steps forward exposing its crisp 5-toe/heel cavity!

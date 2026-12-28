@@ -6,7 +6,8 @@ import { wetted } from './wet.js';
 // (MIT). Charts fitted to this mesh, independent of the editor's native UVs.
 const SKIN = {
   pars: /* glsl */`
-  varying float vThick; uniform vec4 uToe[5], uRay[5], uKnuckle[5];
+  varying float vThick; uniform vec4 uToe[5], uRay[5], uKnuckle[5], uMess, uMess2;
+  float gMessMask = 0.;
   float bell(float t){ return exp(-t*t); }
   int toeAt(float x){ return x < -11. ? 0 : x < 5. ? 1 : x < 18. ? 2 : x < 31. ? 3 : 4; }
   // Nail centre (x,z), half width and projected half length. The little toes
@@ -90,13 +91,23 @@ const SKIN = {
       relief += (.095*nail-.068*rim-.10*crease)*far;
     }
   }
-  diffuseColor.rgb *= 1.+.077*bloom+.065*fleck+.07*pores;`,
+  diffuseColor.rgb *= 1.+.077*bloom+.065*fleck+.07*pores;
+  if (uMess.w > .001) {
+    float nM = vn(vRest * vec3(48., 44., 48.) + vec3(1.7, 0.3, 2.9));
+    float reach = uMess2.x;
+    float lowFoot = (1. - smoothstep(reach * .55, reach + .018 * (nM - .3), vRest.y)) * smoothstep(.005, .045, vRest.z + .015);
+    float patchM = smoothstep(.18, .78, nM * .75 + (1. - smoothstep(0., .018, vRest.y)) * .55);
+    gMessMask = clamp(lowFoot * patchM * uMess.w, 0., 1.);
+    vec3 mCol = mix(diffuseColor.rgb * .62, uMess.rgb * 1.02, clamp(uMess2.y * (.45 + .55 * gMessMask), 0., .92));
+    diffuseColor.rgb = mix(diffuseColor.rgb, mCol, gMessMask * (.38 + .56 * uMess2.y));
+  }`,
   rough: /* glsl */`
   roughnessFactor = mix(.47 + .09*sole + .095*fleck + .065*pores - .04*pulse,
-                        .34 + .055*fleck, nail);`,
+                        .34 + .055*fleck, nail);
+  if (gMessMask > .01) roughnessFactor = mix(roughnessFactor, .065, gMessMask);`,
   normal: /* glsl */`
   normal = bumpN(-vViewPosition,normal,.001*(relief+(1.-nail)*(.043*pores+.036*fleck)));`,
-  phys: 'material.specularColorBlended *= 1. + .40*nail;',
+  phys: 'material.specularColorBlended *= 1. + .40*nail + .85*gMessMask;',
 };
 
 // e-folding depth of red, green, blue in flesh, metres: red from the measured diffuse mean free path of skin (3.7 mm, Jensen 2001) up to what a torch

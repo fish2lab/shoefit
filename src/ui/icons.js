@@ -15,6 +15,7 @@ const PATHS = {
   hide: '<path d="M6 7.300C3.700 9.200 2.500 12 2.500 12S6 18.500 12 18.500c1.700 0 3.200-.5 4.500-1.200M9.800 5.700c.7-.1 1.400-.2 2.200-.2 6 0 9.500 6.500 9.500 6.500s-.9 1.700-2.600 3.400M4 4l16 16"/>',
   close: '<path d="m6.500 6.500 11 11M17.500 6.500l-11 11"/>',
   prev: '<path d="m14.500 6-6 6 6 6"/>', next: '<path d="m9.500 6 6 6-6 6"/>', fold: '<path d="m6 9.500 6 6 6-6"/>',
+  shoe: '<path d="M3 16.500h17.500c.6 0 1-.5.9-1.1-.4-2.1-2.5-3.4-5.2-3.7-2.2-.3-4.2-1.8-5.3-4.2L9.5 5 5.2 6.8C4 8.5 3 11.4 3 16.500zM7 11.5h6"/>',
 };
 /** Puts an icon in front of a button's text; without `text` the button keeps the label it has. */
 export function dress(button, icon, text = button.textContent) {

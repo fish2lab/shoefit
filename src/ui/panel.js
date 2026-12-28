@@ -8,6 +8,7 @@ import { GEL_STYLES } from '../fx/gel.js';
 import { FOAM_MODES } from '../fx/foam.js';
 import { STOCKING_TINTS } from '../materials/index.js';
 import { TOOLS } from '../interact/tools.js';
+import { COMMAND_SHOES } from '../fx/wearmess.js';
 import { dress } from './icons.js';
 import { makeSheet, makeStrips, reveal } from './sheet.js';
 
@@ -21,7 +22,7 @@ const buttons = (g, list) => { g.style.setProperty('--em', Math.max(...list.map(
 const press = (b, on) => { b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); };
 
 /** Controls. Rows are filled from the scene, sock, shoe and tactile registries. */
-export function makePanel({ S, set, scene, act, stat, stage, tools }) {
+export function makePanel({ S, set, scene, act, stat, stage, tools, takenOff, shoeMess, commandToggleWear, clearAllMess }) {
   buttons($('#scenes'), SCENES.filter((s) => !s.offline || s.id === S.scene).map((s) => [s.id, s.name]));
   buttons($('[data-group=look]'), Object.entries(LOOKS).map(([k, v]) => [k, v.name]));
   const toeOpts = Object.entries(POSES).map(([k, v]) => [k, v.name]);
@@ -51,7 +52,9 @@ export function makePanel({ S, set, scene, act, stat, stage, tools }) {
   $('#unbuckle').onclick = () => set({ open: !S.open });
   $('#snag').onclick = () => set({ runs: (S.runs + 1) % 4 });
   $('#again').onclick = () => act().again?.();
-  $('#clearfx').onclick = () => { tools?.clearFx(); act().again?.(); };
+  $('#clearfx').onclick = () => { tools?.clearFx(); clearAllMess?.(); act().again?.(); syncWearCmd(); };
+  $('#wear-cmd').onclick = () => commandToggleWear?.();
+  $('#wear-cmd-panel').onclick = () => commandToggleWear?.();
   $('#steam').onclick = () => set({ steam: !S.steam });
   $('#sound').onclick = () => set({ sound: !S.sound });
   const cycle = (d) => { const solo = scene().panel.includes('shoe-solo'), list = solo ? SOLO : COMBOS; set(list[(list.findIndex((c) => c.shoe === S.shoe && (solo || c.foot === S.foot)) + d + list.length) % list.length]); };
@@ -71,7 +74,34 @@ export function makePanel({ S, set, scene, act, stat, stage, tools }) {
     else if (e.key >= '1' && e.key <= '6') { const id = Object.keys(TOOLS)[+e.key - 1]; if (id) set({ tool: id }); }
   });
 
-  let tool = null, scened = null, rest = 0;
+  let tool = null, scened = null, rest = 0, lastCmdText = '';
+  function syncWearCmd() {
+    const d = scene(), has = (k) => d.panel.includes(k);
+    const dockBtn = $('#wear-cmd'), panelBtn = $('#wear-cmd-panel');
+    const isSolo = has('shoe-solo');
+    const canOff = has('shoe-off');
+    const activeShoe = isSolo ? S.shoe : (S.shoe === 'none' ? (takenOff?.shoeId || shoeMess?.preferredShoe || 'maryjane') : S.shoe);
+    const supported = COMMAND_SHOES.has(activeShoe) && (isSolo || canOff);
+    if (!supported) {
+      dockBtn.hidden = true;
+      panelBtn.hidden = true;
+      return;
+    }
+    const wantWear = isSolo || S.shoe === 'none';
+    const ml = shoeMess ? shoeMess.totalShoeMl(takenOff) : 0;
+    const mlTag = ml >= 0.2 ? ` (${ml.toFixed(ml >= 10 ? 0 : 1)}ml)` : '';
+    const label = (wantWear ? '命令穿上' : '命令脱下') + mlTag;
+    const dirtyHighlight = ml >= 0.2;
+    dockBtn.hidden = false;
+    panelBtn.hidden = false;
+    if (label !== lastCmdText) {
+      dress(dockBtn, 'shoe', label);
+      panelBtn.textContent = label;
+      lastCmdText = label;
+    }
+    press(dockBtn, dirtyHighlight);
+    press(panelBtn, dirtyHighlight);
+  }
   function sync() {
     const d = scene(), has = (k) => d.panel.includes(k);
     if (shown !== d) {
@@ -99,6 +129,7 @@ export function makePanel({ S, set, scene, act, stat, stage, tools }) {
     const tintLabel = SOCKS[S.foot].veil && S.tint !== 'white' ? `(${STOCKING_TINTS[S.tint]?.name})` : '';
     $('#name').textContent = has('grid') ? '' : has('shoe-solo') ? `实体鞋 · ${SHOES[S.shoe].name}` : `${SOCKS[S.foot].name}${tintLabel} · ${SHOES[S.shoe].name}`;
     $('#combo').hidden = has('grid');
+    syncWearCmd();
     for (const g of document.querySelectorAll('.acts,section.grp')) if (!g.dataset.in) g.hidden = ![...g.children].some((e) => e.tagName !== 'H2' && !e.hidden);
     ranges.forEach(print);
   }
@@ -110,6 +141,7 @@ export function makePanel({ S, set, scene, act, stat, stage, tools }) {
     g.lineWidth = W / 110; g.strokeStyle = '#8d94a3'; line(2); g.stroke(); g.strokeStyle = '#f3d9cc'; line(1); g.stroke();
   }
   function hud() {
+    syncWearCmd();
     if (S.playing) { $('#phase').value = S.phase % 1; print($('#phase')); } act().hud?.(); $('#fps').textContent = `${(1000 / stage.ms).toFixed(0)} fps / ${stat.cpu.toFixed(1)} ms`; if (scene().panel.includes('grid')) return;
     const l = act().legs[0]; if (!l) return; const s = l.strap, mm = (v) => (v * 1000).toFixed(1) + ' mm'; if ($('#more').open) section(l);
     $('#gap').textContent = l.last ? mm(l.heelGap()) : '–'; $('#buckle').textContent = s ? mm(s.travel()) : '–'; $('#tension').textContent = s ? Math.round(s.tension * 100) + ' %' : '–'; const b = S.fit === 'force' && l.slipModel?.last; $('#moment').textContent = b ? `${b.open.toFixed(2)} / ${b.close.toFixed(2)} / ±${b.grip.toFixed(2)} N·m` : '–'; $('#press').textContent = l.last ? mm(l.outer.maxPen) : '–'; const t = l.toes.read(); $('#bend').textContent = `${t.toe.join(' ')}° / ${t.fold.toFixed(1)} mm`;
