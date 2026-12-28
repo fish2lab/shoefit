@@ -240,9 +240,51 @@ export class ShoeMess {
 
     this.applyUniforms(legs, shoeId);
     if (audio) {
-      if (maxMl > 0.15) audio.splat(Math.min(1, 0.35 + maxMl * 0.06));
+      if (maxMl > 0.15) (audio.squelch ? audio.squelch(Math.min(1, 0.38 + maxMl * 0.07)) : audio.splat(Math.min(1, 0.35 + maxMl * 0.06)));
       audio.buckle(true);
     }
+  }
+
+  /** Spawn stretching heel-gap & collar filaments as the heel peels upward inside a dirty shoe (during `命令脱下` / `命令踩挤`). */
+  spawnPeelStrings(leg, idx, { strings, gel, audio, squeezeRim = false } = {}) {
+    const sl = this.shoeLoad[idx];
+    const fm = this.footMess[idx];
+    const ml = Math.max(sl?.ml || 0, fm?.ml || 0);
+    if (!leg?.parts?.upper || ml < 0.8) return;
+    const src = (sl?.ml || 0) >= (fm?.ml || 0) ? sl : fm;
+    const upper = leg.parts.upper;
+    if (src.stringy > 0.30 && strings) {
+      const pairs = [
+        [[0.000, 0.068, 0.016], upper, [0.000, 0.078, 0.010], 0.008],
+        [[0.018, 0.064, 0.036], upper, [0.026, 0.070, 0.030], 0.009],
+        [[-0.018, 0.064, 0.036], upper, [-0.026, 0.070, 0.030], 0.009],
+        [[0.014, 0.058, 0.088], upper, [0.028, 0.056, 0.088], 0.010],
+      ];
+      const n = Math.min(pairs.length, Math.max(1, Math.round(1 + ml * 0.35 * src.stringy)));
+      for (let k = 0; k < n; k++) {
+        const [lt, sm, st, sag] = pairs[k];
+        const li = findLegVertex(leg, lt[0], lt[1], lt[2]);
+        const si = findMeshVertex(sm, st[0], st[1], st[2], 0.028);
+        if (li < 0 || si < 0) continue;
+        strings.spawn(
+          { type: 'leg', leg, layer: leg.outer, idx: li },
+          { type: 'part', leg, mesh: sm, idx: si },
+          { color: src.color, opacity: Math.min(0.90, src.opacity + 0.10), radius: 0.0012 + Math.min(0.0008, ml * 0.00007), maxLen: 0.12, sag, life: 9 },
+        );
+      }
+    }
+    if (squeezeRim && ml >= 2.2 && gel) {
+      const sideSign = Math.random() < 0.5 ? 1 : -1;
+      const si = findMeshVertex(upper, sideSign * 0.030, 0.058, 0.082 + Math.random() * 0.03, 0.034);
+      if (si >= 0) {
+        gel.spawnCustomRivulet({ type: 'part', leg, mesh: upper, idx: si }, {
+          color: src.color, opacity: src.opacity, slump: src.slump, stringy: src.stringy,
+          length: 0.032 + Math.min(0.035, ml * 0.003), width: 0.0026 + Math.min(0.0014, ml * 0.00014),
+          sway: (Math.random() - 0.5) * 0.45, startProgress: 0.25,
+        });
+      }
+    }
+    if (audio) (audio.squelch ? audio.squelch(Math.min(1, 0.32 + ml * 0.06)) : audio.splat(0.55));
   }
 
   /** Triggered when the user clicks `命令脱下` (taking off dirty Mary Jane / Crystal Mary Jane). */
@@ -331,7 +373,7 @@ export class ShoeMess {
 
     this.applyUniforms(legs, 'none');
     if (audio) {
-      if (maxMl > 0.15) audio.splat(Math.min(0.95, 0.30 + maxMl * 0.05));
+      if (maxMl > 0.15) (audio.squelch ? audio.squelch(Math.min(0.95, 0.34 + maxMl * 0.06)) : audio.splat(Math.min(0.95, 0.30 + maxMl * 0.05)));
       audio.buckle(false);
     }
   }
