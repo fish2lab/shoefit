@@ -532,9 +532,10 @@ export class GelSystem {
     const st = GEL_STYLES[styleId] || GEL_STYLES.cream;
     if (!evalAnchor(anchor, _p, _n)) return null;
 
-    // Pouring/painting inside a solid shoe fills its 3D ShoePool!
+    // Pouring/painting inside a solid shoe creates a realistic localized volume-conserving insole deposit (no duplicate splat!)
     if (shoeHit?.isInside && takenOff) {
-      takenOff.addLiquid(shoeHit.shoeIdx, _p, st.color, st.opacity, 0.85);
+      takenOff.addLiquid(shoeHit.shoeIdx, _p, st.color, st.opacity, 0.28, { slump: st.slump, stringy: st.stringy });
+      return null;
     }
 
     if (anchor.type === 'world') {
@@ -762,11 +763,12 @@ export class GelSystem {
       return;
     }
 
-    // ---- Case B: Hit INSIDE a solid shoe (lining / insole pool mouth) -> fill ShoePool + ripple + strap/rim filaments (Ref 4 & 6!) ----
+    // ---- Case B: Hit INSIDE a solid shoe (lining / insole cavity) -> volume-conserving insole deposit + wall rivulet + strap filament ----
     if (shoeHit?.isInside && takenOff) {
-      takenOff.addLiquid(shoeHit.shoeIdx, hitPos, st.color, st.opacity, jet.volumeMl);
-      // Optional delicate wall-lining rivulet dripping down into the pool if hit high on the inner leather wall
-      if (shoeHit.part === 'lining' && hitPos.y > 0.032) {
+      // If hitting high on the inner leather wall (lining), part clings as a wall rivulet and the rest runs onto the insole below
+      const highWall = shoeHit.part === 'lining' && hitPos.y > 0.036;
+      takenOff.addLiquid(shoeHit.shoeIdx, hitPos, st.color, st.opacity, highWall ? jet.volumeMl * 0.65 : jet.volumeMl, { slump: st.slump, stringy: st.stringy });
+      if (highWall) {
         this._spawnRivulet(anchor, styleId, st, { length: 0.026, width: 0.0026, sway: (Math.random() - 0.5) * 0.4 });
       }
       // If the shoe has a Mary Jane strap, spin a gleaming filament from the strap across the open mouth (Ref 4!)
@@ -780,7 +782,7 @@ export class GelSystem {
           });
         }
       }
-      this._spawnSparks(hitPos, UP, tanV, st, 4);
+      this._spawnSparks(hitPos, UP, tanV, st, 4, true);
       jet.onHit?.(null, anchor);
       return;
     }
@@ -831,10 +833,10 @@ export class GelSystem {
           });
         }
         // Secondary trickle into the insole directly under the strap
-        takenOff.addLiquid(shoeHit.shoeIdx, hitPos.clone().setY(0.025), st.color, st.opacity, jet.volumeMl * 0.45);
+        takenOff.addLiquid(shoeHit.shoeIdx, hitPos.clone().setY(0.025), st.color, st.opacity, jet.volumeMl * 0.35, { slump: st.slump, stringy: st.stringy });
       } else if (shoeHit && hitPos.y > 0.045 && takenOff) {
         // Splashing right on the upper collar rim spills a little over into the insole too (Ref 4 & 6!)
-        takenOff.addLiquid(shoeHit.shoeIdx, hitPos.clone().setY(0.025), st.color, st.opacity, jet.volumeMl * 0.25);
+        takenOff.addLiquid(shoeHit.shoeIdx, hitPos.clone().setY(0.025), st.color, st.opacity, jet.volumeMl * 0.20, { slump: st.slump, stringy: st.stringy });
       }
     }
 
@@ -868,7 +870,13 @@ export class GelSystem {
     jet.onHit?.(main, anchor);
   }
 
-  _spawnSparks(hitPos, hitNrm, tanV, st, count = 6) {
+  /** Public helper to spawn a custom-colored 3D surface rivulet (used by dirty-shoe rim overflow & foot coating). */
+  spawnCustomRivulet(startAnchor, { color = [0.985, 0.968, 0.925], opacity = 0.78, slump = 0.54, stringy = 0.95, length = 0.048, width = 0.0032, sway = 0, sideBias = 0, startProgress = 0.18 } = {}) {
+    const st = { color, opacity, slump, stringy };
+    return this._spawnRivulet(startAnchor, 'custom', st, { length, width, sway, sideBias, startProgress });
+  }
+
+  _spawnSparks(hitPos, hitNrm, tanV, st, count = 6, fromInside = false) {
     _t1.copy(tanV);
     _t2.crossVectors(hitNrm, _t1);
     if (_t2.lengthSq() < 1e-6) _t2.set(1, 0, 0);
@@ -889,8 +897,18 @@ export class GelSystem {
         age: 0,
         landed: false,
         seed: Math.random() * 6.28,
+        fromInside,
       });
     }
+  }
+
+  /** Clear shoe/leg-attached splats & rivulets while preserving floor puddles (used on `命令脱下`). */
+  clearAttached() {
+    this.jets.length = 0;
+    this.rivulets.length = 0;
+    this.splats = this.splats.filter((s) => s.isPuddle);
+    this.jetGeo.setDrawRange(0, 0);
+    this.rivGeo.setDrawRange(0, 0);
   }
 
   clear() {
@@ -1199,7 +1217,7 @@ export class GelSystem {
         k.vel.y -= G_JET * h;
         k.pos.addScaledVector(k.vel, h);
         if (dBelt) k.pos.z -= dBelt;
-        if (takenOff && takenOff.hitTestDrop(k.pos, k.colorArr, k.opacity, 0.12) >= 0) continue;
+        if (!k.fromInside && takenOff && takenOff.hitTestDrop(k.pos, k.colorArr, k.opacity, 0.12) >= 0) continue;
         if (k.pos.y <= 0.0008) {
           k.pos.y = 0.0006;
           k.landed = true;
